@@ -17,3 +17,12 @@ MAX_RESPONSE_BYTES = "2097152"
 # 민감한 API 키는 Worker Secrets로 저장해야 합니다 (wrangler.toml이나 클라이언트 .env에 절대 넣지 마세요):
 #   npx wrangler secret put GEMINI_API_KEY
 #   npx wrangler secret put YOUTUBE_API_KEY
+
+[durable_objects]
+bindings = [
+  { name = "GEMINI_RELAY", class_name = "GeminiRelay" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GeminiRelay"]

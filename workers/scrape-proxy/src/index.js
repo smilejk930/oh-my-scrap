@@ -1,3 +1,5 @@
+import { DurableObject } from "cloudflare:workers";
+
 /**
  * oh-my-scrap 전용 Cloudflare Workers 백엔드/스크래핑 프록시 서버
  *
@@ -8,7 +10,7 @@
  * 4. 브라우저 헤더 스푸핑, EUC-KR/CP949 한글 인코딩 변환, 안전한 응답 헤더(text/plain + sandbox CSP)
  * 5. 사이트별 맞춤 추출 (Notion 공개 페이지 블록 본문 합성, Reddit JSON/old.reddit 폴백)
  * 6. YouTube Data API v3 영상 길이 조회 프록시 (GET /youtube-duration)
- * 7. Gemini AI 콘텐츠 분석 프록시 (POST /analyze, 프롬프트 인젝션 분리)
+ * 7. Gemini AI 콘텐츠 분석·질의응답 프록시 (POST /analyze, POST /ask, 미국 리전 Durable Object 릴레이 GeminiRelay 포함)
  * 8. Anti-bot 챌린지(Cloudflare 인터스티셜) 감지 시 502 반환 및 Edge Cache 지원
  */
 
@@ -54,6 +56,21 @@ const VIDEO_GEMINI_MODELS = [
   "gemini-4-hydrogen",
   "gemini-3.8-flash",
   "gemini-flash-latest",
+];
+const ALLOWED_GEMINI_MODELS = new Set([
+  ...TEXT_GEMINI_MODELS,
+  ...VIDEO_GEMINI_MODELS,
+]);
+const GEMINI_UNSUPPORTED_COLOS = new Set([
+  "HKG", "MFM",
+  "PEK", "PVG", "SHA", "CAN", "SZX", "CTU", "CKG", "HGH", "NKG", "WUH",
+  "XIY", "TAO", "TSN", "DLC", "SHE", "FOC", "XMN", "KMG", "CGO", "CSX",
+  "NNG", "HAK", "TYN", "SJW", "TNA", "HRB", "CGQ", "KHN", "HFE", "KWE",
+  "DME", "LED", "KJA", "SVX", "MSQ",
+]);
+const GEMINI_RELAY_REGIONS = [
+  { id: "wnam", instanceName: "gemini-relay-wnam-v1", locationHint: "wnam" },
+  { id: "enam", instanceName: "gemini-relay-enam-v1", locationHint: "enam" },
 ];
 
 const FIREBASE_JWKS_URL =
@@ -987,9 +1004,143 @@ const handleYoutubeTranscript = async (reqUrl, corsHeaders, ctx) => {
 };
 
 /**
- * Gemini REST API 다중 모델 폴백 & JSON 응답 추출 공용 헬퍼
+ * Gemini API 미지원 엣지 PoP(예: HKG 등) 우회용 미국 리전 SQLite Durable Object 릴레이
+ */
+export class GeminiRelay extends DurableObject {
+  async fetch(request) {
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405);
+    }
+
+    const apiKey = this.env?.GEMINI_API_KEY;
+    if (!apiKey) {
+      return jsonResponse({ error: "GEMINI_API_KEY is not configured" }, 500);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ error: "Invalid JSON body" }, 400);
+    }
+
+    const modelName = typeof body?.modelName === "string" ? body.modelName.trim() : "";
+    if (!ALLOWED_GEMINI_MODELS.has(modelName) || !body?.payload || typeof body.payload !== "object") {
+      return jsonResponse({ error: "Invalid Gemini relay request" }, 400);
+    }
+
+    const rawTimeout = Number(body.timeoutMs);
+    const timeoutMs = Number.isFinite(rawTimeout)
+      ? Math.min(90000, Math.max(1000, rawTimeout))
+      : 25000;
+
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
+      const upstream = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify(body.payload),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: {
+          "Content-Type": upstream.headers.get("Content-Type") || "application/json; charset=utf-8",
+        },
+      });
+    } catch (error) {
+      const isTimeout = error?.name === "TimeoutError" || error?.name === "AbortError";
+      return new Response(
+        JSON.stringify({ error: error?.message || "Gemini relay upstream request failed" }),
+        {
+          status: isTimeout ? 504 : 502,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "X-Relay-Error-Type": isTimeout ? "TimeoutError" : "FetchError",
+          },
+        }
+      );
+    }
+  }
+}
+
+const isLocationUnsupportedError = (status, message = "") =>
+  status === 400 && /user location is not supported|location is not supported/i.test(message);
+
+const buildGeminiRoutePlan = (env, colo) => {
+  const hasRelay = Boolean(env?.GEMINI_RELAY);
+  const relayRoutes = hasRelay
+    ? GEMINI_RELAY_REGIONS.map((cfg) => ({ type: "relay", ...cfg }))
+    : [];
+
+  if (hasRelay && colo && GEMINI_UNSUPPORTED_COLOS.has(colo)) {
+    return relayRoutes;
+  }
+  return [{ type: "direct", id: "direct" }, ...relayRoutes];
+};
+
+const extractGeminiErrorMessage = async (response) => {
+  let errMsg = `HTTP ${response.status}`;
+  try {
+    const errJson = await response.json();
+    if (errJson?.error?.message) {
+      errMsg = `${errMsg}: ${errJson.error.message}`;
+    } else if (typeof errJson?.error === "string" && errJson.error.trim()) {
+      errMsg = `${errMsg}: ${errJson.error}`;
+    }
+  } catch {
+    // ignore error body parse failure
+  }
+  return errMsg;
+};
+
+const fetchGeminiViaRoute = async ({
+  route,
+  env,
+  apiKey,
+  modelName,
+  payload,
+  timeoutMs,
+}) => {
+  if (route.type === "relay") {
+    const id = env.GEMINI_RELAY.idFromName(route.instanceName);
+    const stub = env.GEMINI_RELAY.get(id, { locationHint: route.locationHint });
+    const response = await stub.fetch("https://gemini-relay.internal/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelName, payload, timeoutMs }),
+      signal: AbortSignal.timeout(timeoutMs + 5000),
+    });
+    if (response.headers.get("X-Relay-Error-Type") === "TimeoutError") {
+      const timeoutErr = new Error(`Gemini relay timed out (${route.id})`);
+      timeoutErr.name = "TimeoutError";
+      throw timeoutErr;
+    }
+    return response;
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
+  return fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+};
+
+/**
+ * Gemini REST API 다중 모델 폴백 & 리전 페일오버 & JSON 응답 추출 공용 헬퍼
  */
 const callGeminiWithFallback = async ({
+  env,
+  colo = "",
   apiKey,
   models,
   systemInstructionText,
@@ -1001,6 +1152,8 @@ const callGeminiWithFallback = async ({
   validateParsed,
 }) => {
   let lastError = new Error("Initialization");
+  const routePlan = buildGeminiRoutePlan(env, String(colo || "").toUpperCase());
+  let routeIndex = 0;
 
   for (const modelName of models) {
     let useMediaResolution = Boolean(mediaResolution);
@@ -1014,35 +1167,57 @@ const callGeminiWithFallback = async ({
         generationConfig.mediaResolution = mediaResolution;
       }
 
-      try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstructionText }] },
-            contents: [{ role: "user", parts: userParts }],
-            generationConfig,
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
+      const payload = {
+        systemInstruction: { parts: [{ text: systemInstructionText }] },
+        contents: [{ role: "user", parts: userParts }],
+        generationConfig,
+      };
 
-        if (!response.ok) {
-          let errMsg = `HTTP ${response.status}`;
+      try {
+        let response;
+        while (true) {
+          const activeRoute = routePlan[routeIndex];
           try {
-            const errJson = await response.json();
-            if (errJson?.error?.message) {
-              errMsg = `${errMsg}: ${errJson.error.message}`;
+            response = await fetchGeminiViaRoute({
+              route: activeRoute,
+              env,
+              apiKey,
+              modelName,
+              payload,
+              timeoutMs,
+            });
+          } catch (fetchErr) {
+            const isTimeout =
+              fetchErr?.name === "TimeoutError" || fetchErr?.name === "AbortError";
+            if (
+              activeRoute.type === "relay" &&
+              !isTimeout &&
+              routeIndex + 1 < routePlan.length
+            ) {
+              routeIndex++;
+              continue;
             }
-          } catch {
-            // ignore error body parse failure
+            throw fetchErr;
           }
-          const err = new Error(errMsg);
-          err.status = response.status;
-          throw err;
+
+          if (!response.ok) {
+            const errMsg = await extractGeminiErrorMessage(response);
+            if (isLocationUnsupportedError(response.status, errMsg)) {
+              if (routeIndex + 1 < routePlan.length) {
+                routeIndex++;
+                continue;
+              }
+              const geoErr = new Error(errMsg);
+              geoErr.status = response.status;
+              geoErr.fatalLocationError = true;
+              throw geoErr;
+            }
+            const err = new Error(errMsg);
+            err.status = response.status;
+            throw err;
+          }
+
+          break;
         }
 
         const data = await response.json();
@@ -1056,13 +1231,16 @@ const callGeminiWithFallback = async ({
           const parsed = JSON.parse(jsonMatch[0]);
           const validated = validateParsed(parsed);
           if (validated) {
-            return validated;
+            return { result: validated, route: routePlan[routeIndex].id };
           }
         }
 
         throw new Error("Invalid format returned by AI");
       } catch (error) {
         lastError = error;
+        if (error?.fatalLocationError) {
+          throw error;
+        }
         const status = error?.status;
         if (
           status === 400 &&
@@ -1077,6 +1255,7 @@ const callGeminiWithFallback = async ({
         } else if (
           error?.name === "TimeoutError" ||
           error?.name === "AbortError" ||
+          status === 400 ||
           status === 503 ||
           status === 404 ||
           error.message?.includes("503") ||
@@ -1439,9 +1618,12 @@ const handleAnalyze = async (request, env, corsHeaders) => {
       ];
 
   const models = normalizedVideoUrl ? VIDEO_GEMINI_MODELS : TEXT_GEMINI_MODELS;
+  const colo = String(request.cf?.colo || "").toUpperCase();
 
   try {
-    const result = await callGeminiWithFallback({
+    const { result, route } = await callGeminiWithFallback({
+      env,
+      colo,
       apiKey,
       models,
       systemInstructionText,
@@ -1466,7 +1648,9 @@ const handleAnalyze = async (request, env, corsHeaders) => {
         };
       },
     });
-    return jsonResponse(result, 200, corsHeaders);
+    const responseHeaders = new Headers(corsHeaders);
+    responseHeaders.set("X-Gemini-Route", route);
+    return jsonResponse(result, 200, responseHeaders);
   } catch (error) {
     return jsonResponse(
       { error: error.message || "Gemini analysis failed" },
@@ -1584,8 +1768,12 @@ const handleAsk = async (request, env, corsHeaders) => {
     },
   ];
 
+  const colo = String(request.cf?.colo || "").toUpperCase();
+
   try {
-    const result = await callGeminiWithFallback({
+    const { result, route } = await callGeminiWithFallback({
+      env,
+      colo,
       apiKey,
       models: TEXT_GEMINI_MODELS,
       systemInstructionText,
@@ -1610,7 +1798,9 @@ const handleAsk = async (request, env, corsHeaders) => {
         };
       },
     });
-    return jsonResponse(result, 200, corsHeaders);
+    const responseHeaders = new Headers(corsHeaders);
+    responseHeaders.set("X-Gemini-Route", route);
+    return jsonResponse(result, 200, responseHeaders);
   } catch (error) {
     return jsonResponse(
       { error: error.message || "Ask AI failed" },
