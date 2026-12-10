@@ -41,5 +41,5 @@ workers/**/.dev.vars
 settings.local.json
 
 # Documentation
-docs/
+docs/private
 

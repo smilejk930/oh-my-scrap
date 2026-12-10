@@ -16,7 +16,8 @@
 
 변경 전 관련 디렉터리의 `README.md`를 먼저 확인하세요.
 
-- [README.md](./README.md) — 제품 기능, 전역 아키텍처, Global Invariants / Side Effects
+- [README.md](./README.md) — 영문 제품 소개 및 핵심 기능 (다국어 번역: [한국어](./docs/README.ko.md), [简体中文](./docs/README.zh-CN.md), [日本語](./docs/README.ja.md))
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — 기술 스택, 전역 아키텍처, Global Invariants / Side Effects
 - [src/README.md](./src/README.md) — 앱 진입점(`main.jsx`), 인증 게이트·공유 URL 라우팅(`App.jsx`), 전역 스타일(`index.css`)
   - [src/components/README.md](./src/components/README.md) — 스크랩 추가·재분석·Ask AI·퀵 도구 모달, 리스트/카드·2단 분할 뷰(`ScrapList`, `ScrapDetailPane`, `ScrapItem`), 도메인별 스마트 요약(`SmartSummaryView`), 타임캡슐(`RediscoverBanner`)
   - [src/context/README.md](./src/context/README.md) — `AuthContext`(인증·사용자 설정) 및 `ScrapContext`(실시간 구독·중복 감지·문서 변이)
@@ -28,7 +29,7 @@
 
 ### 주의할 파일/디렉터리
 - `src/App.css`, `src/assets/*`(`hero.png`, `react.svg`, `vite.svg`)는 미사용 Vite 스캐폴드 파일입니다.
-- `.env`, `workers/scrape-proxy/.dev.vars`, `dist/`, `docs/`, `.firebase/`, `.wrangler/`는 Git 무시 대상입니다.
+- `.env`, `workers/scrape-proxy/.dev.vars`, `dist/`, `docs/private/`, `.firebase/`, `.wrangler/`는 Git 무시 대상입니다.
 
 ---
 
@@ -111,6 +112,6 @@
 
 ## 6. 문서 현행화 및 Git 컨벤션
 
-- **모듈 문서 현행화**: 컴포넌트, 컨텍스트, 서비스, i18n, Worker 엔드포인트, Firestore 규칙 등 공개 인터페이스나 불변식·부수 효과가 변경되면 해당하는 디렉터리의 `README.md`와 루트 `README.md`도 함께 업데이트합니다.
+- **모듈 문서 현행화**: 컴포넌트, 컨텍스트, 서비스, i18n, Worker 엔드포인트, Firestore 규칙 등 공개 인터페이스나 불변식·부수 효과가 변경되면 해당하는 디렉터리의 `README.md`와 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)를 함께 업데이트합니다. 제품 기능 소개가 변경되면 루트 `README.md` 및 `docs/README.{ko,ja,zh-CN}.md`도 동기화합니다.
 - **커밋 메시지**: 반드시 **한국어**로 작성하며, 저장소의 기존 접두사 컨벤션(`Feat:`, `Fix:`, `Chore:`, `Refactor:`, `Docs:`)을 따릅니다.
 - **작업 범위 준수**: 기존 워킹 트리에 사용자의 미커밋 변경이 있을 수 있으므로 요청된 범위 외 파일은 임의로 되돌리거나 수정하지 않습니다.
