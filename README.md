@@ -129,6 +129,9 @@ Oh My Scrap은 Firebase Authentication(Google OAuth), Cloud Firestore(`asia-nort
 - Run: `npm run lint`
 - Build check: `npm run build`
 
+## 📄 License
+This project is licensed under the **Apache License 2.0** — see the [LICENSE](./LICENSE) file for details.
+
 ---
 
 ### Created by smilejk930
