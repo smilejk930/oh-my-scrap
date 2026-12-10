@@ -1,17 +1,13 @@
-# Oh My Scrap
-> **Turn links into knowledge.** 🚀
-
-<p align="center">
-  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green.svg" alt="License: Apache-2.0"></a>
-  <a href="./ARCHITECTURE.md"><img src="https://img.shields.io/badge/docs-Architecture-blue.svg" alt="Architecture Docs"></a>
-</p>
-
-<p align="center">
-  <a href="../README.md">English</a> ·
-  <a href="./README.ko.md">한국어</a> ·
-  <strong>简体中文</strong> ·
-  <a href="./README.ja.md">日本語</a>
-</p>
+<div align="center">
+  <h1>Oh My Scrap</h1>
+  <p>Turn links into knowledge.</p>
+  <p>
+    <a href="../README.md">English</a> &nbsp;·&nbsp;
+    <a href="./README.ko.md">한국어</a> &nbsp;·&nbsp;
+    <strong>简体中文</strong> &nbsp;·&nbsp;
+    <a href="./README.ja.md">日本語</a>
+  </p>
+</div>
 
 ---
 

@@ -41,7 +41,7 @@ export const TRANSLATIONS = {
     "common.viewOriginal": "View Original",
     "common.errorPrefix": "Error: {{message}}",
 
-    "auth.tagline": "Design your knowledge.",
+    "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "Shared link ready — sign in to save",
     "auth.loginError":
       "An error occurred during login. Please disable pop-up blockers or ensure you are using the production URL.",
@@ -225,7 +225,7 @@ export const TRANSLATIONS = {
     "common.viewOriginal": "原文を見る",
     "common.errorPrefix": "エラー: {{message}}",
 
-    "auth.tagline": "あなたの知識をデザインしよう。",
+    "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "共有リンクの準備完了 — ログインして保存",
     "auth.loginError":
       "ログイン中にエラーが発生しました。ポップアップブロックを解除するか、正しい URL からアクセスしているかご確認ください。",
@@ -410,7 +410,7 @@ export const TRANSLATIONS = {
     "common.viewOriginal": "원문 보기",
     "common.errorPrefix": "오류: {{message}}",
 
-    "auth.tagline": "당신의 지식을 디자인하세요.",
+    "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "공유된 링크 준비됨 — 로그인하여 저장하세요",
     "auth.loginError":
       "로그인 중 오류가 발생했습니다. 팝업 차단을 해제하거나 올바른 URL에서 접속 중인지 확인해주세요.",
@@ -596,7 +596,7 @@ export const TRANSLATIONS = {
     "common.viewOriginal": "查看原文",
     "common.errorPrefix": "错误：{{message}}",
 
-    "auth.tagline": "设计你的知识库。",
+    "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "分享链接已就绪 — 登录后即可保存",
     "auth.loginError":
       "登录时发生错误。请关闭弹窗拦截，或确认当前访问的是正确的网址。",

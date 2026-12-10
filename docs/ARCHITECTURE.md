@@ -1,11 +1,12 @@
-# Oh My Scrap — Architecture & Tech Stack
-
-<p align="center">
-  <a href="../README.md">← Back to README</a> ·
-  <a href="./README.ko.md">한국어 README</a> ·
-  <a href="./README.zh-CN.md">简体中文 README</a> ·
-  <a href="./README.ja.md">日本語 README</a>
-</p>
+<div align="center">
+  <h1>Oh My Scrap — Architecture &amp; Tech Stack</h1>
+  <p>
+    <a href="../README.md">← Back to README</a> &nbsp;·&nbsp;
+    <a href="./README.ko.md">한국어 README</a> &nbsp;·&nbsp;
+    <a href="./README.zh-CN.md">简体中文 README</a> &nbsp;·&nbsp;
+    <a href="./README.ja.md">日本語 README</a>
+  </p>
+</div>
 
 ---
 
