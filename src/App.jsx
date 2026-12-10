@@ -241,10 +241,7 @@ const MainApp = () => {
               </button>
 
               <div style={{ marginTop: "32px" }}>
-                <p style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.15em", color: "var(--text-secondary)", opacity: 0.6, fontWeight: "500", margin: 0 }}>
-                  {t("auth.secureArchive")}
-                </p>
-                <p style={{ fontSize: "11px", letterSpacing: "0.05em", color: "var(--text-secondary)", opacity: 0.6, fontWeight: "500", margin: "8px 0 0 0" }}>
+                <p style={{ fontSize: "11px", letterSpacing: "0.05em", color: "var(--text-secondary)", opacity: 0.6, fontWeight: "500", margin: 0 }}>
                   Created by smilejk930
                 </p>
               </div>

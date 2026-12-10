@@ -46,7 +46,6 @@ export const TRANSLATIONS = {
     "auth.loginError":
       "An error occurred during login. Please disable pop-up blockers or ensure you are using the production URL.",
     "auth.signInGoogle": "Sign in with Google",
-    "auth.secureArchive": "Secure Access Archive",
     "auth.signOut": "Sign Out",
 
     "nav.tools": "Tools",
@@ -230,7 +229,6 @@ export const TRANSLATIONS = {
     "auth.loginError":
       "ログイン中にエラーが発生しました。ポップアップブロックを解除するか、正しい URL からアクセスしているかご確認ください。",
     "auth.signInGoogle": "Google でログイン",
-    "auth.secureArchive": "安全に保護された個人アーカイブ",
     "auth.signOut": "ログアウト",
 
     "nav.tools": "ツール",
@@ -415,7 +413,6 @@ export const TRANSLATIONS = {
     "auth.loginError":
       "로그인 중 오류가 발생했습니다. 팝업 차단을 해제하거나 올바른 URL에서 접속 중인지 확인해주세요.",
     "auth.signInGoogle": "Google 계정으로 로그인",
-    "auth.secureArchive": "안전하게 보호되는 개인 아카이브",
     "auth.signOut": "로그아웃",
 
     "nav.tools": "도구",
@@ -601,7 +598,6 @@ export const TRANSLATIONS = {
     "auth.loginError":
       "登录时发生错误。请关闭弹窗拦截，或确认当前访问的是正确的网址。",
     "auth.signInGoogle": "使用 Google 账号登录",
-    "auth.secureArchive": "安全保护的个人知识库",
     "auth.signOut": "退出登录",
 
     "nav.tools": "工具",
