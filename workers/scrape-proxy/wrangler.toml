@@ -3,10 +3,13 @@ main = "src/index.js"
 compatibility_date = "2025-03-01"
 workers_dev = true
 preview_urls = false
+routes = [
+  { pattern = "api.ohmyscrap.app", custom_domain = true }
+]
 
 [vars]
-# 쉼표(,)로 구분된 허용 Origin 목록. 비워두면 기본값(Firebase 호스팅 도메인 및 localhost)이 적용됩니다.
-ALLOWED_ORIGINS = "https://oh-my-scrap.web.app,https://oh-my-scrap.firebaseapp.com,http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173"
+# 쉼표(,)로 구분된 허용 Origin 목록. 비워두면 기본값(커스텀 도메인 및 localhost)이 적용됩니다.
+ALLOWED_ORIGINS = "https://ohmyscrap.app,http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173"
 # Firebase 프로젝트 ID (ID 토큰의 aud/iss 검증에 사용)
 FIREBASE_PROJECT_ID = "oh-my-scrap"
 # 엣지 캐시 유지 시간(초)
@@ -14,9 +17,10 @@ CACHE_TTL_SECONDS = "300"
 # 최대 응답 본문 크기(바이트) - 2MB
 MAX_RESPONSE_BYTES = "2097152"
 
-# 민감한 API 키는 Worker Secrets로 저장해야 합니다 (wrangler.toml이나 클라이언트 .env에 절대 넣지 마세요):
+# 민감한 API 키 및 선택적 이메일 화이트리스트는 Worker Secrets(또는 Cloudflare 대시보드 Variables and Secrets)로 저장해야 합니다:
 #   npx wrangler secret put GEMINI_API_KEY
 #   npx wrangler secret put YOUTUBE_API_KEY
+#   npx wrangler secret put ALLOWED_EMAILS  # 선택: 쉼표(,) 구분 허용 이메일 (비워두면 모든 인증 사용자 허용)
 
 [durable_objects]
 bindings = [

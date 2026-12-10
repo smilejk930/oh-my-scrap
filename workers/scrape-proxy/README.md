@@ -5,7 +5,7 @@
 
 ## 주요 기능
 1. **보안 (엄격한 Origin 검증 · Firebase Auth JWT 검증 · SSRF 방어)**
-   - `[src/index.js:getAllowedOrigin]` / `[src/index.js:verifyFirebaseIdToken]` — `GET /health` 및 `OPTIONS`를 제외한 모든 요청은 `[wrangler.toml:ALLOWED_ORIGINS]`에 등록된 `Origin` 헤더가 있어야 하며(`403`), `Authorization: Bearer <Firebase ID Token>` 헤더의 RS256 서명 및 클레임(`aud`, `iss`, `sub`, `exp`, `iat`)을 `[wrangler.toml:FIREBASE_PROJECT_ID]`(기본 `"oh-my-scrap"`)와 Google 공개 JWK(`[src/index.js:getGoogleSecureTokenJwks]`, 1시간 캐시·미등록 `kid` 1분 쿨다운 갱신)로 검증합니다(`401`).
+   - `[src/index.js:getAllowedOrigin]` / `[src/index.js:verifyFirebaseIdToken]` — `GET /health` 및 `OPTIONS`를 제외한 모든 요청은 `[wrangler.toml:ALLOWED_ORIGINS]`에 등록된 `Origin` 헤더가 있어야 하며(`403`), `Authorization: Bearer <Firebase ID Token>` 헤더의 RS256 서명 및 클레임(`aud`, `iss`, `sub`, `exp`, `iat`)을 `[wrangler.toml:FIREBASE_PROJECT_ID]`(기본 `"oh-my-scrap"`)와 Google 공개 JWK(`[src/index.js:getGoogleSecureTokenJwks]`, 1시간 캐시·미등록 `kid` 1분 쿨다운 갱신)로 검증합니다(`401`). 선택적 시크릿 `ALLOWED_EMAILS`(쉼표 구분)가 설정된 경우 `email_verified === true` 및 허용 이메일 일치 여부를 추가 검사해 미허용 계정에 `403`을 반환합니다.
    - `[src/index.js:isBlockedHostname]` / `[src/index.js:validateTargetUrl]` / `[src/index.js:fetchWithSafeRedirects]` — `localhost`·`.localhost`·`.local`·`.internal`, 루프백(`127.0.0.0/8`, `::1`), `0.0.0.0/8`·`::`, 사설 IP 대역(`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT(`100.64.0.0/10`), 링크 로컬/클라우드 메타데이터(`169.254.0.0/16`, `metadata.google.internal`), 멀티캐스트·예약 대역(`>= 224.0.0.0`), IPv6 ULA·링크로컬·IPv4-mapped(`fc00::/7`, `fe80::/10`, `::ffff:*`), DNS 리바인딩 도메인(`.nip.io`, `.sslip.io`, `.xip.io`), 정수/8진수/16진수 IP 우회 표기를 차단하며 리다이렉트(최대 5홉) 시 매 홉마다 대상 호스트를 재검증합니다.
    - `[src/index.js:default.fetch]` — 스크래핑 응답은 `[wrangler.toml:MAX_RESPONSE_BYTES]`(기본 2MB / `2097152` 바이트)로 절단하고 `Content-Type: text/plain; charset=utf-8`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` 헤더로 반환해 프록시 도메인 내 XSS 실행을 차단합니다.
 2. **브라우저 헤더 스푸핑 & 레거시 인코딩 변환**
@@ -38,7 +38,7 @@
 - `FIREBASE_PROJECT_ID`: Firebase Auth ID 토큰의 `aud`/`iss` 검증에 사용하는 프로젝트 ID (기본 `"oh-my-scrap"`)
 - `CACHE_TTL_SECONDS`: HTML 프록시 Edge Cache 유지 시간(초, 기본 `300`)
 - `MAX_RESPONSE_BYTES`: 업스트림 HTML 최대 응답 크기(바이트, 기본 `2097152` = 2MB)
-- Secrets (Worker Secrets 전용): `GEMINI_API_KEY`, `YOUTUBE_API_KEY`
+- Secrets (Worker Secrets 전용): `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `ALLOWED_EMAILS`(선택, 쉼표 구분 허용 이메일 화이트리스트; 미설정 시 모든 인증 사용자 허용)
 
 ## 로컬 실행 및 배포 방법
 
@@ -56,7 +56,7 @@ cd workers/scrape-proxy ; npm install ; npm run dev
 ```powershell
 cd workers/scrape-proxy ; npx wrangler secret put GEMINI_API_KEY ; npx wrangler secret put YOUTUBE_API_KEY ; npm run deploy
 ```
-- 배포 URL: `https://oh-my-scrap-proxy.smilejk930.workers.dev`
+- 배포 URL: `https://api.ohmyscrap.app` (기본 폴백: `https://oh-my-scrap-proxy.smilejk930.workers.dev`)
 
 ### 3. 프론트엔드 환경 변수(`.env`) 연결
 프로젝트 루트의 `.env` 파일에는 공개 Worker URL만 지정하며, `VITE_GEMINI_API_KEY`나 `VITE_YOUTUBE_API_KEY`는 포함하지 않습니다:

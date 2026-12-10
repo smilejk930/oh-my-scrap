@@ -15,8 +15,7 @@ import { DurableObject } from "cloudflare:workers";
  */
 
 const DEFAULT_ALLOWED_ORIGINS = [
-  "https://oh-my-scrap.web.app",
-  "https://oh-my-scrap.firebaseapp.com",
+  "https://ohmyscrap.app",
   "http://localhost:5173",
   "http://localhost:4173",
   "http://127.0.0.1:5173",
@@ -257,7 +256,24 @@ const verifyFirebaseIdToken = async (request, env) => {
     return { ok: false, reason: "Invalid token signature" };
   }
 
-  return { ok: true, uid: payload.sub };
+  const rawAllowedEmails = typeof env?.ALLOWED_EMAILS === "string" ? env.ALLOWED_EMAILS.trim() : "";
+  if (rawAllowedEmails) {
+    const allowedEmailSet = new Set(
+      rawAllowedEmails
+        .split(",")
+        .map((email) => email.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    if (allowedEmailSet.size > 0) {
+      const userEmail = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+      const emailVerified = payload?.email_verified === true;
+      if (!emailVerified || !userEmail || !allowedEmailSet.has(userEmail)) {
+        return { ok: false, status: 403, reason: "Email not allowed" };
+      }
+    }
+  }
+
+  return { ok: true, uid: payload.sub, email: payload?.email || null };
 };
 
 /**
@@ -1848,7 +1864,12 @@ export default {
       );
     }
     if (!authResult.ok) {
-      return jsonResponse({ error: "Unauthorized", reason: authResult.reason }, 401, corsHeaders);
+      const status = authResult.status || 401;
+      return jsonResponse(
+        { error: status === 403 ? "Forbidden" : "Unauthorized", reason: authResult.reason },
+        status,
+        corsHeaders
+      );
     }
 
     // 5. 라우팅: Gemini 분석 프록시 & 보관함 질의응답(Ask AI)
