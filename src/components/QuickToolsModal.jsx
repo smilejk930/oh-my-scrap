@@ -19,7 +19,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
   });
 
   const bookmarkletCode = useMemo(() => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://oh-my-scrap.web.app";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://ohmyscrap.app";
     return `javascript:(function(){window.open('${origin}/?addUrl='+encodeURIComponent(location.href),'_blank');})();`;
   }, []);
 

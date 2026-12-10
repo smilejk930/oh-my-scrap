@@ -2,6 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        var host = window.location.hostname;
+        if (
+          (host === "oh-my-scrap.web.app" || host === "oh-my-scrap.firebaseapp.com") &&
+          window.location.pathname.indexOf("/__/") !== 0
+        ) {
+          window.location.replace(
+            "https://ohmyscrap.app" +
+              window.location.pathname +
+              window.location.search +
+              window.location.hash
+          );
+        }
+      })();
+    </script>
+    <link rel="canonical" href="https://ohmyscrap.app/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icon-oh-my-scrap.png" />
