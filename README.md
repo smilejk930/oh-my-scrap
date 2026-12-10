@@ -1,5 +1,9 @@
 <div align="center">
-  <h1>Oh My Scrap</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/title-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/title-light.svg" />
+    <img alt="Oh My Scrap" src="./docs/assets/title-light.svg" width="320" />
+  </picture>
   <p>Turn links into knowledge.</p>
   <p>
     <strong>English</strong> &nbsp;·&nbsp;
