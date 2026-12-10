@@ -10,13 +10,25 @@
   "theme_color": "#0071E3",
   "icons": [
     {
+      "src": "/icon-oh-my-scrap-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
       "src": "/icon-oh-my-scrap.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icon-oh-my-scrap.png",
+      "src": "/icon-oh-my-scrap-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-oh-my-scrap-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
