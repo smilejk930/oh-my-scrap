@@ -1,0 +1,2 @@
+.env
+workers/scrape-proxy/.dev.vars
