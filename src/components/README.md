@@ -1,7 +1,7 @@
 # Components (`src/components`)
 
 ## Overview
-URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, 리스트/카드 조회, 태그·상태·날짜 필터링, 도메인별 스마트 요약 렌더링, 인라인 편집·개인 메모, Ask AI 보관함 질의응답, 타임캡슐 재발견 배너, PWA/북마클릿/UID 퀵 도구 모달을 제공합니다.
+URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, 리스트/카드 조회, 태그·상태·날짜 필터링, 도메인별 스마트 요약 렌더링, 인라인 편집·개인 메모, Ask AI 보관함 질의응답, 타임캡슐 재발견 배너, PWA/북마클릿 퀵 도구 모달을 제공합니다.
 
 ## Interface
 - `[AddScrapDialog.jsx:AddScrapDialog]` — URL 스크래핑, 실시간 중복 URL 감지, 클립보드 URL 제안, AI/비-AI 요약, Firestore 문서 생성을 오케스트레이션하는 모달 컴포넌트(`{ onClose, initialUrl, onViewExisting }`)입니다. AI 분석은 항상 전역 `preferredLanguage`를 따르며, AI 토글은 `updateUseAi`로 전역 `useAi` 설정을 즉시 변경합니다. 중복 배너에서는 내장 `<ReAnalyzeDialog />`를 직접 열어 기존 항목을 재분석할 수 있습니다.
@@ -12,7 +12,9 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[SmartSummaryView.jsx:SmartSummaryView]` — `contentType`(`recipe`, `tech`, `video`, `place`, `product`, `general`) 및 `[섹션]` 구조를 파싱해(`contentType` 누락·`"general"` 시 `[SmartSummaryView.jsx:inferContentTypeFromSummary]`로 섹션 헤더 기반 타입 추론) 레시피 체크리스트(Firestore `checkedItems` 동기화)와 `[MM:SS]`/`[H:MM:SS]` YouTube 타임스탬프 필(YouTube URL은 클릭 시 해당 시점 이동, 그 외는 정적 배지)을 렌더링합니다.
 - `[AskArchiveModal.jsx:AskArchiveModal]` — 보관함 전체에 자연어 질문을 던지고 답변·출처 스크랩 카드·후속 질문을 표시하는 AI Q&A 모달(`{ onClose, onSelectScrap, initialQuestion }`)입니다.
 - `[RediscoverBanner.jsx:RediscoverBanner]` — 1주(6~8일)/1개월(28~32일)/3개월(85~95일)/1년(360~370일) 전 타임캡슐 또는 날짜 해시 기반 결정적 추천 스크랩을 표시하고 순차 셔플(`offset`) 및 일일 닫기를 지원하는 배너(`{ scraps, onSelectScrap }`)입니다.
-- `[QuickToolsModal.jsx:QuickToolsModal]` — 언어 설정(English/한국어/中文/日本語, `getOrderedLanguageOptions`로 선택 언어 최우선 배치·앱 UI 및 AI 기본 언어 연동), PWA 설치/모바일 Share Sheet 안내, 드래그·복사용 데스크톱 북마클릿, 개인 UID 복사 UI를 제공하는 모달(`{ onClose, deferredPrompt, onInstallPwa }`)입니다.
+- `[QuickToolsModal.jsx:QuickToolsModal]` — 언어 설정(English/한국어/中文/日本語, `getOrderedLanguageOptions`로 선택 언어 최우선 배치·앱 UI 및 AI 기본 언어 연동), PWA 설치/모바일 Share Sheet 안내, 드래그·복사용 데스크톱 북마클릿을 제공하는 모달(`{ onClose, deferredPrompt, onInstallPwa }`)입니다.
+- `[UserAvatar.jsx:UserAvatar]` — 사용자 프로필 사진(`photoDataUrl`) 또는 이니셜 SVG 아바타를 렌더링하는 공용 컴포넌트(`{ displayName, email, photoDataUrl, size, className }`)입니다.
+- `[ProfileModal.jsx:ProfileModal]` — 프로필 사진 업로드(클릭·드래그 앤 드롭, 256×256 압축 미리보기)·제거 및 표시 이름(최대 50자)을 수정하여 `AuthContext.updateUserProfile`로 저장하는 모달(`{ onClose }`)입니다.
 
 ## Invariants
 - `[AddScrapDialog.jsx:AddScrapDialog]` — `duplicateScrap`이 감지되면 `allowDuplicate`를 명시적으로 허용하기 전까지 중복 제출을 차단하고 기존 항목 보기·재분석(`<ReAnalyzeDialog />`)·무시 저장 선택지를 제공합니다. 저장 완료 후 1,400ms 동안 프리뷰 카드를 표시한 뒤 `onClose()`를 호출합니다.
@@ -22,6 +24,8 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[ScrapDetailPane.jsx:ScrapDetailPane]` — `key={selectedScrap.id}`로 마운트되어 선택 항목 변경 시 로컬 편집 상태 및 스크롤 위치를 안전하게 초기화합니다.
 - `[RediscoverBanner.jsx:RediscoverBanner]` — `scraps.length < 3`이면 렌더링하지 않으며, `ScrapList`에서 필터·검색이 비어 있는 `isDefaultView`일 때만 노출됩니다. 추천 항목은 `hashString(todayKey) % candidates.length`와 순차 `offset`으로 결정적으로 선택됩니다.
 - `[QuickToolsModal.jsx:QuickToolsModal]` — JSX 내 `javascript:` URL 경고를 피하기 위해 북마클릿 `href`를 `useEffect`에서 DOM ref에 직접 설정합니다.
+- `[UserAvatar.jsx:UserAvatar]` — `isValidProfilePhotoDataUrl` 검증을 통과하고 로드 오류가 없는 `photoDataUrl`만 원형 `<img>`로 렌더링하며, 미설정 또는 로드 실패 시 `displayName || email || "?"`의 첫 글자(`Array.from`)를 담은 기본 이니셜 SVG 아바타로 폴백합니다.
+- `[ProfileModal.jsx:ProfileModal]` — 저장(`saving`) 또는 이미지 압축(`processingPhoto`) 중에는 닫기·제출을 잠그고, 동일 파일 재선택이 가능하도록 `<input type="file">` 값을 선택 즉시 초기화합니다. 표시 이름 공백 trim 기준 `1..50`자 및 변경 여부가 충족될 때만 저장이 활성화됩니다.
 
 ## Side Effects
 - `[AddScrapDialog.jsx]` — `navigator.permissions`/`navigator.clipboard.readText()`, `document` `paste`/`keydown` 리스너, `updateUseAi`, `scrapeUrl`, `analyzeContent`, `addDoc(collection(db, "scraps"), ...)`, 1,400ms 닫기 타이머, `window.alert`를 호출합니다.
@@ -33,6 +37,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[AskArchiveModal.jsx]` — `[gemini.js:askMyScraps]`를 호출하고 `document` `keydown`(`Escape`) 리스너 등록 및 메시지 영역 자동 스크롤(`scrollIntoView`)을 수행합니다.
 - `[RediscoverBanner.jsx]` — `localStorage`(`oms_rediscover_dismissed`)에 일일 닫기 날짜를 저장합니다.
 - `[QuickToolsModal.jsx]` — `navigator.clipboard.writeText`, `document` `keydown`(`Escape`) 리스너, `bookmarkletRef.current.setAttribute("href", ...)` DOM 직접 변이, `useTranslation().setLanguage` 호출 및 `window.alert`를 수행합니다.
+- `[ProfileModal.jsx]` — `document` `keydown`(`Escape`) 리스너, `[profileImage.js:compressProfileImage]`(Blob URL/Canvas 이미지 압축), `[AuthContext.jsx:updateUserProfile]` 호출을 수행합니다.
 
 ## Verification
 - Run: `npm run lint`

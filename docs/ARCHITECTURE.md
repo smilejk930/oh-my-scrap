@@ -26,7 +26,7 @@ Oh My Scrap은 Firebase Authentication(Google OAuth), Cloud Firestore(`asia-nort
 - `[eslint.config.js:default]` — `dist`를 제외하고 `**/*.{js,jsx}`를 대상으로 `@eslint/js` recommended, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh` 규칙을 적용하는 ESLint Flat Config입니다(`no-unused-vars`는 `^[A-Z_]|^motion$` 패턴을 제외한 미사용 변수를 에러로 처리).
 - `[firestore.rules:cloud.firestore]` — `/databases/{database}/documents/scraps/{scrapId}` 및 `/databases/{database}/documents/users/{userId}`에 대한 Firestore v2 보안 규칙입니다:
   - `/scraps/{scrapId}` `read`/`delete`는 `request.auth != null && request.auth.uid == resource.data.userId`를 요구합니다. `create`는 `request.resource.data.userId == request.auth.uid`, 허용 필드 집합(`userId`, `url`, `title`, `originalTitle`, `thumbnail`, `tags`, `fullSummary`, `contentType`, `isPinned`, `isRead`, `userNote`, `checkedItems`, `createdAt`), `http(s)://` URL 및 필드 타입·크기(`isValidScrapFields`)를 검증합니다. `update`는 `userId`·`url` 불변성과 변경 가능 키 제한(`title`, `originalTitle`, `thumbnail`, `tags`, `fullSummary`, `contentType`, `isPinned`, `isRead`, `userNote`, `checkedItems`)을 강제합니다.
-  - `/users/{userId}`는 `request.auth != null && request.auth.uid == userId`를 요구하며, 허용 키(`language` ∈ `['en', 'ja', 'ko', 'zh']`, `useAi` ∈ `bool`)만 생성·수정할 수 있습니다.
+  - `/users/{userId}`는 `request.auth != null && request.auth.uid == userId`를 요구하며, 허용 키(`language` ∈ `['en', 'ja', 'ko', 'zh']`, `useAi` ∈ `bool`, `displayName` ∈ `null` 또는 1~50자 문자열, `photoDataUrl` ∈ `null` 또는 24~150,000자 `webp`/`jpeg`/`png` base64 Data URL)만 생성·수정할 수 있습니다(`isValidUserFields`).
 - `[firebase.json:firestore]` — `asia-northeast3` 리전의 `(default)` Firestore 데이터베이스에 `firestore.rules`와 `firestore.indexes.json`을 연결합니다.
 - `[firebase.json:hosting]` — `dist` 정적 빌드 결과물을 서빙하며, SPA 리라이트(`** -> /index.html`), 전역 보안 헤더, `/index.html`·`/sw.js`·`/manifest.json`(`no-cache, no-store, must-revalidate`) 및 `/assets/**`(`public, max-age=31536000, immutable`) 캐시 헤더를 설정합니다.
 - `[firebase.json:auth]` — Google OAuth 로그인 공급자(`providers.googleSignIn`)의 브랜드 표시 이름(`oAuthBrandDisplayName`)과 지원 이메일(`supportEmail`)을 정의합니다.
@@ -39,6 +39,7 @@ Oh My Scrap은 Firebase Authentication(Google OAuth), Cloud Firestore(`asia-nort
   - `src/firebase`: [../src/firebase/README.md](../src/firebase/README.md) — Firebase 앱 초기화 및 싱글턴 핸들(`auth`, `googleProvider`, `db`)을 내보냅니다.
   - `src/i18n`: [../src/i18n/README.md](../src/i18n/README.md) — 영·일·한·중 다국어 번역 사전(`TRANSLATIONS`, `translate`, `normalizeLanguage`)과 React 번역 훅(`useTranslation`)을 제공합니다.
   - `src/services`: [../src/services/README.md](../src/services/README.md) — URL 정규화·메타데이터·본문·자막 스크래퍼(`scrapeUrl`)와 인증된 Worker AI 분석·보관함 질의응답 클라이언트(`analyzeContent`, `askMyScraps`)를 제공합니다.
+  - `src/utils`: [../src/utils/README.md](../src/utils/README.md) — 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`)를 제공합니다.
 - `workers/scrape-proxy`: [../workers/scrape-proxy/README.md](../workers/scrape-proxy/README.md) — Origin/Firebase Auth JWT 검증, SSRF 방어, YouTube 자막 추출(`/youtube-transcript`), 도메인별 분석(`/analyze`), 보관함 질의응답(`/ask`), 미국 리전 Durable Object 릴레이(`GeminiRelay`), `GEMINI_API_KEY`/`YOUTUBE_API_KEY` 시크릿 격리를 수행하는 Cloudflare Workers 프록시 서버입니다.
 
 ## Global Invariants
