@@ -38,7 +38,8 @@
 > **Windows PowerShell 규칙**: 이 워크스페이스는 Windows PowerShell 환경이므로 여러 명령어를 한 줄로 연결할 때 `&&` 대신 반드시 세미콜론(`;`)을 사용합니다.
 
 ### 프론트엔드 (프로젝트 루트)
-- 개발 서버: `npm run dev`
+- 개발 서버: `npm run dev` (`scripts/dev.mjs` 실행 — 워크트리 `.env`·`node_modules` 자동 점검/복구 후 Vite 실행; 순수 Vite 직접 실행은 `npm run dev:vite`)
+- 프론트 + 로컬 Worker 동시 실행: `npm run dev:all` (`node scripts/dev.mjs --with-worker`, 자세한 옵션은 [scripts/README.md](./scripts/README.md) 참고)
 - 린트 검사: `npm run lint` (`eslint .`, `dist` 제외 `**/*.{js,jsx}` 대상)
 - 프로덕션 빌드: `npm run build` (`dist/` 생성)
 - 빌드 프리뷰: `npm run preview`

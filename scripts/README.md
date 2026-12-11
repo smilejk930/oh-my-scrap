@@ -2,6 +2,57 @@
 
 로컬 개발·Git 워크트리 운영·운영 배포를 돕는 유틸리티 스크립트 디렉터리입니다.
 
+## `dev.mjs`
+
+모든 Git 워크트리에서 동일한 명령으로 누락된 환경 파일·의존성을 점검한 뒤 로컬 개발 서버(Vite 및 선택적 Cloudflare Workers)를 실행하는 가벼운 런처입니다.
+
+### 기본 사용법
+
+```powershell
+# 프론트엔드 개발 서버 실행 (누락된 .env / node_modules 자동 점검)
+npm run dev
+
+# 프론트엔드 + 로컬 Worker 동시 실행 (VITE_SCRAPE_PROXY_URL 자동 연결)
+npm run dev:all
+
+# 현재 워크트리 상태 진단 및 실행 예정 명령 미리보기
+node scripts/dev.mjs --dry-run
+
+# 포트 명시 후 로컬 풀스택 실행
+node scripts/dev.mjs --with-worker --port 5173
+```
+
+### npm 단축 명령 (`package.json`)
+
+| 명령 | 설명 |
+| --- | --- |
+| `npm run dev` | `scripts/dev.mjs` 실행 (프론트엔드 Vite 단독 실행 + 워크트리 환경 점검) |
+| `npm run dev:all` | 프론트엔드(Vite) + 로컬 Worker(`wrangler dev`) 동시 실행 |
+| `npm run dev:vite` | 사전 점검 없이 기본 `vite` 직접 실행 |
+
+### 주요 옵션
+
+| 옵션 | 설명 |
+| --- | --- |
+| `-w`, `--with-worker` | Vite와 로컬 Worker(`workers/scrape-proxy`) 동시 실행 (`VITE_SCRAPE_PROXY_URL` 자동 주입) |
+| `--port <포트>` | Vite 개발 서버 포트 지정 (기본값: `5173`) |
+| `--worker-port <포트>` | 로컬 Worker 포트 지정 (기본값: `8787`) |
+| `--host [호스트]` | Vite `--host` 옵션 전달 (값 생략 시 `0.0.0.0` 바인딩) |
+| `--open` | Vite 시작 시 브라우저 자동 열기 |
+| `--no-install` | `node_modules` 누락 시 자동 `npm install` 대신 안내 오류로 중단 |
+| `--no-copy-env` | 링크된 워크트리에서 메인 워크트리의 `.env`/`.dev.vars` 자동 복사 안 함 |
+| `-n`, `--dry-run` | 파일 복사·설치·서버 실행 없이 상태 진단과 예정 명령만 출력 |
+| `-h`, `--help` | 도움말 출력 |
+
+### 자동 복구 및 참고 사항
+
+1. **링크된 워크트리 환경 파일 복구**: `.env`(및 `--with-worker` 시 `workers/scrape-proxy/.dev.vars`)가 없으면 메인 워크트리에서 자동 복사합니다.
+2. **의존성 자동 설치**: 루트 `node_modules/vite`(및 `--with-worker` 시 `workers/scrape-proxy/node_modules/wrangler`)가 없으면 자동으로 `npm install`을 실행합니다.
+3. **로컬 Worker 자동 연결**: `--with-worker` 실행 시 `.env` 파일을 수정하지 않고 Vite 자식 프로세스의 환경 변수로 `VITE_SCRAPE_PROXY_URL=http://localhost:<workerPort>`를 주입합니다.
+4. **포트/CORS 안내**: `workers/scrape-proxy/wrangler.toml`의 `ALLOWED_ORIGINS`는 기본적으로 `5173`·`4173` 포트를 허용하므로, 다른 포트로 띄우거나 `5173`이 이미 점유된 경우 경고를 출력합니다.
+
+---
+
 ## `deploy.mjs`
 
 Cloudflare Workers(`workers/scrape-proxy`)와 Firebase(Hosting, Firestore Rules/Indexes)의 사전 검증 및 프로덕션·프리뷰 배포를 자동화합니다. AI 호출 없이 로컬 터미널에서 바로 실행할 수 있습니다.
