@@ -74,7 +74,13 @@ export const AuthProvider = ({ children }) => {
 
   const updateAiQuota = useCallback((nextQuota) => {
     if (nextQuota && typeof nextQuota === "object") {
-      setAiQuota(nextQuota);
+      setAiQuota((prev) => ({
+        ...nextQuota,
+        isAdmin:
+          typeof nextQuota.isAdmin === "boolean"
+            ? nextQuota.isAdmin
+            : Boolean(prev?.isAdmin),
+      }));
     }
   }, []);
 
@@ -329,6 +335,7 @@ export const AuthProvider = ({ children }) => {
   const value = {
     user,
     profile,
+    isAdmin: Boolean(aiQuota?.isAdmin),
     login,
     logout,
     updateLanguage,

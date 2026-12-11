@@ -60,7 +60,7 @@ const AddScrapDialog = ({
   initialSharedImage = null,
   onViewExisting,
 }) => {
-  const { user, preferredLanguage, useAi, updateUseAi, aiQuota, updateAiQuota } = useAuth();
+  const { user, preferredLanguage, useAi, updateUseAi, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
   const { findDuplicateScrap } = useScraps();
   const { t } = useTranslation();
 
@@ -92,6 +92,10 @@ const AddScrapDialog = ({
   const isMountedRef = useRef(true);
   const mainFileInputRef = useRef(null);
   const assistFileInputRef = useRef(null);
+
+  useEffect(() => {
+    refreshAiQuota();
+  }, [refreshAiQuota]);
 
   const getImageErrorMessage = useCallback(
     (err) => {

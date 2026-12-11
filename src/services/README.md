@@ -1,9 +1,10 @@
 # Services (`src/services`)
 
 ## Overview
-다단계 클라이언트 URL 추출 파이프라인(도메인 전용 공식 API → 인증된 자체 Cloudflare Workers 프록시 서버 → YouTube 자막 폴백 → 최소 정보 그레이스풀 폴백), URL 중복 정규화·추출 유틸리티를 제공하는 `scraper.js`와, Cloudflare Worker(`/analyze`, `/ask`)를 통해 Gemini AI 요약 및 보관함 질의응답을 수행하는 `gemini.js` 서비스를 제공합니다.
+다단계 클라이언트 URL 추출 파이프라인(도메인 전용 공식 API → 인증된 자체 Cloudflare Workers 프록시 서버 → YouTube 자막 폴백 → 최소 정보 그레이스풀 폴백), URL 중복 정규화·추출 유틸리티를 제공하는 `scraper.js`, Cloudflare Worker(`/analyze`, `/ask`)를 통해 Gemini AI 요약 및 보관함 질의응답을 수행하는 `gemini.js`, 그리고 관리자(`/admin/*`) 정책·플랜 제어 API 클라이언트 `admin.js` 서비스를 제공합니다.
 
 ## Interface
+- `[admin.js:ADMIN_SERVICE_MODES]` / `[admin.js:ADMIN_PLANS]` / `[admin.js:ADMIN_POLICY_BOUNDS]` / `[admin.js:fetchAdminPolicy]` / `[admin.js:updateAdminPolicy]` / `[admin.js:resetAdminPolicy]` / `[admin.js:resetYoutubeCircuit]` / `[admin.js:fetchAdminUsers]` / `[admin.js:fetchAdminUserDetail]` / `[admin.js:updateAdminUserPlan]` / `[admin.js:resetAdminUserUsage]` — 관리자 전용 Cloudflare Worker 엔드포인트(`/admin/policy`, `/admin/youtube-circuit/reset`, `/admin/users*`) 호출 및 입력 범위 상수를 제공합니다.
 - `[gemini.js:analyzeContent]` — `async (content, language = "en", videoUrl = null, options = {}) => Promise<{title, tags, contentType, fullSummary, quota?}>`: Worker `POST /analyze`로 도메인별 스마트 템플릿 요약과 `contentType`·최신 `quota`를 생성합니다.
 - `[gemini.js:askMyScraps]` — `async (question, scraps = [], language = "en") => Promise<{answer, matchedIds, followUpSuggestions, quota?}>`: 질문 토큰 매칭 및 최신순으로 최대 120건의 스크랩을 선별해 Worker `POST /ask`에 전달하고 답변·출처 ID·후속 질문·최신 `quota`를 반환합니다.
 - `[gemini.js:fetchAiQuota]` / `[gemini.js:deleteAccountQuota]` — Worker `GET /quota` 조회 및 `DELETE /account/quota` 계정 쿼터 정리 헬퍼입니다.
@@ -29,6 +30,7 @@
 
 ## Side Effects
 - `[gemini.js]` — `getAuthHeaders()`로 Firebase ID 토큰을 획득해 Cloudflare Worker `POST /analyze`, `POST /ask`, `GET /quota`, `DELETE /account/quota` 엔드포인트로 요청을 보냅니다.
+- `[admin.js]` — `getAuthHeaders()`로 Firebase ID 토큰을 획득해 Cloudflare Worker `GET/PUT/DELETE /admin/policy`, `POST /admin/youtube-circuit/reset`, `GET /admin/users`, `GET /admin/users/:uid`, `PUT /admin/users/:uid/plan`, `POST /admin/users/:uid/reset-usage` 엔드포인트로 요청을 보냅니다.
 - `[scraper.js]` — GitHub API/Raw, YouTube oEmbed, 자체 Worker(`/?url=...`, `/youtube-duration`, `/youtube-transcript`)에 HTTP `fetch` 요청을 수행하고, `DOMParser`로 프록시 HTML을 파싱하며, 폴백 썸네일로 Google Favicon URL(`https://www.google.com/s2/favicons`)을 생성하고 `openSafeUrl`로 새 탭을 엽니다.
 
 ## Verification

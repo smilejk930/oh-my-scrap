@@ -20,13 +20,17 @@ import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
-  const { preferredLanguage, aiQuota, updateAiQuota } = useAuth();
+  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
   const { t } = useTranslation();
   const [localUseAi, setLocalUseAi] = useState(true);
   const [localLang, setLocalLang] = useState(preferredLanguage);
   const [analyzing, setAnalyzing] = useState(false);
   const [status, setStatus] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    refreshAiQuota();
+  }, [refreshAiQuota]);
 
   // Escape key — only when not analyzing
   useEffect(() => {

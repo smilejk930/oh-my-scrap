@@ -5,6 +5,7 @@ import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
 import ProfileModal from "./components/ProfileModal";
+import AdminPage from "./components/AdminPage";
 import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
 import { extractSharePayload } from "./services/scraper";
@@ -25,6 +26,12 @@ const getLegalRouteFromPath = () => {
   if (path === "/privacy") return "privacy";
   if (path === "/terms") return "terms";
   return null;
+};
+
+const isAdminPath = () => {
+  if (typeof window === "undefined") return false;
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  return path === "/admin";
 };
 
 const readStoredShareMeta = () => {
@@ -106,13 +113,14 @@ const getInitialPendingShare = () => {
 };
 
 const MainApp = () => {
-  const { user, profile, login } = useAuth();
+  const { user, profile, login, refreshAiQuota } = useAuth();
   const { language, setLanguage, t } = useTranslation();
   const [viewMode, setViewMode] = useState("list");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [legalRoute, setLegalRoute] = useState(() => getLegalRouteFromPath());
+  const [isAdminRoute, setIsAdminRoute] = useState(() => isAdminPath());
   const [legalModalDoc, setLegalModalDoc] = useState(null);
   const [selectedScrapId, setSelectedScrapId] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -185,6 +193,7 @@ const MainApp = () => {
   useEffect(() => {
     const handlePopState = () => {
       setLegalRoute(getLegalRouteFromPath());
+      setIsAdminRoute(isAdminPath());
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -195,6 +204,7 @@ const MainApp = () => {
     if (typeof window !== "undefined" && window.location.pathname !== nextPath) {
       window.history.pushState({}, "", nextPath);
     }
+    setIsAdminRoute(false);
     setLegalRoute(docType === "terms" ? "terms" : "privacy");
   }, []);
 
@@ -204,6 +214,23 @@ const MainApp = () => {
     }
     setLegalRoute(null);
   }, []);
+
+  const navigateToAdminPage = useCallback(() => {
+    setIsProfileOpen(false);
+    setLegalRoute(null);
+    if (typeof window !== "undefined" && window.location.pathname !== "/admin") {
+      window.history.pushState({}, "", "/admin");
+    }
+    setIsAdminRoute(true);
+  }, []);
+
+  const closeAdminPage = useCallback(() => {
+    if (typeof window !== "undefined" && window.location.pathname !== "/") {
+      window.history.pushState({}, "", "/");
+    }
+    setIsAdminRoute(false);
+    refreshAiQuota();
+  }, [refreshAiQuota]);
 
   // Share Target 또는 북마클릿으로 유입된 URL 쿼리 파라미터 정리
   useEffect(() => {
@@ -397,6 +424,10 @@ const MainApp = () => {
     );
   }
 
+  if (isAdminRoute) {
+    return <AdminPage onBack={closeAdminPage} />;
+  }
+
   const desktopHeaderActions = (
     <div style={{ display: "flex", gap: "8px", alignItems: "center", flexShrink: 0 }}>
       <button
@@ -564,6 +595,7 @@ const MainApp = () => {
           <ProfileModal
             onClose={() => setIsProfileOpen(false)}
             onOpenLegal={(docType) => setLegalModalDoc(docType)}
+            onOpenAdmin={navigateToAdminPage}
           />
         )}
       </AnimatePresence>

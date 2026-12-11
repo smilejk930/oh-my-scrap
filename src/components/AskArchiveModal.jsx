@@ -13,12 +13,16 @@ import { useTranslation } from "../i18n/useTranslation";
 
 const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
   const { scraps } = useScraps();
-  const { preferredLanguage, aiQuota, updateAiQuota } = useAuth();
+  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
   const { t } = useTranslation();
   const [input, setInput] = useState(initialQuestion);
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    refreshAiQuota();
+  }, [refreshAiQuota]);
 
   const scrapMap = useMemo(() => {
     const map = new Map();

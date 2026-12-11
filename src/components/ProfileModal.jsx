@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck } from "lucide-react";
+import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck, Shield } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
@@ -38,8 +38,8 @@ const scrollDialogToDangerPanel = (dialogEl, panelEl, { onlyIfClipped = false } 
   });
 };
 
-const ProfileModal = ({ onClose, onOpenLegal }) => {
-  const { profile, updateUserProfile, logout, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
+const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
+  const { profile, isAdmin, updateUserProfile, logout, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
   const { scraps } = useScraps();
   const { language, t } = useTranslation();
 
@@ -578,6 +578,30 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
                 {t("quota.resetsAt", { time: resetTimeLabel })}
               </p>
             )}
+            {aiQuota.serviceMode === "paid_only" && aiQuota.plan !== "pro" && (
+              <p className="profile-quota-blocked-note">{t("quota.planRequired")}</p>
+            )}
+          </div>
+        )}
+
+        {/* Admin Policy Console Shortcut (visible to ADMIN_EMAILS only) */}
+        {isAdmin && onOpenAdmin && (
+          <div className="profile-admin-row">
+            <button
+              type="button"
+              className="profile-admin-btn"
+              onClick={() => onOpenAdmin()}
+              disabled={isBusy}
+            >
+              <span className="profile-admin-btn-copy">
+                <span className="profile-admin-btn-title">
+                  <Shield size={13} aria-hidden="true" />
+                  <span>{t("profile.adminConsole")}</span>
+                </span>
+                <span className="profile-admin-btn-hint">{t("profile.adminConsoleHint")}</span>
+              </span>
+              <span className="profile-admin-badge">{t("admin.badge")}</span>
+            </button>
           </div>
         )}
 

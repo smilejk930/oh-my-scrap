@@ -114,7 +114,7 @@ const buildCorsHeaders = (allowedOrigin) => {
     headers.set("Access-Control-Allow-Origin", allowedOrigin);
     headers.set("Vary", "Origin");
   }
-  headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   headers.set("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization");
   headers.set(
     "Access-Control-Expose-Headers",
@@ -184,6 +184,34 @@ const getGoogleSecureTokenJwks = async (forceRefresh = false) => {
   }
   jwksCache = { keysByKid, fetchedAt: now };
   return keysByKid;
+};
+
+const parseEmailList = (rawValue) => {
+  if (typeof rawValue !== "string" || !rawValue.trim()) return new Set();
+  return new Set(
+    rawValue
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+};
+
+const isAdminUser = (authResult, env) => {
+  if (!authResult?.ok || authResult.emailVerified !== true || !authResult.email) {
+    return false;
+  }
+  const adminEmails = parseEmailList(env?.ADMIN_EMAILS);
+  if (adminEmails.size === 0) return false;
+  return adminEmails.has(authResult.email.trim().toLowerCase());
+};
+
+const requireAdmin = (authResult, env, corsHeaders) => {
+  if (isAdminUser(authResult, env)) return null;
+  return jsonResponse(
+    { error: "Admin access required", code: "ADMIN_REQUIRED" },
+    403,
+    corsHeaders
+  );
 };
 
 /**
@@ -264,24 +292,27 @@ const verifyFirebaseIdToken = async (request, env) => {
     return { ok: false, reason: "Invalid token signature" };
   }
 
-  const rawAllowedEmails = typeof env?.ALLOWED_EMAILS === "string" ? env.ALLOWED_EMAILS.trim() : "";
-  if (rawAllowedEmails) {
-    const allowedEmailSet = new Set(
-      rawAllowedEmails
-        .split(",")
-        .map((email) => email.trim().toLowerCase())
-        .filter(Boolean)
-    );
-    if (allowedEmailSet.size > 0) {
-      const userEmail = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
-      const emailVerified = payload?.email_verified === true;
-      if (!emailVerified || !userEmail || !allowedEmailSet.has(userEmail)) {
-        return { ok: false, status: 403, reason: "Email not allowed" };
-      }
+  const userEmail = typeof payload?.email === "string" ? payload.email.trim() : "";
+  const normalizedEmail = userEmail.toLowerCase();
+  const emailVerified = payload?.email_verified === true;
+  const allowedEmailSet = parseEmailList(env?.ALLOWED_EMAILS);
+  const adminEmailSet = parseEmailList(env?.ADMIN_EMAILS);
+  if (allowedEmailSet.size > 0) {
+    const isPermitted =
+      emailVerified &&
+      Boolean(normalizedEmail) &&
+      (allowedEmailSet.has(normalizedEmail) || adminEmailSet.has(normalizedEmail));
+    if (!isPermitted) {
+      return { ok: false, status: 403, reason: "Email not allowed" };
     }
   }
 
-  return { ok: true, uid: payload.sub, email: payload?.email || null };
+  return {
+    ok: true,
+    uid: payload.sub,
+    email: userEmail || null,
+    emailVerified,
+  };
 };
 
 /**
@@ -1175,12 +1206,16 @@ export class GeminiRelay extends DurableObject {
 
 const ALLOWED_SERVICE_MODES = new Set(["free_open", "freemium", "paid_only"]);
 const ALLOWED_PLANS = new Set(["free", "pro"]);
+const UID_PARAM_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
 const POLICY_CACHE_TTL_MS = 60 * 1000;
+const DIRECTORY_TOUCH_TTL_MS = 5 * 60 * 1000;
 
 let policyCache = {
   policy: null,
   fetchedAt: 0,
 };
+
+const directoryTouchCache = new Map();
 
 const parsePositiveInt = (val, fallback, min = 0, max = 100000) => {
   const num = Number(val);
@@ -1193,6 +1228,102 @@ const parseRatio = (val, fallback) => {
   const num = Number(val);
   if (!Number.isFinite(num) || num <= 0 || num > 1) return fallback;
   return num;
+};
+
+const isPlainObject = (val) => Boolean(val && typeof val === "object" && !Array.isArray(val));
+
+const validatePolicyPayload = (input) => {
+  if (!isPlainObject(input)) {
+    return { ok: false, field: null, error: "Policy payload must be an object." };
+  }
+  const serviceMode = typeof input.serviceMode === "string" ? input.serviceMode.trim() : "";
+  if (!ALLOWED_SERVICE_MODES.has(serviceMode)) {
+    return {
+      ok: false,
+      field: "serviceMode",
+      error: "serviceMode must be one of free_open, freemium, paid_only.",
+    };
+  }
+
+  const checkInt = (val, min, max, field) => {
+    if (typeof val !== "number" || !Number.isFinite(val) || !Number.isInteger(val) || val < min || val > max) {
+      return {
+        ok: false,
+        field,
+        error: `${field} must be an integer between ${min} and ${max}.`,
+      };
+    }
+    return null;
+  };
+
+  if (!isPlainObject(input.free)) {
+    return { ok: false, field: "free", error: "free tier limits object is required." };
+  }
+  for (const key of ["analyze", "ask", "videoMultimodal"]) {
+    const err = checkInt(input.free[key], 0, 10000, `free.${key}`);
+    if (err) return err;
+  }
+
+  if (!isPlainObject(input.pro)) {
+    return { ok: false, field: "pro", error: "pro tier limits object is required." };
+  }
+  for (const key of ["analyze", "ask", "videoMultimodal"]) {
+    const err = checkInt(input.pro[key], 0, 10000, `pro.${key}`);
+    if (err) return err;
+  }
+
+  const rpmErr = checkInt(input.rpm, 1, 1000, "rpm");
+  if (rpmErr) return rpmErr;
+  const ipRpmErr = checkInt(input.ipRpm, 1, 1000, "ipRpm");
+  if (ipRpmErr) return ipRpmErr;
+
+  if (!isPlainObject(input.youtubeCircuit)) {
+    return { ok: false, field: "youtubeCircuit", error: "youtubeCircuit object is required." };
+  }
+  const windowErr = checkInt(input.youtubeCircuit.windowMs, 30000, 3600000, "youtubeCircuit.windowMs");
+  if (windowErr) return windowErr;
+  const samplesErr = checkInt(input.youtubeCircuit.minSamples, 1, 1000, "youtubeCircuit.minSamples");
+  if (samplesErr) return samplesErr;
+  const rawBlockRate = input.youtubeCircuit.blockRate;
+  if (
+    typeof rawBlockRate !== "number" ||
+    !Number.isFinite(rawBlockRate) ||
+    rawBlockRate < 0.01 ||
+    rawBlockRate > 1
+  ) {
+    return {
+      ok: false,
+      field: "youtubeCircuit.blockRate",
+      error: "youtubeCircuit.blockRate must be a number between 0.01 and 1.",
+    };
+  }
+  const cooldownErr = checkInt(input.youtubeCircuit.cooldownMs, 60000, 86400000, "youtubeCircuit.cooldownMs");
+  if (cooldownErr) return cooldownErr;
+
+  return {
+    ok: true,
+    policy: {
+      serviceMode,
+      free: {
+        analyze: input.free.analyze,
+        ask: input.free.ask,
+        videoMultimodal: input.free.videoMultimodal,
+      },
+      pro: {
+        analyze: input.pro.analyze,
+        ask: input.pro.ask,
+        videoMultimodal: input.pro.videoMultimodal,
+      },
+      rpm: input.rpm,
+      ipRpm: input.ipRpm,
+      youtubeCircuit: {
+        windowMs: input.youtubeCircuit.windowMs,
+        minSamples: input.youtubeCircuit.minSamples,
+        blockRate: Math.round(rawBlockRate * 10000) / 10000,
+        cooldownMs: input.youtubeCircuit.cooldownMs,
+      },
+    },
+  };
 };
 
 const buildDefaultPolicyFromEnv = (env) => {
@@ -1305,12 +1436,12 @@ const getQuotaStub = (env, name) => {
   return env.QUOTA_GUARD.get(id);
 };
 
-const getEffectivePolicy = async (env) => {
+const getEffectivePolicy = async (env, { bypassCache = true } = {}) => {
   const basePolicy = buildDefaultPolicyFromEnv(env);
   if (!env?.QUOTA_GUARD) return basePolicy;
 
   const now = Date.now();
-  if (policyCache.policy && now - policyCache.fetchedAt < POLICY_CACHE_TTL_MS) {
+  if (!bypassCache && policyCache.policy && now - policyCache.fetchedAt < POLICY_CACHE_TTL_MS) {
     return policyCache.policy;
   }
 
@@ -1327,9 +1458,43 @@ const getEffectivePolicy = async (env) => {
       return merged;
     }
   } catch {
-    // fallback to env policy on transient DO failure
+    // fallback to cached or env policy on transient DO failure
   }
-  return basePolicy;
+  return policyCache.policy || basePolicy;
+};
+
+const getAdminPolicyState = async (env) => {
+  const defaultPolicy = buildDefaultPolicyFromEnv(env);
+  if (!env?.QUOTA_GUARD) {
+    return {
+      defaultPolicy,
+      effectivePolicy: defaultPolicy,
+      override: null,
+      hasOverride: false,
+      updatedAt: null,
+      updatedBy: null,
+    };
+  }
+  const stub = getQuotaStub(env, "policy:global");
+  const res = await stub.fetch("https://quota-guard.internal/policy", {
+    method: "GET",
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to read admin policy: HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  const override = isPlainObject(data?.override) ? data.override : null;
+  const effectivePolicy = mergePolicyOverride(defaultPolicy, override);
+  policyCache = { policy: effectivePolicy, fetchedAt: Date.now() };
+  return {
+    defaultPolicy,
+    effectivePolicy,
+    override,
+    hasOverride: Boolean(override),
+    updatedAt: data?.updatedAt || null,
+    updatedBy: data?.updatedBy || null,
+  };
 };
 
 /**
@@ -1339,6 +1504,7 @@ export class QuotaGuard extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.policyRecordCache = null;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS policy_config (
         key TEXT PRIMARY KEY,
@@ -1371,7 +1537,56 @@ export class QuotaGuard extends DurableObject {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS user_directory (
+        uid TEXT PRIMARY KEY,
+        email TEXT NOT NULL DEFAULT '',
+        plan TEXT NOT NULL DEFAULT 'free',
+        last_seen_at INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL DEFAULT 0
+      );
     `);
+  }
+
+  readPolicyRecord() {
+    if (this.policyRecordCache) {
+      return this.policyRecordCache;
+    }
+    const rows = this.sql
+      .exec("SELECT key, value_json, updated_at FROM policy_config WHERE key IN ('ai_policy', 'ai_policy_meta')")
+      .toArray();
+    const policyRow = rows.find((r) => r.key === "ai_policy");
+    const metaRow = rows.find((r) => r.key === "ai_policy_meta");
+
+    let override = null;
+    if (policyRow?.value_json) {
+      try {
+        const parsed = JSON.parse(policyRow.value_json);
+        override = isPlainObject(parsed) ? parsed : null;
+      } catch {
+        override = null;
+      }
+    }
+
+    let updatedBy = null;
+    if (metaRow?.value_json) {
+      try {
+        const parsedMeta = JSON.parse(metaRow.value_json);
+        if (typeof parsedMeta?.updatedBy === "string" && parsedMeta.updatedBy.trim()) {
+          updatedBy = parsedMeta.updatedBy.trim();
+        }
+      } catch {
+        updatedBy = null;
+      }
+    }
+
+    const updatedAtMs = Number(policyRow?.updated_at) || 0;
+    const record = {
+      override,
+      updatedAt: override && updatedAtMs > 0 ? new Date(updatedAtMs).toISOString() : null,
+      updatedBy: override ? updatedBy : null,
+    };
+    this.policyRecordCache = record;
+    return record;
   }
 
   readPlan() {
@@ -1398,7 +1613,12 @@ export class QuotaGuard extends DurableObject {
   }
 
   buildQuotaSnapshot(policy, plan, dayInfo, usageRow) {
-    const tierLimits = plan === "pro" ? policy.pro : policy.free;
+    const isPaidOnlyBlocked = policy.serviceMode === "paid_only" && plan !== "pro";
+    const tierLimits = isPaidOnlyBlocked
+      ? { analyze: 0, ask: 0, videoMultimodal: 0 }
+      : plan === "pro"
+        ? policy.pro
+        : policy.free;
     return {
       serviceMode: policy.serviceMode,
       plan,
@@ -1428,21 +1648,59 @@ export class QuotaGuard extends DurableObject {
     const now = Date.now();
 
     if (reqUrl.pathname === "/policy" && request.method === "GET") {
-      const rows = this.sql
-        .exec("SELECT value_json FROM policy_config WHERE key = 'ai_policy'")
-        .toArray();
-      let override = null;
-      if (rows[0]?.value_json) {
-        try {
-          override = JSON.parse(rows[0].value_json);
-        } catch {
-          override = null;
-        }
+      return jsonResponse(this.readPolicyRecord(), 200);
+    }
+
+    if (reqUrl.pathname === "/policy" && request.method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      const override = body?.override;
+      if (!isPlainObject(override)) {
+        return jsonResponse({ error: "Invalid policy override" }, 400);
       }
-      return jsonResponse({ override }, 200);
+      const cleanUpdatedBy =
+        typeof body?.updatedBy === "string" && body.updatedBy.trim()
+          ? body.updatedBy.trim().slice(0, 320)
+          : null;
+      this.sql.exec(
+        `INSERT INTO policy_config (key, value_json, updated_at)
+         VALUES ('ai_policy', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+        JSON.stringify(override),
+        now
+      );
+      this.sql.exec(
+        `INSERT INTO policy_config (key, value_json, updated_at)
+         VALUES ('ai_policy_meta', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+        JSON.stringify({ updatedBy: cleanUpdatedBy }),
+        now
+      );
+      const record = {
+        override,
+        updatedAt: new Date(now).toISOString(),
+        updatedBy: cleanUpdatedBy,
+      };
+      this.policyRecordCache = record;
+      return jsonResponse(record, 200);
+    }
+
+    if (reqUrl.pathname === "/policy" && request.method === "DELETE") {
+      this.sql.exec("DELETE FROM policy_config WHERE key IN ('ai_policy', 'ai_policy_meta')");
+      const record = { override: null, updatedAt: null, updatedBy: null };
+      this.policyRecordCache = record;
+      return jsonResponse(record, 200);
     }
 
     if (reqUrl.pathname === "/youtube-circuit" && request.method === "GET") {
+      const windowMs = parsePositiveInt(reqUrl.searchParams.get("windowMs"), 300000, 30000, 3600000);
+      this.sql.exec("DELETE FROM yt_transcript_events WHERE ts_ms < ?", now - windowMs);
+      const statsRows = this.sql
+        .exec(
+          "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN outcome IN ('bot_blocked', 'error') THEN 1 ELSE 0 END), 0) AS failures FROM yt_transcript_events"
+        )
+        .toArray();
+      const recentTotal = Number(statsRows[0]?.total) || 0;
+      const recentFailures = Number(statsRows[0]?.failures) || 0;
       const rows = this.sql.exec("SELECT open_until_ms FROM yt_circuit_state WHERE id = 1").toArray();
       const openUntilMs = Number(rows[0]?.open_until_ms) || 0;
       const isOpen = openUntilMs > now;
@@ -1451,6 +1709,26 @@ export class QuotaGuard extends DurableObject {
           isOpen,
           openUntilMs: isOpen ? openUntilMs : 0,
           circuitOpenUntil: isOpen ? new Date(openUntilMs).toISOString() : null,
+          recentTotal,
+          recentFailures,
+        },
+        200
+      );
+    }
+
+    if (reqUrl.pathname === "/youtube-circuit/reset" && request.method === "POST") {
+      this.sql.exec(
+        "INSERT INTO yt_circuit_state (id, open_until_ms, updated_at) VALUES (1, 0, ?) ON CONFLICT(id) DO UPDATE SET open_until_ms = 0, updated_at = excluded.updated_at",
+        now
+      );
+      this.sql.exec("DELETE FROM yt_transcript_events");
+      return jsonResponse(
+        {
+          isOpen: false,
+          openUntilMs: 0,
+          circuitOpenUntil: null,
+          recentTotal: 0,
+          recentFailures: 0,
         },
         200
       );
@@ -1695,6 +1973,160 @@ export class QuotaGuard extends DurableObject {
       return jsonResponse({ refunded: true }, 200);
     }
 
+    if (reqUrl.pathname === "/plan" && request.method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      const plan = typeof body?.plan === "string" ? body.plan.trim() : "";
+      if (!ALLOWED_PLANS.has(plan)) {
+        return jsonResponse({ error: "Invalid plan. Allowed: free, pro" }, 400);
+      }
+      const policy = mergePolicyOverride(buildDefaultPolicyFromEnv(this.env), body?.policy);
+      this.sql.exec(
+        `INSERT INTO user_meta (id, plan, updated_at)
+         VALUES (1, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET plan = excluded.plan, updated_at = excluded.updated_at`,
+        plan,
+        now
+      );
+      const dayInfo = getUtcDayInfo(now);
+      const usageRow = this.readDailyUsage(dayInfo.dayKey);
+      return jsonResponse(
+        {
+          plan,
+          updatedAt: new Date(now).toISOString(),
+          quota: this.buildQuotaSnapshot(policy, plan, dayInfo, usageRow),
+        },
+        200
+      );
+    }
+
+    if (reqUrl.pathname === "/reset-usage" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const policy = mergePolicyOverride(buildDefaultPolicyFromEnv(this.env), body?.policy);
+      const dayInfo = getUtcDayInfo(now);
+      this.sql.exec("DELETE FROM daily_usage WHERE day_key = ?", dayInfo.dayKey);
+      this.sql.exec("DELETE FROM rate_hits");
+      const plan = this.readPlan();
+      const zeroUsage = { analyze_count: 0, ask_count: 0, video_multimodal_count: 0 };
+      return jsonResponse(
+        {
+          ok: true,
+          quota: this.buildQuotaSnapshot(policy, plan, dayInfo, zeroUsage),
+        },
+        200
+      );
+    }
+
+    if (reqUrl.pathname === "/directory/touch" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const uid = typeof body?.uid === "string" ? body.uid.trim() : "";
+      const email = typeof body?.email === "string" ? body.email.trim().slice(0, 320) : "";
+      const plan = typeof body?.plan === "string" ? body.plan.trim() : "free";
+      const touchLastSeen = body?.touchLastSeen !== false;
+      if (!UID_PARAM_REGEX.test(uid) || !ALLOWED_PLANS.has(plan)) {
+        return jsonResponse({ error: "Invalid directory entry" }, 400);
+      }
+      const lastSeenAt = touchLastSeen ? now : 0;
+      this.sql.exec(
+        `INSERT INTO user_directory (uid, email, plan, last_seen_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(uid) DO UPDATE SET
+           email = CASE WHEN excluded.email != '' THEN excluded.email ELSE user_directory.email END,
+           plan = excluded.plan,
+           last_seen_at = CASE WHEN ? = 1 THEN excluded.last_seen_at ELSE user_directory.last_seen_at END,
+           updated_at = excluded.updated_at`,
+        uid,
+        email,
+        plan,
+        lastSeenAt,
+        now,
+        touchLastSeen ? 1 : 0
+      );
+      return jsonResponse({ ok: true }, 200);
+    }
+
+    if (reqUrl.pathname === "/directory/users" && request.method === "GET") {
+      const q = (reqUrl.searchParams.get("q") || "").trim().toLowerCase().slice(0, 120);
+      const limitCount = parsePositiveInt(reqUrl.searchParams.get("limit"), 50, 1, 100);
+      const statsRows = this.sql
+        .exec(
+          "SELECT COUNT(*) AS total_users, COALESCE(SUM(CASE WHEN plan = 'pro' THEN 1 ELSE 0 END), 0) AS pro_users FROM user_directory"
+        )
+        .toArray();
+      const totalUsers = Number(statsRows[0]?.total_users) || 0;
+      const proUsers = Number(statsRows[0]?.pro_users) || 0;
+
+      let rows;
+      if (q) {
+        const escaped = q.replace(/[\\%_]/g, "\\$&");
+        const pattern = `%${escaped}%`;
+        rows = this.sql
+          .exec(
+            `SELECT uid, email, plan, last_seen_at, updated_at
+             FROM user_directory
+             WHERE LOWER(email) LIKE ? ESCAPE '\\' OR LOWER(uid) LIKE ? ESCAPE '\\'
+             ORDER BY last_seen_at DESC, updated_at DESC
+             LIMIT ?`,
+            pattern,
+            pattern,
+            limitCount
+          )
+          .toArray();
+      } else {
+        rows = this.sql
+          .exec(
+            `SELECT uid, email, plan, last_seen_at, updated_at
+             FROM user_directory
+             ORDER BY last_seen_at DESC, updated_at DESC
+             LIMIT ?`,
+            limitCount
+          )
+          .toArray();
+      }
+
+      const users = rows.map((r) => ({
+        uid: r.uid,
+        email: r.email || "",
+        plan: ALLOWED_PLANS.has(r.plan) ? r.plan : "free",
+        lastSeenAt: Number(r.last_seen_at) > 0 ? new Date(Number(r.last_seen_at)).toISOString() : null,
+        updatedAt: Number(r.updated_at) > 0 ? new Date(Number(r.updated_at)).toISOString() : null,
+      }));
+      return jsonResponse({ users, totalUsers, proUsers }, 200);
+    }
+
+    if (reqUrl.pathname === "/directory/user" && request.method === "GET") {
+      const uid = (reqUrl.searchParams.get("uid") || "").trim();
+      if (!UID_PARAM_REGEX.test(uid)) {
+        return jsonResponse({ user: null }, 200);
+      }
+      const rows = this.sql
+        .exec("SELECT uid, email, plan, last_seen_at, updated_at FROM user_directory WHERE uid = ?", uid)
+        .toArray();
+      const r = rows[0];
+      if (!r) {
+        return jsonResponse({ user: null }, 200);
+      }
+      return jsonResponse(
+        {
+          user: {
+            uid: r.uid,
+            email: r.email || "",
+            plan: ALLOWED_PLANS.has(r.plan) ? r.plan : "free",
+            lastSeenAt: Number(r.last_seen_at) > 0 ? new Date(Number(r.last_seen_at)).toISOString() : null,
+            updatedAt: Number(r.updated_at) > 0 ? new Date(Number(r.updated_at)).toISOString() : null,
+          },
+        },
+        200
+      );
+    }
+
+    if (reqUrl.pathname === "/directory/user" && request.method === "DELETE") {
+      const uid = (reqUrl.searchParams.get("uid") || "").trim();
+      if (UID_PARAM_REGEX.test(uid)) {
+        this.sql.exec("DELETE FROM user_directory WHERE uid = ?", uid);
+      }
+      return jsonResponse({ ok: true }, 200);
+    }
+
     if (reqUrl.pathname === "/wipe" && request.method === "DELETE") {
       this.sql.exec("DELETE FROM user_meta");
       this.sql.exec("DELETE FROM daily_usage");
@@ -1774,7 +2206,10 @@ const refundUserQuota = async (env, uid, { dayKey, action, isVideoMultimodal = f
 const getUserQuotaStatus = async (env, uid, policy) => {
   const dayInfo = getUtcDayInfo();
   if (!env?.QUOTA_GUARD || !uid) {
-    const tierLimits = policy.free;
+    const isPaidOnlyBlocked = policy.serviceMode === "paid_only";
+    const tierLimits = isPaidOnlyBlocked
+      ? { analyze: 0, ask: 0, videoMultimodal: 0 }
+      : policy.free;
     return {
       serviceMode: policy.serviceMode,
       plan: "free",
@@ -1807,8 +2242,117 @@ const getUserQuotaStatus = async (env, uid, policy) => {
   return res.json();
 };
 
+const touchUserDirectory = async (
+  env,
+  { uid, email = "", plan = "free", touchLastSeen = true, force = false }
+) => {
+  if (!env?.QUOTA_GUARD || !uid || !UID_PARAM_REGEX.test(uid)) return;
+  const cleanEmail = typeof email === "string" ? email.trim().slice(0, 320) : "";
+  const cleanPlan = ALLOWED_PLANS.has(plan) ? plan : "free";
+  const now = Date.now();
+  const cached = directoryTouchCache.get(uid);
+  if (
+    !force &&
+    cached &&
+    cached.email === cleanEmail &&
+    cached.plan === cleanPlan &&
+    now - cached.touchedAt < DIRECTORY_TOUCH_TTL_MS
+  ) {
+    return;
+  }
+  if (directoryTouchCache.size > 500) {
+    directoryTouchCache.clear();
+  }
+  directoryTouchCache.set(uid, { email: cleanEmail, plan: cleanPlan, touchedAt: now });
+
+  try {
+    const stub = getQuotaStub(env, "policy:global");
+    await stub.fetch("https://quota-guard.internal/directory/touch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uid, email: cleanEmail, plan: cleanPlan, touchLastSeen }),
+      signal: AbortSignal.timeout(2000),
+    });
+  } catch {
+    // best-effort directory sync
+  }
+};
+
+const listDirectoryUsers = async (env, { q = "", limit = 50 } = {}) => {
+  if (!env?.QUOTA_GUARD) {
+    return { users: [], totalUsers: 0, proUsers: 0 };
+  }
+  const stub = getQuotaStub(env, "policy:global");
+  const params = new URLSearchParams();
+  if (q) params.set("q", String(q).trim().slice(0, 120));
+  params.set("limit", String(parsePositiveInt(limit, 50, 1, 100)));
+  const res = await stub.fetch(`https://quota-guard.internal/directory/users?${params.toString()}`, {
+    method: "GET",
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to list users: HTTP ${res.status}`);
+  }
+  return res.json();
+};
+
+const getDirectoryUser = async (env, uid) => {
+  if (!env?.QUOTA_GUARD || !uid || !UID_PARAM_REGEX.test(uid)) return null;
+  try {
+    const stub = getQuotaStub(env, "policy:global");
+    const res = await stub.fetch(
+      `https://quota-guard.internal/directory/user?uid=${encodeURIComponent(uid)}`,
+      {
+        method: "GET",
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.user || null;
+  } catch {
+    return null;
+  }
+};
+
+const setUserPlan = async (env, uid, plan, policy) => {
+  if (!env?.QUOTA_GUARD) {
+    throw new Error("QUOTA_GUARD binding is not configured");
+  }
+  const stub = getQuotaStub(env, `user:${uid}`);
+  const res = await stub.fetch("https://quota-guard.internal/plan", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ plan, policy }),
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => null);
+    throw new Error(errBody?.error || `Failed to update user plan: HTTP ${res.status}`);
+  }
+  return res.json();
+};
+
+const resetUserDailyUsage = async (env, uid, policy) => {
+  if (!env?.QUOTA_GUARD) {
+    throw new Error("QUOTA_GUARD binding is not configured");
+  }
+  const stub = getQuotaStub(env, `user:${uid}`);
+  const res = await stub.fetch("https://quota-guard.internal/reset-usage", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ policy }),
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to reset user usage: HTTP ${res.status}`);
+  }
+  return res.json();
+};
+
 const wipeUserQuota = async (env, uid) => {
   if (!env?.QUOTA_GUARD || !uid) return;
+  directoryTouchCache.delete(uid);
   const stub = getQuotaStub(env, `user:${uid}`);
   const res = await stub.fetch("https://quota-guard.internal/wipe", {
     method: "DELETE",
@@ -1817,21 +2361,55 @@ const wipeUserQuota = async (env, uid) => {
   if (!res.ok) {
     throw new Error(`Failed to wipe quota data: HTTP ${res.status}`);
   }
+  try {
+    const globalStub = getQuotaStub(env, "policy:global");
+    await globalStub.fetch(
+      `https://quota-guard.internal/directory/user?uid=${encodeURIComponent(uid)}`,
+      {
+        method: "DELETE",
+        signal: AbortSignal.timeout(2000),
+      }
+    );
+  } catch {
+    // best-effort directory cleanup
+  }
 };
 
-const getYoutubeCircuitStatus = async (env) => {
-  if (!env?.QUOTA_GUARD) return { isOpen: false, circuitOpenUntil: null };
+const getYoutubeCircuitStatus = async (env, windowMs = 300000) => {
+  if (!env?.QUOTA_GUARD) {
+    return { isOpen: false, openUntilMs: 0, circuitOpenUntil: null, recentTotal: 0, recentFailures: 0 };
+  }
   try {
     const stub = getQuotaStub(env, "policy:global");
-    const res = await stub.fetch("https://quota-guard.internal/youtube-circuit", {
-      method: "GET",
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) return { isOpen: false, circuitOpenUntil: null };
+    const res = await stub.fetch(
+      `https://quota-guard.internal/youtube-circuit?windowMs=${parsePositiveInt(windowMs, 300000, 30000, 3600000)}`,
+      {
+        method: "GET",
+        signal: AbortSignal.timeout(2000),
+      }
+    );
+    if (!res.ok) {
+      return { isOpen: false, openUntilMs: 0, circuitOpenUntil: null, recentTotal: 0, recentFailures: 0 };
+    }
     return await res.json();
   } catch {
-    return { isOpen: false, circuitOpenUntil: null };
+    return { isOpen: false, openUntilMs: 0, circuitOpenUntil: null, recentTotal: 0, recentFailures: 0 };
   }
+};
+
+const resetYoutubeCircuitState = async (env) => {
+  if (!env?.QUOTA_GUARD) {
+    return { isOpen: false, openUntilMs: 0, circuitOpenUntil: null, recentTotal: 0, recentFailures: 0 };
+  }
+  const stub = getQuotaStub(env, "policy:global");
+  const res = await stub.fetch("https://quota-guard.internal/youtube-circuit/reset", {
+    method: "POST",
+    signal: AbortSignal.timeout(2500),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to reset YouTube circuit: HTTP ${res.status}`);
+  }
+  return res.json();
 };
 
 const recordYoutubeTranscriptOutcome = async (env, outcome, policy) => {
@@ -2138,7 +2716,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
   }
 
   if (normalizedVideoUrl && lowResVideo) {
-    const circuit = await getYoutubeCircuitStatus(env);
+    const circuit = await getYoutubeCircuitStatus(env, policy.youtubeCircuit.windowMs);
     if (circuit.isOpen) {
       return jsonResponse(
         {
@@ -2194,6 +2772,18 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     rawContent && rawContent.trim()
       ? rawContent.substring(0, 12000).replace(/<\/?document>/gi, "")
       : "No content found on this page.";
+
+  if (quotaResult.quota) {
+    const touchPromise = touchUserDirectory(env, {
+      uid: authResult?.uid,
+      email: authResult?.email || "",
+      plan: quotaResult.quota.plan,
+      touchLastSeen: true,
+    });
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(touchPromise);
+    }
+  }
 
   const templatesGuideByLang = {
     ko: `
@@ -2692,6 +3282,17 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
   }
 
   const validIds = new Set();
+  if (quotaResult.quota) {
+    const touchPromise = touchUserDirectory(env, {
+      uid: authResult?.uid,
+      email: authResult?.email || "",
+      plan: quotaResult.quota.plan,
+      touchLastSeen: true,
+    });
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(touchPromise);
+    }
+  }
   const archiveLines = [];
   let totalChars = 0;
   const maxArchiveChars = 38000;
@@ -2802,6 +3403,256 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
   }
 };
 
+/**
+ * 관리자(Admin) 정책 제어 및 사용자 플랜 관리 API 핸들러 (/admin/*)
+ */
+const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult) => {
+  const adminDenial = requireAdmin(authResult, env, corsHeaders);
+  if (adminDenial) return adminDenial;
+
+  if (reqUrl.pathname === "/admin/policy") {
+    if (request.method === "GET") {
+      try {
+        const policyState = await getAdminPolicyState(env);
+        const youtubeCircuit = await getYoutubeCircuitStatus(
+          env,
+          policyState.effectivePolicy.youtubeCircuit.windowMs
+        );
+        return jsonResponse(
+          {
+            ...policyState,
+            youtubeCircuit,
+            adminEmail: authResult.email || null,
+          },
+          200,
+          corsHeaders
+        );
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Failed to load admin policy" }, 500, corsHeaders);
+      }
+    }
+
+    if (request.method === "PUT") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
+      }
+
+      const validation = validatePolicyPayload(body);
+      if (!validation.ok) {
+        return jsonResponse(
+          { error: validation.error, code: "INVALID_POLICY", field: validation.field },
+          400,
+          corsHeaders
+        );
+      }
+
+      try {
+        const defaultPolicy = buildDefaultPolicyFromEnv(env);
+        let saved = { override: validation.policy, updatedAt: new Date().toISOString(), updatedBy: authResult.email || null };
+        if (env?.QUOTA_GUARD) {
+          const stub = getQuotaStub(env, "policy:global");
+          const res = await stub.fetch("https://quota-guard.internal/policy", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              override: validation.policy,
+              updatedBy: authResult.email || null,
+            }),
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!res.ok) {
+            throw new Error(`Failed to persist policy: HTTP ${res.status}`);
+          }
+          saved = await res.json();
+        }
+        const effectivePolicy = mergePolicyOverride(defaultPolicy, saved.override);
+        policyCache = { policy: effectivePolicy, fetchedAt: Date.now() };
+        const youtubeCircuit = await getYoutubeCircuitStatus(
+          env,
+          effectivePolicy.youtubeCircuit.windowMs
+        );
+        return jsonResponse(
+          {
+            defaultPolicy,
+            effectivePolicy,
+            override: saved.override || null,
+            hasOverride: Boolean(saved.override),
+            updatedAt: saved.updatedAt || null,
+            updatedBy: saved.updatedBy || null,
+            youtubeCircuit,
+            adminEmail: authResult.email || null,
+          },
+          200,
+          corsHeaders
+        );
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Failed to save policy" }, 500, corsHeaders);
+      }
+    }
+
+    if (request.method === "DELETE") {
+      try {
+        const defaultPolicy = buildDefaultPolicyFromEnv(env);
+        if (env?.QUOTA_GUARD) {
+          const stub = getQuotaStub(env, "policy:global");
+          const res = await stub.fetch("https://quota-guard.internal/policy", {
+            method: "DELETE",
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!res.ok) {
+            throw new Error(`Failed to reset policy: HTTP ${res.status}`);
+          }
+        }
+        policyCache = { policy: defaultPolicy, fetchedAt: Date.now() };
+        const youtubeCircuit = await getYoutubeCircuitStatus(
+          env,
+          defaultPolicy.youtubeCircuit.windowMs
+        );
+        return jsonResponse(
+          {
+            defaultPolicy,
+            effectivePolicy: defaultPolicy,
+            override: null,
+            hasOverride: false,
+            updatedAt: null,
+            updatedBy: null,
+            youtubeCircuit,
+            adminEmail: authResult.email || null,
+          },
+          200,
+          corsHeaders
+        );
+      } catch (error) {
+        return jsonResponse({ error: error.message || "Failed to reset policy" }, 500, corsHeaders);
+      }
+    }
+
+    return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+  }
+
+  if (reqUrl.pathname === "/admin/youtube-circuit/reset") {
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+    }
+    try {
+      const youtubeCircuit = await resetYoutubeCircuitState(env);
+      return jsonResponse({ youtubeCircuit }, 200, corsHeaders);
+    } catch (error) {
+      return jsonResponse({ error: error.message || "Failed to reset YouTube circuit" }, 500, corsHeaders);
+    }
+  }
+
+  if (reqUrl.pathname === "/admin/users") {
+    if (request.method !== "GET") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+    }
+    try {
+      const q = reqUrl.searchParams.get("q") || "";
+      const limit = reqUrl.searchParams.get("limit") || "50";
+      const result = await listDirectoryUsers(env, { q, limit });
+      return jsonResponse(result, 200, corsHeaders);
+    } catch (error) {
+      return jsonResponse({ error: error.message || "Failed to list users" }, 500, corsHeaders);
+    }
+  }
+
+  const userPlanMatch = reqUrl.pathname.match(/^\/admin\/users\/([A-Za-z0-9_-]{1,128})\/plan$/);
+  if (userPlanMatch) {
+    if (request.method !== "PUT") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+    }
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
+    }
+    const plan = typeof body?.plan === "string" ? body.plan.trim() : "";
+    if (!ALLOWED_PLANS.has(plan)) {
+      return jsonResponse({ error: "Invalid plan. Allowed: free, pro" }, 400, corsHeaders);
+    }
+    const targetUid = userPlanMatch[1];
+    const bodyEmail = typeof body?.email === "string" ? body.email.trim().slice(0, 320) : "";
+    try {
+      const policy = await getEffectivePolicy(env, { bypassCache: true });
+      const [planRes, existingDir] = await Promise.all([
+        setUserPlan(env, targetUid, plan, policy),
+        getDirectoryUser(env, targetUid),
+      ]);
+      const resolvedEmail = existingDir?.email || bodyEmail;
+      await touchUserDirectory(env, {
+        uid: targetUid,
+        email: resolvedEmail,
+        plan,
+        touchLastSeen: false,
+        force: true,
+      });
+      return jsonResponse(
+        {
+          uid: targetUid,
+          email: resolvedEmail,
+          plan: planRes.plan,
+          updatedAt: planRes.updatedAt,
+          quota: planRes.quota,
+        },
+        200,
+        corsHeaders
+      );
+    } catch (error) {
+      return jsonResponse({ error: error.message || "Failed to update user plan" }, 500, corsHeaders);
+    }
+  }
+
+  const userResetMatch = reqUrl.pathname.match(/^\/admin\/users\/([A-Za-z0-9_-]{1,128})\/reset-usage$/);
+  if (userResetMatch) {
+    if (request.method !== "POST") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+    }
+    const targetUid = userResetMatch[1];
+    try {
+      const policy = await getEffectivePolicy(env, { bypassCache: true });
+      const resetRes = await resetUserDailyUsage(env, targetUid, policy);
+      return jsonResponse({ uid: targetUid, quota: resetRes.quota }, 200, corsHeaders);
+    } catch (error) {
+      return jsonResponse({ error: error.message || "Failed to reset user usage" }, 500, corsHeaders);
+    }
+  }
+
+  const userDetailMatch = reqUrl.pathname.match(/^\/admin\/users\/([A-Za-z0-9_-]{1,128})$/);
+  if (userDetailMatch) {
+    if (request.method !== "GET") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+    }
+    const targetUid = userDetailMatch[1];
+    try {
+      const policy = await getEffectivePolicy(env, { bypassCache: true });
+      const [dirUser, quota] = await Promise.all([
+        getDirectoryUser(env, targetUid),
+        getUserQuotaStatus(env, targetUid, policy),
+      ]);
+      return jsonResponse(
+        {
+          uid: targetUid,
+          email: dirUser?.email || "",
+          lastSeenAt: dirUser?.lastSeenAt || null,
+          updatedAt: dirUser?.updatedAt || null,
+          plan: quota.plan,
+          quota,
+        },
+        200,
+        corsHeaders
+      );
+    } catch (error) {
+      return jsonResponse({ error: error.message || "Failed to load user detail" }, 500, corsHeaders);
+    }
+  }
+
+  return jsonResponse({ error: "Not Found" }, 404, corsHeaders);
+};
+
 export default {
   async fetch(request, env, ctx) {
     const allowedOrigin = getAllowedOrigin(request, env);
@@ -2848,15 +3699,29 @@ export default {
       );
     }
 
-    // 5. 라우팅: Gemini 분석 프록시, 보관함 질의응답(Ask AI) 및 사용자 쿼터/계정 정리
+    // 5. 라우팅: 관리자 정책·플랜 제어(/admin/*), Gemini 분석·질의응답 및 사용자 쿼터/계정 정리
+    if (reqUrl.pathname === "/admin" || reqUrl.pathname.startsWith("/admin/")) {
+      return handleAdminRequest(request, reqUrl, env, corsHeaders, authResult);
+    }
+
     if (reqUrl.pathname === "/quota") {
       if (request.method !== "GET") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
       try {
-        const policy = await getEffectivePolicy(env);
+        const policy = await getEffectivePolicy(env, { bypassCache: true });
         const quota = await getUserQuotaStatus(env, authResult.uid, policy);
-        return jsonResponse(quota, 200, corsHeaders);
+        const isAdmin = isAdminUser(authResult, env);
+        const touchPromise = touchUserDirectory(env, {
+          uid: authResult.uid,
+          email: authResult.email || "",
+          plan: quota.plan,
+          touchLastSeen: true,
+        });
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(touchPromise);
+        }
+        return jsonResponse({ ...quota, isAdmin }, 200, corsHeaders);
       } catch (error) {
         return jsonResponse({ error: error.message || "Failed to fetch quota" }, 500, corsHeaders);
       }
