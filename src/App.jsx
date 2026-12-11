@@ -4,6 +4,8 @@ import { ScrapProvider } from "./context/ScrapContext";
 import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
+import ProfileModal from "./components/ProfileModal";
+import UserAvatar from "./components/UserAvatar";
 import { extractFirstUrl } from "./services/scraper";
 import { LogOut, Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -43,47 +45,13 @@ const getInitialPendingShare = () => {
   }
 };
 
-const UserAvatar = ({ user, size = 36 }) => {
-  const label = user.displayName || user.email || "?";
-  const initial = label.charAt(0).toUpperCase();
-  return (
-    <span
-      title={label}
-      aria-label={label}
-      style={{ display: "inline-flex", flexShrink: 0, userSelect: "none", lineHeight: 0 }}
-    >
-      <svg width={size} height={size} viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="18" cy="18" r="15" fill="#eef1f1" stroke="#d7dbdd" strokeWidth="1.5" />
-        <path
-          d="M 18 3 A 15 15 0 0 1 33 18"
-          fill="none"
-          stroke="#016a71"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-        <text
-          x="18"
-          y="18"
-          fontFamily="var(--font-sans)"
-          fontSize="13.5"
-          fontWeight="500"
-          fill="#0b2833"
-          textAnchor="middle"
-          dominantBaseline="central"
-        >
-          {initial}
-        </text>
-      </svg>
-    </span>
-  );
-};
-
 const MainApp = () => {
-  const { user, login, logout } = useAuth();
+  const { user, profile, login, logout } = useAuth();
   const { language, setLanguage, t } = useTranslation();
   const [viewMode, setViewMode] = useState("list");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [selectedScrapId, setSelectedScrapId] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const mainContentRef = useRef(null);
@@ -249,7 +217,23 @@ const MainApp = () => {
         <LogOut size={15} />
         <span className="desktop-action-label">{t("auth.signOut")}</span>
       </button>
-      <UserAvatar user={user} size={32} />
+      <button
+        type="button"
+        className="desktop-profile-btn"
+        onClick={() => setIsProfileOpen(true)}
+        title={t("nav.editProfileTitle", { name: profile.displayName || profile.email })}
+        aria-label={t("nav.editProfile")}
+      >
+        <UserAvatar
+          displayName={profile.displayName}
+          email={profile.email}
+          photoDataUrl={profile.photoDataUrl}
+          size={26}
+        />
+        {profile.displayName && (
+          <span className="desktop-profile-name">{profile.displayName}</span>
+        )}
+      </button>
     </div>
   );
 
@@ -285,7 +269,21 @@ const MainApp = () => {
               >
                 <LogOut size={17} />
               </motion.button>
-              <UserAvatar user={user} size={34} />
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                onClick={() => setIsProfileOpen(true)}
+                className="mobile-profile-btn"
+                title={t("nav.editProfileTitle", { name: profile.displayName || profile.email })}
+                aria-label={t("nav.editProfile")}
+              >
+                <UserAvatar
+                  displayName={profile.displayName}
+                  email={profile.email}
+                  photoDataUrl={profile.photoDataUrl}
+                  size={34}
+                />
+              </motion.button>
             </div>
           </header>
 
@@ -372,6 +370,13 @@ const MainApp = () => {
             deferredPrompt={deferredPrompt}
             onInstallPwa={handleInstallPwa}
           />
+        )}
+      </AnimatePresence>
+
+      {/* Profile Edit Modal */}
+      <AnimatePresence>
+        {isProfileOpen && (
+          <ProfileModal onClose={() => setIsProfileOpen(false)} />
         )}
       </AnimatePresence>
     </div>

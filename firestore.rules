@@ -37,18 +37,36 @@ service cloud.firestore {
         && isValidScrapFields(request.resource.data);
     }
 
+    function isValidUserFields(data) {
+      return (!('language' in data) || data.language in ['en', 'ja', 'ko', 'zh'])
+        && (!('useAi' in data) || data.useAi is bool)
+        && (!('displayName' in data) || data.displayName == null || (
+          data.displayName is string
+          && data.displayName.size() >= 1
+          && data.displayName.size() <= 50
+        ))
+        && (!('photoDataUrl' in data) || data.photoDataUrl == null || (
+          data.photoDataUrl is string
+          && data.photoDataUrl.size() > 23
+          && data.photoDataUrl.size() <= 150000
+          && (
+            data.photoDataUrl[0:23] == 'data:image/webp;base64,'
+            || data.photoDataUrl[0:23] == 'data:image/jpeg;base64,'
+            || data.photoDataUrl[0:22] == 'data:image/png;base64,'
+          )
+        ));
+    }
+
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
       allow create: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['language', 'useAi'])
-        && (!('language' in request.resource.data) || request.resource.data.language in ['en', 'ja', 'ko', 'zh'])
-        && (!('useAi' in request.resource.data) || request.resource.data.useAi is bool);
+        && request.resource.data.keys().hasOnly(['language', 'useAi', 'displayName', 'photoDataUrl'])
+        && isValidUserFields(request.resource.data);
       allow update: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['language', 'useAi'])
-        && (!('language' in request.resource.data) || request.resource.data.language in ['en', 'ja', 'ko', 'zh'])
-        && (!('useAi' in request.resource.data) || request.resource.data.useAi is bool);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['language', 'useAi', 'displayName', 'photoDataUrl'])
+        && isValidUserFields(request.resource.data);
     }
   }
 }
