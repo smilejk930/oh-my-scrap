@@ -1,7 +1,7 @@
 # Utilities (`src/utils`)
 
 ## Overview
-클라이언트 측에서 공통으로 사용하는 유틸리티 함수를 제공합니다. 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`)와 다국어·공백/구분자·한글 초성 무시 검색, 관련성 점수화, 하이라이트·스니펫 추출 유틸리티(`scrapSearch.js`)를 포함합니다.
+클라이언트 측에서 공통으로 사용하는 유틸리티 함수를 제공합니다. 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`), 스크린샷 멀티모달 분석용 이미지 및 Firestore 썸네일 Data URL 압축 유틸리티(`scrapImage.js`), 그리고 다국어·공백/구분자·한글 초성 무시 검색, 관련성 점수화, 하이라이트·스니펫 추출 유틸리티(`scrapSearch.js`)를 포함합니다.
 
 ## Interface
 - `[profileImage.js:PROFILE_IMAGE_SIZE]` — 압축된 프로필 아바타 한 변 크기(`256`px)입니다.
@@ -10,6 +10,7 @@
 - `[profileImage.js:PROFILE_DISPLAY_NAME_MAX_LENGTH]` — Firestore `users/{uid}` 규칙과 동기화된 표시 이름 최대 길이(`50`자)입니다.
 - `[profileImage.js:isValidProfilePhotoDataUrl]` — `(value) => boolean`: 허용된 래스터 이미지(`webp`/`jpeg`/`png`) base64 Data URL 형식과 길이(`24..150000`)를 검증합니다.
 - `[profileImage.js:compressProfileImage]` — `(file) => Promise<string>`: 이미지 파일을 중앙 `1:1` 정사각형으로 크롭하고 `256×256` WebP(미지원·용량 초과 시 JPEG 폴백) Data URL로 압축합니다.
+- `[scrapImage.js:processScrapImage]` — `(file) => Promise<{ analysisImage: { mimeType, data }, thumbnailDataUrl, width, height, fileName }>`: 최대 15MB 입력 이미지를 비율 유지(최대 1280×1920, base64 1,400,000자 이하)로 AI 분석용 압축하고, 동시에 480px 이하·90,000자 이하 썸네일 Data URL을 생성합니다.
 - `[scrapSearch.js:normalizeSearchText]` — `(str) => string`: NFKC 정규화·소문자 변환·라틴 발음 구별 기호 제거·일본어 가타카나→히라가나 변환을 수행합니다(한글 음절 및 일본어 탁점/반탁점은 보존).
 - `[scrapSearch.js:toCompactText]` / `[scrapSearch.js:toLooseText]` — 공백·제로 너비 문자를 제거한 compact 문자열과 일반 연결 구분자(`-`, `_`, `.`, `/` 등, `C++`/`C#`/`R&D` 기호 제외)까지 제거한 loose 문자열을 반환합니다.
 - `[scrapSearch.js:getSearchableUrlText]` — `(rawUrl) => string`: 프로토콜(`http://`, `https://`)과 선행 `www.`를 제거하고 경로·쿼리를 안전하게 디코딩한 URL 검색 문자열을 생성합니다.
@@ -21,13 +22,14 @@
 
 ## Invariants
 - `[profileImage.js:compressProfileImage]` — `image/svg+xml` 및 비이미지 MIME 타입과 10MB 초과 파일은 거부하며(`INVALID_TYPE` / `FILE_TOO_LARGE`), 압축 결과는 항상 `isValidProfilePhotoDataUrl`을 통과해야 반환됩니다(`COMPRESS_FAILED`).
+- `[scrapImage.js:processScrapImage]` — `image/svg+xml` 및 비이미지 MIME 타입과 15MB 초과 파일은 거부하며(`INVALID_TYPE` / `FILE_TOO_LARGE`), 썸네일 Data URL은 `90,000`자 이하(`[firestore.rules:/scraps/{scrapId}]` 150,000자 제한 이내)로 보장합니다.
 - `[profileImage.js:isValidProfilePhotoDataUrl]` — 길이 상한(`150000`) 및 허용 포맷(`webp`, `jpeg`, `png`)은 `[firestore.rules:/users/{userId}]`의 `isValidUserFields`와 반드시 일치해야 합니다.
 - `[scrapSearch.js:parseSearchQuery]` — 불완전한 단독 접두어(`"-"`, `"#"`)나 공백/구분자만 남은 입력은 `null`을 반환해 입력 도중 빈 결과 깜박임을 방지합니다.
 - `[scrapSearch.js:matchScrapSearch]` — 다중 토큰 쿼리 내 1글자 영숫자(`a-z`, `0-9`)는 단어 시작 경계(`(?:^|[^a-z0-9])`)에서만 일치시켜 오탐을 방지합니다.
 - `[scrapSearch.js:findHighlightRanges]` — UTF-16 클러스터 매핑을 통해 원문 슬라이싱 시 서로게이트 페어나 결합 문자가 손상되지 않으며, 텀당 최대 20개 일치 구간으로 제한합니다.
 
 ## Side Effects
-- `[profileImage.js:compressProfileImage]` — `URL.createObjectURL` / `URL.revokeObjectURL`로 임시 Blob URL을 생성·해제하고, 오프스크린 `<canvas>` 및 `Image` 객체를 사용해 이미지를 디코딩·리사이즈합니다.
+- `[profileImage.js:compressProfileImage]` / `[scrapImage.js:processScrapImage]` — `URL.createObjectURL` / `URL.revokeObjectURL`로 임시 Blob URL을 생성·해제하고, 오프스크린 `<canvas>` 및 `Image` 객체를 사용해 이미지를 디코딩·리사이즈합니다.
 
 ## Verification
 - Run: `npm run lint`

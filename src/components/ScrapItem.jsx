@@ -17,6 +17,7 @@ import {
   applyRequiredTags,
   generateBasicTags,
   openSafeUrl,
+  sanitizeHttpUrl,
 } from "../services/scraper";
 import {
   analyzeContent,
@@ -85,6 +86,8 @@ const ScrapItem = ({
   const createdAt = scrap.createdAt?.toDate ? scrap.createdAt.toDate() : null;
   const dateStr = createdAt ? format(createdAt, "yy.MM.dd") : t("common.justNow");
   const isPinned = Boolean(scrap.isPinned);
+  const hasOriginalUrl = Boolean(sanitizeHttpUrl(scrap.url));
+  const isImageScrap = scrap.sourceType === "image";
 
   const handleDelete = async (e) => {
     e.stopPropagation();
@@ -271,13 +274,21 @@ const ScrapItem = ({
             flexDirection: "column",
             cursor: "pointer",
           }}
-          onClick={() => (isDesktop ? onSelect() : handleOpen())}
+          onClick={() =>
+            isDesktop ? onSelect() : hasOriginalUrl ? handleOpen() : onToggleMobileExpand?.()
+          }
         >
           <div className="card-thumb-wrap">
             <img
               src={scrap.thumbnail || "/placeholder.svg"}
               alt="thumb"
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              className={isImageScrap ? "is-screenshot" : undefined}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                ...(isImageScrap ? { objectPosition: "top center" } : {}),
+              }}
               onError={(e) => {
                 e.target.src = "/placeholder.svg";
               }}
@@ -299,17 +310,19 @@ const ScrapItem = ({
               >
                 <Pin size={15} />
               </button>
-              <button
-                type="button"
-                className="card-overlay-btn is-accent"
-                title={t("common.reAnalyze")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsReAnalyzeOpen(true);
-                }}
-              >
-                <RefreshCw size={15} />
-              </button>
+              {hasOriginalUrl && (
+                <button
+                  type="button"
+                  className="card-overlay-btn is-accent"
+                  title={t("common.reAnalyze")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsReAnalyzeOpen(true);
+                  }}
+                >
+                  <RefreshCw size={15} />
+                </button>
+              )}
               <button
                 type="button"
                 className="card-overlay-btn is-danger"
@@ -368,7 +381,7 @@ const ScrapItem = ({
                   ))}
                 </div>
               </div>
-              {!scrap.title && (
+              {!scrap.title && hasOriginalUrl && (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -380,6 +393,14 @@ const ScrapItem = ({
                 </button>
               )}
             </div>
+            {!isDesktop && !hasOriginalUrl && isMobileExpanded && (
+              <div
+                className="card-mobile-expanded"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <SmartSummaryView scrap={scrap} compact />
+              </div>
+            )}
           </div>
         </div>
         <AnimatePresence>
@@ -405,17 +426,19 @@ const ScrapItem = ({
       >
         <Pin size={15} />
       </button>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setIsReAnalyzeOpen(true);
-        }}
-        title={t("common.reAnalyze")}
-        className="list-action-btn is-accent"
-      >
-        <RefreshCw size={15} />
-      </button>
+      {hasOriginalUrl && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsReAnalyzeOpen(true);
+          }}
+          title={t("common.reAnalyze")}
+          className="list-action-btn is-accent"
+        >
+          <RefreshCw size={15} />
+        </button>
+      )}
       <button
         type="button"
         onClick={handleDelete}
@@ -443,7 +466,7 @@ const ScrapItem = ({
           <img
             src={scrap.thumbnail || "/placeholder.svg"}
             alt="thumb"
-            className={`scrap-thumbnail ${isCompactSplit ? "compact" : ""}`}
+            className={`scrap-thumbnail ${isCompactSplit ? "compact" : ""} ${isImageScrap ? "is-screenshot" : ""}`}
             onError={(e) => {
               e.target.src = "/placeholder.svg";
             }}
@@ -503,9 +526,9 @@ const ScrapItem = ({
               </span>
             </div>
           </div>
-          {(!isCompactSplit || !scrap.title) && (
+          {(!isCompactSplit || (!scrap.title && hasOriginalUrl)) && (
             <div style={{ display: "flex", gap: "4px", alignItems: "center", flexShrink: 0 }}>
-              {!scrap.title ? (
+              {!scrap.title && hasOriginalUrl ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -528,7 +551,7 @@ const ScrapItem = ({
                 )
               )}
               {!isCompactSplit && desktopActionButtons}
-              {!isDesktop && !scrap.title && (
+              {!isDesktop && !scrap.title && hasOriginalUrl && (
                 <button
                   type="button"
                   onClick={handleDelete}
@@ -738,24 +761,34 @@ const ScrapItem = ({
                 </div>
 
                 {/* 모바일 하단 액션 행 */}
-                <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{
-                      flex: 1,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "8px",
-                      padding: "10px 14px",
-                      fontSize: "14px",
-                    }}
-                    onClick={handleOpen}
-                  >
-                    <ExternalLink size={15} />
-                    {t("common.viewOriginal")}
-                  </button>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "8px",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    justifyContent: hasOriginalUrl ? undefined : "flex-end",
+                  }}
+                >
+                  {hasOriginalUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{
+                        flex: 1,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                        padding: "10px 14px",
+                        fontSize: "14px",
+                      }}
+                      onClick={handleOpen}
+                    >
+                      <ExternalLink size={15} />
+                      {t("common.viewOriginal")}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => togglePin(scrap)}
@@ -772,14 +805,16 @@ const ScrapItem = ({
                   >
                     <Pencil size={15} />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsReAnalyzeOpen(true)}
-                    title={t("common.reAnalyze")}
-                    className="mobile-action-square is-accent"
-                  >
-                    <RefreshCw size={15} />
-                  </button>
+                  {hasOriginalUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setIsReAnalyzeOpen(true)}
+                      title={t("common.reAnalyze")}
+                      className="mobile-action-square is-accent"
+                    >
+                      <RefreshCw size={15} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleDelete}

@@ -12,17 +12,17 @@ React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 
 - [firebase](./firebase/README.md) — Firebase Auth, Google OAuth 프로바이더, Firestore 싱글턴 내보내기(`auth`, `googleProvider`, `db`)입니다.
 - [i18n](./i18n/README.md) — `[i18n/translations.js]`(`SUPPORTED_LANGUAGES`, `LANGUAGE_OPTIONS`, `TRANSLATIONS`, `translate`, `normalizeLanguage`, `getOrderedLanguageOptions`), `[i18n/legalContent.js]`(`LEGAL_EFFECTIVE_DATE`, `getLegalDocument`), `[i18n/useTranslation.js]`(`useTranslation` → `{ language, setLanguage, t }`)를 제공합니다.
 - [services](./services/README.md) — 클라이언트 측 URL 정규화·스크래핑 및 Gemini AI 분석·질의응답 서비스(`scrapeUrl`, `analyzeContent`, `askMyScraps`)입니다.
-- [utils](./utils/README.md) — 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`) 및 공백/구분자/대소문자/초성 무시 클라이언트 검색·점수화·하이라이트 유틸리티(`scrapSearch.js`)입니다.
+- [utils](./utils/README.md) — 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`), 스크린샷 비율 유지 압축 유틸리티(`scrapImage.js`), 공백/구분자/대소문자/초성 무시 클라이언트 검색·점수화·하이라이트 유틸리티(`scrapSearch.js`)입니다.
 
 ## Invariants
-- `[App.jsx:MainApp]` — `/terms` 및 `/privacy` 경로일 때는 비로그인 상태에서도 `<LegalPage />`를 우선 렌더링하며, 그 외 `!user` 상태일 때는 Google 로그인 랜딩 화면만 렌더링되어(로그인 전 하단 언어 전환기, 약관/개인정보처리방침 링크, 대기 중인 공유 링크 안내 배지 노출) 로그인 전까지 보관함 및 모달에 접근할 수 없습니다.
-- `[App.jsx:getInitialPendingShare]` — `/share-target` 또는 `?addUrl=`/`?url=`/`?text=`/`?title=` 파라미터에서 `extractFirstUrl`로 URL을 추출해 `sessionStorage`(`oms_pending_share_url`)에 보관하며(`/share-target` 경로 또는 `addUrl`/`url`/`text` 파라미터 유입 시 `cameFromUrlParams: true`), 로그인 직후 `AddScrapDialog`에 자동 주입합니다.
+- `[App.jsx:MainApp]` — `/terms` 및 `/privacy` 경로일 때는 비로그인 상태에서도 `<LegalPage />`를 우선 렌더링하며, 그 외 `!user` 상태일 때는 Google 로그인 랜딩 화면만 렌더링되어(로그인 전 하단 언어 전환기, 약관/개인정보처리방침 링크, 대기 중인 공유 링크/스크린샷 안내 배지 노출) 로그인 전까지 보관함 및 모달에 접근할 수 없습니다.
+- `[App.jsx:getInitialPendingShare]` — `/share-target` 또는 `?addUrl=`/`?url=`/`?text=`/`?title=`/`?sharedImage=1` 파라미터에서 `[scraper.js:extractSharePayload]`로 URL과 동반 제목·설명 텍스트를 추출해 `sessionStorage`(`oms_pending_share_url`, `oms_pending_share_meta`, `oms_pending_share_image`)에 보관하고, `sharedImage=1`일 때는 Cache Storage(`oms-share-target-v1`)의 공유 이미지를 비동기 복원해 로그인 직후 `AddScrapDialog`에 자동 주입합니다(`/share-target` 또는 공유 파라미터 유입 시 `cameFromUrlParams: true`).
 - `[App.jsx:MainApp]` — `viewMode` 상태는 `"list"`로 초기화되며 `"list"`와 `"card"` 사이에서 전환됩니다.
 - `[App.jsx:handleScrollToTop]` — `prefers-reduced-motion` 미디어 쿼리를 확인해 `window`와 `mainContentRef.current` 스크롤을 최상단으로 이동합니다.
 
 ## Side Effects
 - `[main.jsx:createRoot]` — `load` 이벤트에서 `navigator.serviceWorker.register('/sw.js')`를 호출하고 `document.getElementById('root')`에 React 트리를 마운트합니다.
-- `[App.jsx:getInitialPendingShare]` / `[App.jsx:clearPendingShare]` — `sessionStorage`(`oms_pending_share_url`)를 읽고 쓰거나 제거합니다.
+- `[App.jsx:getInitialPendingShare]` / `[App.jsx:clearPendingShare]` — `sessionStorage`(`oms_pending_share_url`, `oms_pending_share_meta`, `oms_pending_share_image`) 및 Cache Storage(`oms-share-target-v1`)를 읽고 쓰거나 제거합니다.
 - `[App.jsx:MainApp]` — `window.history.replaceState`로 공유 쿼리 파라미터를 정리하고, `beforeinstallprompt`/`appinstalled` 이벤트를 수신하며(`[App.jsx:handleInstallPwa]`에서 `deferredPrompt.prompt()` 및 `userChoice` 실행), `[AuthContext.jsx:useAuth]`의 `login()` 및 로그인 전 언어 전환기 `setLanguage()`를 호출합니다(로그인 실패 시 `window.alert` 표시). 또한 비로그인 랜딩 화면에서 로컬 브랜드 로고(`/icon-oh-my-scrap.png`)를 렌더링하고, 모바일 상단 이동 시 `window.scrollTo`/`mainContentRef.current.scrollTo`를 호출합니다.
 
 ## Verification

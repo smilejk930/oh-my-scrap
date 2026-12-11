@@ -7,6 +7,7 @@ import {
 } from "../utils/scrapSearch";
 
 const ANALYZE_TIMEOUT_MS = 60000;
+const IMAGE_ANALYZE_TIMEOUT_MS = 65000;
 const VIDEO_ANALYZE_TIMEOUT_MS = 90000;
 const ASK_TIMEOUT_MS = 35000;
 const QUOTA_TIMEOUT_MS = 5000;
@@ -82,16 +83,25 @@ const createWorkerError = (status, errBody, fallbackReason) => {
 };
 
 /**
- * URL의 본문 내용을 Cloudflare Worker(/analyze)를 통해 분석하여 요약본과 태그를 생성합니다.
- * @param {string} content - URL에서 추출된 텍스트 내용 (videoUrl이 있으면 보조 컨텍스트로 활용)
+ * URL의 본문 내용 또는 스크린샷 이미지를 Cloudflare Worker(/analyze)를 통해 분석하여 요약본과 태그를 생성합니다.
+ * @param {string} content - URL에서 추출된 텍스트 내용 또는 보조 컨텍스트
  * @param {string} language - 분석 결과 언어 ('en', 'ja', 'ko', or 'zh')
  * @param {string|null} videoUrl - YouTube 영상 URL. 지정 시 Gemini의 비디오 이해 기능으로 영상 자체를 분석.
- * @param {{ contentTypeHint?: string | null, lowResVideo?: boolean }} [options]
+ * @param {{ contentTypeHint?: string | null, lowResVideo?: boolean, image?: { mimeType: string, data: string } | null, throwOnError?: boolean }} [options]
  * @returns {Promise<{title: string, tags: string[], contentType: string, fullSummary: string, quota?: object | null}>}
  */
 export const analyzeContent = async (content, language = "en", videoUrl = null, options = {}) => {
   const normalizedLang = normalizeLanguage(language);
-  const safeContent = content && content.trim() ? content.substring(0, 12000) : "No content found on this page.";
+  const imagePayload =
+    options?.image && typeof options.image.mimeType === "string" && typeof options.image.data === "string"
+      ? { mimeType: options.image.mimeType, data: options.image.data }
+      : null;
+  const safeContent =
+    content && content.trim()
+      ? content.substring(0, 12000)
+      : imagePayload
+        ? ""
+        : "No content found on this page.";
 
   try {
     const baseUrl = getProxyBaseUrl();
@@ -111,9 +121,10 @@ export const analyzeContent = async (content, language = "en", videoUrl = null, 
           videoUrl,
           contentTypeHint: options?.contentTypeHint || null,
           lowResVideo: Boolean(options?.lowResVideo),
+          ...(imagePayload ? { image: imagePayload } : {}),
         }),
       },
-      videoUrl ? VIDEO_ANALYZE_TIMEOUT_MS : ANALYZE_TIMEOUT_MS
+      videoUrl ? VIDEO_ANALYZE_TIMEOUT_MS : imagePayload ? IMAGE_ANALYZE_TIMEOUT_MS : ANALYZE_TIMEOUT_MS
     );
 
     if (!response.ok) {
@@ -139,7 +150,7 @@ export const analyzeContent = async (content, language = "en", videoUrl = null, 
 
     throw new Error("Invalid format returned by AI");
   } catch (error) {
-    if (isAiQuotaError(error)) {
+    if (isAiQuotaError(error) || options?.throwOnError) {
       throw error;
     }
     console.error("Gemini Analysis completely failed:", error);
