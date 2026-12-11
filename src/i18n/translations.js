@@ -204,7 +204,7 @@ export const TRANSLATIONS = {
     "ask.queryFailed": "Failed to query your archive.",
     "ask.sources": "Sources",
     "ask.searching": "Searching your archive...",
-    "ask.inputPlaceholder": "Ask a question (English, Japanese, Korean, or Chinese)...",
+    "ask.inputPlaceholder": "Ask a question...",
     "ask.sendQuestion": "Send question",
 
     "service.invalidUrlFormat": "Invalid URL format.",
@@ -403,7 +403,7 @@ export const TRANSLATIONS = {
     "ask.queryFailed": "アーカイブの検索に失敗しました。",
     "ask.sources": "参照元",
     "ask.searching": "アーカイブを検索中...",
-    "ask.inputPlaceholder": "質問を入力（日本語・英語・韓国語・中国語）...",
+    "ask.inputPlaceholder": "質問を入力...",
     "ask.sendQuestion": "質問を送信",
 
     "service.invalidUrlFormat": "無効な URL 形式です。",
@@ -603,7 +603,7 @@ export const TRANSLATIONS = {
     "ask.queryFailed": "보관함 검색에 실패했습니다.",
     "ask.sources": "참고 스크랩",
     "ask.searching": "보관함을 검색하는 중...",
-    "ask.inputPlaceholder": "질문을 입력하세요 (한국어, 영어, 일본어, 중국어)...",
+    "ask.inputPlaceholder": "질문을 입력하세요...",
     "ask.sendQuestion": "질문 보내기",
 
     "service.invalidUrlFormat": "올바르지 않은 URL 형식입니다.",
@@ -801,7 +801,7 @@ export const TRANSLATIONS = {
     "ask.queryFailed": "检索收藏夹失败。",
     "ask.sources": "参考来源",
     "ask.searching": "正在检索收藏夹...",
-    "ask.inputPlaceholder": "输入问题（中文、英文、日文或韩文）...",
+    "ask.inputPlaceholder": "请输入问题...",
     "ask.sendQuestion": "发送问题",
 
     "service.invalidUrlFormat": "无效的 URL 格式。",
