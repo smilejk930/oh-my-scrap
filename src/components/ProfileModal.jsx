@@ -11,6 +11,33 @@ import {
   PROFILE_DISPLAY_NAME_MAX_LENGTH,
 } from "../utils/profileImage";
 
+const scrollDialogToDangerPanel = (dialogEl, panelEl, { onlyIfClipped = false } = {}) => {
+  if (!dialogEl || !panelEl) return;
+
+  const maxScrollTop = Math.max(0, dialogEl.scrollHeight - dialogEl.clientHeight);
+  if (maxScrollTop <= 0) return;
+
+  const dialogRect = dialogEl.getBoundingClientRect();
+  const panelRect = panelEl.getBoundingClientRect();
+
+  let targetTop = maxScrollTop;
+  if (onlyIfClipped) {
+    if (panelRect.bottom <= dialogRect.bottom - 12) return;
+  } else {
+    const panelTop = dialogEl.scrollTop + (panelRect.top - dialogRect.top);
+    targetTop = Math.min(maxScrollTop, Math.max(0, panelTop - 16));
+  }
+
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+  dialogEl.scrollTo({
+    top: targetTop,
+    behavior: prefersReducedMotion ? "auto" : "smooth",
+  });
+};
+
 const ProfileModal = ({ onClose, onOpenLegal }) => {
   const { profile, updateUserProfile, logout, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
   const { scraps } = useScraps();
@@ -34,6 +61,8 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
   const [signOutErrorMsg, setSignOutErrorMsg] = useState("");
   const fileInputRef = useRef(null);
   const deleteAbortRef = useRef(null);
+  const dialogRef = useRef(null);
+  const deletePanelRef = useRef(null);
 
   const deletingAccount = deleteStage !== "";
   const isReauthenticating = deleteStage === "reauthenticating";
@@ -110,6 +139,26 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
       }
     };
   }, [isReauthenticating]);
+
+  useEffect(() => {
+    if (!showDeletePanel) return;
+
+    const frameId = window.requestAnimationFrame(() => {
+      scrollDialogToDangerPanel(dialogRef.current, deletePanelRef.current);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [showDeletePanel]);
+
+  useEffect(() => {
+    if (!showDeletePanel || (!deleteProgressMsg && !showReauthCancelHint && !deleteErrorMsg)) {
+      return;
+    }
+
+    const frameId = window.requestAnimationFrame(() => {
+      scrollDialogToDangerPanel(dialogRef.current, deletePanelRef.current, { onlyIfClipped: true });
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [showDeletePanel, deleteProgressMsg, showReauthCancelHint, deleteErrorMsg]);
 
   const processSelectedFile = async (file) => {
     if (!file || isBusy) return;
@@ -291,6 +340,7 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
       }}
     >
       <motion.div
+        ref={dialogRef}
         className="dialog-box profile-dialog-box"
         role="dialog"
         aria-modal="true"
@@ -572,7 +622,7 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
               <span>{t("account.deleteTrigger")}</span>
             </button>
           ) : (
-            <div className="profile-danger-box">
+            <div ref={deletePanelRef} className="profile-danger-box">
               <div className="profile-danger-heading">
                 <AlertTriangle size={15} aria-hidden="true" />
                 <span>{t("account.deleteHeading")}</span>

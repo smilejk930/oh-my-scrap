@@ -38,7 +38,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[AskArchiveModal.jsx]` — `[gemini.js:askMyScraps]` 및 `updateAiQuota`를 호출하고 `document` `keydown`(`Escape`) 리스너 등록 및 메시지 영역 자동 스크롤(`scrollIntoView`)을 수행합니다.
 - `[RediscoverBanner.jsx]` — `localStorage`(`oms_rediscover_dismissed`)에 일일 닫기 날짜를 저장합니다.
 - `[QuickToolsModal.jsx]` — `navigator.clipboard.writeText`, `document` `keydown`(`Escape`) 리스너, `bookmarkletRef.current.setAttribute("href", ...)` DOM 직접 변이, `useTranslation().setLanguage` 호출, `onOpenLegal` 및 `window.alert`를 수행합니다.
-- `[ProfileModal.jsx]` — `document` `keydown`(`Escape`)·`visibilitychange` 및 `window` `focus` 리스너, `[profileImage.js:compressProfileImage]`(Blob URL/Canvas 이미지 압축), `[AuthContext.jsx:updateUserProfile]`·`logout`·`refreshAiQuota`·`deleteAccount`(`AbortSignal` 전달) 및 `onOpenLegal` 호출을 수행합니다.
+- `[ProfileModal.jsx]` — `document` `keydown`(`Escape`)·`visibilitychange` 및 `window` `focus` 리스너, `dialogRef.current.scrollTo`(계정 삭제 패널 펼침/상태 변화 시 자동 스크롤), `[profileImage.js:compressProfileImage]`(Blob URL/Canvas 이미지 압축), `[AuthContext.jsx:updateUserProfile]`·`logout`·`refreshAiQuota`·`deleteAccount`(`AbortSignal` 전달) 및 `onOpenLegal` 호출을 수행합니다.
 - `[LegalModal.jsx]` — `document` `keydown`(`Escape`) 리스너 등록 및 `useTranslation().setLanguage` 호출을 수행합니다.
 
 ## Verification
