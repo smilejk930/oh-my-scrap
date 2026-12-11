@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Camera, Upload, Trash2, Mail, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck } from "lucide-react";
+import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
@@ -12,7 +12,7 @@ import {
 } from "../utils/profileImage";
 
 const ProfileModal = ({ onClose, onOpenLegal }) => {
-  const { profile, updateUserProfile, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
+  const { profile, updateUserProfile, logout, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
   const { scraps } = useScraps();
   const { language, t } = useTranslation();
 
@@ -30,9 +30,11 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteProgressMsg, setDeleteProgressMsg] = useState("");
   const [deleteErrorMsg, setDeleteErrorMsg] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutErrorMsg, setSignOutErrorMsg] = useState("");
   const fileInputRef = useRef(null);
 
-  const isBusy = saving || processingPhoto || deletingAccount;
+  const isBusy = saving || processingPhoto || deletingAccount || signingOut;
   const trimmedName = draftName.trim();
   const isNameValid = trimmedName.length >= 1 && trimmedName.length <= PROFILE_DISPLAY_NAME_MAX_LENGTH;
   const isNameChanged = trimmedName !== initialName;
@@ -181,6 +183,20 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
     }
   };
 
+  const handleSignOut = async () => {
+    if (isBusy) return;
+    setSigningOut(true);
+    setSignOutErrorMsg("");
+    try {
+      await logout();
+      onClose();
+    } catch (error) {
+      console.error("Failed to sign out:", error);
+      setSignOutErrorMsg(t("auth.signOutError"));
+      setSigningOut(false);
+    }
+  };
+
   const resetTimeLabel = aiQuota?.resetAt
     ? formatResetTimeLocal(aiQuota.resetAt, language) || "00:00 UTC"
     : "";
@@ -319,20 +335,9 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
               maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
               placeholder={t("profile.namePlaceholder")}
               autoComplete="name"
-              disabled={saving || deletingAccount}
+              disabled={saving || deletingAccount || signingOut}
             />
           </div>
-
-          {/* Read-only Google account email */}
-          {profile.email && (
-            <div className="profile-account-row">
-              <Mail size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
-              <span className="profile-account-label">{t("profile.accountEmail")}</span>
-              <span className="profile-account-email" title={profile.email}>
-                {profile.email}
-              </span>
-            </div>
-          )}
 
           {/* Inline validation/save error */}
           {errorMsg && (
@@ -368,6 +373,44 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
             </button>
           </div>
         </form>
+
+        {/* Connected Google Account & Sign Out */}
+        <div className="profile-account-section">
+          <div className="profile-account-row">
+            <div className="profile-account-info">
+              <span className="profile-account-meta">
+                <Mail size={12} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span className="profile-account-label">{t("profile.accountEmail")}</span>
+              </span>
+              {profile.email && (
+                <span className="profile-account-email" title={profile.email}>
+                  {profile.email}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="tool-action-btn profile-signout-btn"
+              onClick={handleSignOut}
+              disabled={isBusy}
+              title={t("auth.signOut")}
+              aria-label={t("auth.signOut")}
+            >
+              {signingOut ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <LogOut size={13} aria-hidden="true" />
+              )}
+              <span>{t("auth.signOut")}</span>
+            </button>
+          </div>
+          {signOutErrorMsg && (
+            <div className="profile-error-banner" role="alert">
+              <AlertCircle size={15} style={{ flexShrink: 0 }} />
+              <span>{signOutErrorMsg}</span>
+            </div>
+          )}
+        </div>
 
         {/* Daily AI Quota Overview */}
         {aiQuota && (
@@ -475,6 +518,11 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
                 />
                 <span>{t("account.deleteConfirmCheckbox")}</span>
               </label>
+
+              <p className="profile-danger-reauth-hint">
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>{t("account.deleteReauthNotice")}</span>
+              </p>
 
               {deleteProgressMsg && (
                 <div className="profile-danger-progress" role="status">

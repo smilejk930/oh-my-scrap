@@ -3088,6 +3088,8 @@ input:focus {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hairline-soft);
 }
 
 .profile-photo-card {
@@ -3200,30 +3202,67 @@ input:focus {
   color: var(--text-subtle);
 }
 
+.profile-account-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .profile-account-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-  font-size: 12.5px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-color);
+  border: 1px solid var(--hairline-soft);
   min-width: 0;
+}
+
+.profile-account-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-account-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-subtle);
+  line-height: 1.3;
 }
 
 .profile-account-label {
   font-weight: 500;
   color: var(--text-subtle);
-  flex-shrink: 0;
-}
-
-.profile-account-email {
-  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-left: auto;
+}
+
+.profile-account-email {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-signout-btn {
+  background: var(--surface);
+  white-space: nowrap;
+}
+
+.profile-signout-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .profile-error-banner {
@@ -3611,6 +3650,22 @@ input:focus {
   margin-top: 2px;
   flex-shrink: 0;
   accent-color: var(--negative);
+}
+
+.profile-danger-reauth-hint {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.profile-danger-reauth-hint svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text-secondary);
 }
 
 .profile-danger-progress {

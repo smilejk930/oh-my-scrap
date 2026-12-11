@@ -8,7 +8,7 @@ import ProfileModal from "./components/ProfileModal";
 import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
 import { extractFirstUrl } from "./services/scraper";
-import { LogOut, Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp } from "lucide-react";
+import { Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
@@ -55,7 +55,7 @@ const getInitialPendingShare = () => {
 };
 
 const MainApp = () => {
-  const { user, profile, login, logout } = useAuth();
+  const { user, profile, login } = useAuth();
   const { language, setLanguage, t } = useTranslation();
   const [viewMode, setViewMode] = useState("list");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -281,16 +281,6 @@ const MainApp = () => {
       </button>
       <button
         type="button"
-        className="desktop-top-action-btn"
-        onClick={logout}
-        title={t("auth.signOut")}
-        aria-label={t("auth.signOut")}
-      >
-        <LogOut size={15} />
-        <span className="desktop-action-label">{t("auth.signOut")}</span>
-      </button>
-      <button
-        type="button"
         className="desktop-profile-btn"
         onClick={() => setIsProfileOpen(true)}
         title={t("nav.editProfileTitle", { name: profile.displayName || profile.email })}
@@ -330,16 +320,6 @@ const MainApp = () => {
                 aria-label={t("nav.toolsMobileTitle")}
               >
                 <SlidersHorizontal size={17} />
-              </motion.button>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.92 }}
-                onClick={logout}
-                className="mobile-header-icon-btn"
-                title={t("auth.signOut")}
-                aria-label={t("auth.signOut")}
-              >
-                <LogOut size={17} />
               </motion.button>
               <motion.button
                 type="button"

@@ -14,7 +14,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[RediscoverBanner.jsx:RediscoverBanner]` — 1주(6~8일)/1개월(28~32일)/3개월(85~95일)/1년(360~370일) 전 타임캡슐 또는 날짜 해시 기반 결정적 추천 스크랩을 표시하고 순차 셔플(`offset`) 및 일일 닫기를 지원하는 배너(`{ scraps, onSelectScrap }`)입니다.
 - `[QuickToolsModal.jsx:QuickToolsModal]` — 언어 설정(English/한국어/中文/日本語, `getOrderedLanguageOptions`로 선택 언어 최우선 배치·앱 UI 및 AI 기본 언어 연동), PWA 설치/모바일 Share Sheet 안내, 드래그·복사용 데스크톱 북마클릿, 이용약관·개인정보처리방침 진입 링크를 제공하는 모달(`{ onClose, deferredPrompt, onInstallPwa, onOpenLegal }`)입니다.
 - `[UserAvatar.jsx:UserAvatar]` — 사용자 프로필 사진(`photoDataUrl`) 또는 이니셜 SVG 아바타를 렌더링하는 공용 컴포넌트(`{ displayName, email, photoDataUrl, size, className }`)입니다.
-- `[ProfileModal.jsx:ProfileModal]` — 프로필 사진 업로드(클릭·드래그 앤 드롭, 256×256 압축 미리보기)·제거 및 표시 이름(최대 50자) 수정, 일일 AI 사용량 현황 카드, 이용약관·개인정보처리방침 링크, 인앱 계정 영구 탈퇴(재인증·스토어 구독 해지 안내·체크박스 확인)를 제공하는 모달(`{ onClose, onOpenLegal }`)입니다.
+- `[ProfileModal.jsx:ProfileModal]` — 프로필 사진 업로드(클릭·드래그 앤 드롭, 256×256 압축 미리보기)·제거 및 표시 이름(최대 50자) 수정, 연동된 Google 계정 표시·로그아웃, 일일 AI 사용량 현황 카드, 이용약관·개인정보처리방침 링크, 인앱 계정 영구 탈퇴(재인증·스토어 구독 해지 안내·체크박스 확인)를 제공하는 모달(`{ onClose, onOpenLegal }`)입니다.
 - `[LegalModal.jsx:LegalPage]` / `[LegalModal.jsx:LegalModal]` — 로그인 전 공개 경로(`/terms`, `/privacy`)용 독립 페이지(`LegalPage`)와 앱 내부 모달(`LegalModal`)로 4개 국어 이용약관·개인정보처리방침(Google Gemini AI 데이터 전송 고지 포함)을 렌더링합니다.
 
 ## Invariants
@@ -26,7 +26,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[RediscoverBanner.jsx:RediscoverBanner]` — `scraps.length < 3`이면 렌더링하지 않으며, `ScrapList`에서 필터·검색이 비어 있는 `isDefaultView`일 때만 노출됩니다. 추천 항목은 `hashString(todayKey) % candidates.length`와 순차 `offset`으로 결정적으로 선택됩니다.
 - `[QuickToolsModal.jsx:QuickToolsModal]` — JSX 내 `javascript:` URL 경고를 피하기 위해 북마클릿 `href`를 `useEffect`에서 DOM ref에 직접 설정합니다.
 - `[UserAvatar.jsx:UserAvatar]` — `isValidProfilePhotoDataUrl` 검증을 통과하고 로드 오류가 없는 `photoDataUrl`만 원형 `<img>`로 렌더링하며, 미설정 또는 로드 실패 시 `displayName || email || "?"`의 첫 글자(`Array.from`)를 담은 기본 이니셜 SVG 아바타로 폴백합니다.
-- `[ProfileModal.jsx:ProfileModal]` — 저장(`saving`) 또는 이미지 압축(`processingPhoto`) 중에는 닫기·제출을 잠그고, 동일 파일 재선택이 가능하도록 `<input type="file">` 값을 선택 즉시 초기화합니다. 표시 이름 공백 trim 기준 `1..50`자 및 변경 여부가 충족될 때만 저장이 활성화됩니다.
+- `[ProfileModal.jsx:ProfileModal]` — 저장(`saving`), 이미지 압축(`processingPhoto`), 로그아웃(`signingOut`), 계정 탈퇴(`deletingAccount`) 중에는 닫기·제출·기타 액션을 잠그고, 동일 파일 재선택이 가능하도록 `<input type="file">` 값을 선택 즉시 초기화합니다. 표시 이름 공백 trim 기준 `1..50`자 및 변경 여부가 충족될 때만 저장이 활성화되며, 로그아웃 성공 시 `onClose()`를 호출해 모달 상태를 초기화합니다.
 
 ## Side Effects
 - `[AddScrapDialog.jsx]` — `navigator.permissions`/`navigator.clipboard.readText()`, `document` `paste`/`keydown` 리스너, `updateUseAi`, `updateAiQuota`, `scrapeUrl`, `analyzeContent`, `addDoc(collection(db, "scraps"), ...)`, 1,400ms 닫기 타이머를 호출합니다.
@@ -38,7 +38,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[AskArchiveModal.jsx]` — `[gemini.js:askMyScraps]` 및 `updateAiQuota`를 호출하고 `document` `keydown`(`Escape`) 리스너 등록 및 메시지 영역 자동 스크롤(`scrollIntoView`)을 수행합니다.
 - `[RediscoverBanner.jsx]` — `localStorage`(`oms_rediscover_dismissed`)에 일일 닫기 날짜를 저장합니다.
 - `[QuickToolsModal.jsx]` — `navigator.clipboard.writeText`, `document` `keydown`(`Escape`) 리스너, `bookmarkletRef.current.setAttribute("href", ...)` DOM 직접 변이, `useTranslation().setLanguage` 호출, `onOpenLegal` 및 `window.alert`를 수행합니다.
-- `[ProfileModal.jsx]` — `document` `keydown`(`Escape`) 리스너, `[profileImage.js:compressProfileImage]`(Blob URL/Canvas 이미지 압축), `[AuthContext.jsx:updateUserProfile]`·`refreshAiQuota`·`deleteAccount` 및 `onOpenLegal` 호출을 수행합니다.
+- `[ProfileModal.jsx]` — `document` `keydown`(`Escape`) 리스너, `[profileImage.js:compressProfileImage]`(Blob URL/Canvas 이미지 압축), `[AuthContext.jsx:updateUserProfile]`·`logout`·`refreshAiQuota`·`deleteAccount` 및 `onOpenLegal` 호출을 수행합니다.
 - `[LegalModal.jsx]` — `document` `keydown`(`Escape`) 리스너 등록 및 `useTranslation().setLanguage` 호출을 수행합니다.
 
 ## Verification
