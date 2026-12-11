@@ -1,3 +1,4 @@
 .env
 workers/scrape-proxy/.dev.vars
 DESIGN.md
+docs/private/todo-list
