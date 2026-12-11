@@ -1,13 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isValidImageDataUrl(val) {
+      return val is string
+        && val.size() > 23
+        && val.size() <= 150000
+        && (
+          val[0:23] == 'data:image/webp;base64,'
+          || val[0:23] == 'data:image/jpeg;base64,'
+          || val[0:22] == 'data:image/png;base64,'
+        );
+    }
+
     function isValidScrapFields(data) {
       return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
-        && data.url is string && data.url.size() > 0 && data.url.size() <= 2048
-        && data.url.matches('^https?://.*')
+        && (!('sourceType' in data) || (data.sourceType is string && data.sourceType in ['url', 'image']))
+        && data.url is string
+        && (
+          (data.url.size() > 0 && data.url.size() <= 2048 && data.url.matches('^https?://.*'))
+          || (data.get('sourceType', 'url') == 'image' && data.url == '')
+        )
         && (!('title' in data) || (data.title is string && data.title.size() <= 500))
         && (!('originalTitle' in data) || (data.originalTitle is string && data.originalTitle.size() <= 500))
-        && (!('thumbnail' in data) || data.thumbnail == null || (data.thumbnail is string && data.thumbnail.size() <= 2048))
+        && (!('thumbnail' in data) || data.thumbnail == null || (
+          data.thumbnail is string && (
+            data.thumbnail.size() <= 2048
+            || isValidImageDataUrl(data.thumbnail)
+          )
+        ))
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 10))
         && (!('fullSummary' in data) || (data.fullSummary is string && data.fullSummary.size() <= 15000))
         && (!('contentType' in data) || (data.contentType is string && data.contentType in ['general', 'recipe', 'tech', 'video', 'place', 'product']))
@@ -26,7 +46,7 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.keys().hasOnly([
-          'userId', 'url', 'title', 'originalTitle', 'thumbnail', 'tags', 'fullSummary',
+          'userId', 'sourceType', 'url', 'title', 'originalTitle', 'thumbnail', 'tags', 'fullSummary',
           'contentType', 'isPinned', 'isRead', 'userNote', 'checkedItems', 'createdAt',
           'status', 'updatedAt', 'errorMessage'
         ])
@@ -50,16 +70,7 @@ service cloud.firestore {
           && data.displayName.size() >= 1
           && data.displayName.size() <= 50
         ))
-        && (!('photoDataUrl' in data) || data.photoDataUrl == null || (
-          data.photoDataUrl is string
-          && data.photoDataUrl.size() > 23
-          && data.photoDataUrl.size() <= 150000
-          && (
-            data.photoDataUrl[0:23] == 'data:image/webp;base64,'
-            || data.photoDataUrl[0:23] == 'data:image/jpeg;base64,'
-            || data.photoDataUrl[0:22] == 'data:image/png;base64,'
-          )
-        ));
+        && (!('photoDataUrl' in data) || data.photoDataUrl == null || isValidImageDataUrl(data.photoDataUrl));
     }
 
     match /users/{userId} {
