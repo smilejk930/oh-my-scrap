@@ -199,12 +199,10 @@ const ScrapItem = ({
             display: "flex",
             flexDirection: "column",
             cursor: "pointer",
-            border: isSelected ? "1px solid #0071E3" : "1px solid rgba(0,0,0,0.05)",
-            boxShadow: isSelected ? "0 0 0 1px #0071E3" : undefined,
           }}
           onClick={() => (isDesktop ? onSelect() : handleOpen())}
         >
-          <div style={{ height: "160px", background: "#f0f0f0", position: "relative" }}>
+          <div className="card-thumb-wrap">
             <img
               src={scrap.thumbnail || "/placeholder.svg"}
               alt="thumb"
@@ -221,21 +219,8 @@ const ScrapItem = ({
             <div style={{ position: "absolute", top: "10px", right: "10px", display: "flex", gap: "6px" }}>
               <button
                 type="button"
-                className="btn"
+                className={`card-overlay-btn ${isPinned ? "is-pinned" : ""}`}
                 title={isPinned ? t("common.unpin") : t("common.pinToTop")}
-                style={{
-                  width: "34px",
-                  height: "34px",
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: "50%",
-                  background: isPinned ? "var(--accent-color)" : "rgba(255,255,255,0.85)",
-                  backdropFilter: "blur(10px)",
-                  color: isPinned ? "#fff" : "var(--text-primary)",
-                  border: "none",
-                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   togglePin(scrap);
@@ -245,21 +230,8 @@ const ScrapItem = ({
               </button>
               <button
                 type="button"
-                className="btn"
+                className="card-overlay-btn is-accent"
                 title={t("common.reAnalyze")}
-                style={{
-                  width: "34px",
-                  height: "34px",
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: "50%",
-                  background: "rgba(255,255,255,0.85)",
-                  backdropFilter: "blur(10px)",
-                  color: "var(--accent-color)",
-                  border: "none",
-                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsReAnalyzeOpen(true);
@@ -269,21 +241,8 @@ const ScrapItem = ({
               </button>
               <button
                 type="button"
-                className="btn"
+                className="card-overlay-btn is-danger"
                 title={t("common.delete")}
-                style={{
-                  width: "34px",
-                  height: "34px",
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: "50%",
-                  background: "rgba(255,255,255,0.85)",
-                  backdropFilter: "blur(10px)",
-                  color: "#FF3B30",
-                  border: "none",
-                }}
                 onClick={handleDelete}
               >
                 <Trash2 size={16} />
@@ -298,7 +257,7 @@ const ScrapItem = ({
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden", flex: 1 }}>
-                <span style={{ fontSize: "12px", color: "#86868B", whiteSpace: "nowrap" }}>{dateStr}</span>
+                <span style={{ fontSize: "12px", color: "var(--text-subtle)", whiteSpace: "nowrap" }}>{dateStr}</span>
                 <div style={{ display: "flex", gap: "5px", overflow: "hidden", flex: 1 }}>
                   {scrap.tags?.filter((tag) => tag && tag.trim()).slice(0, 3).map((tag, index) => (
                     isDesktop ? (
@@ -359,8 +318,7 @@ const ScrapItem = ({
           togglePin(scrap);
         }}
         title={isPinned ? t("common.unpin") : t("common.pinToTop")}
-        className="list-action-btn"
-        style={{ color: isPinned ? "var(--accent-color)" : "#A1A1A6" }}
+        className={`list-action-btn ${isPinned ? "is-pinned" : ""}`}
       >
         <Pin size={15} />
       </button>
@@ -371,8 +329,7 @@ const ScrapItem = ({
           setIsReAnalyzeOpen(true);
         }}
         title={t("common.reAnalyze")}
-        className="list-action-btn"
-        style={{ color: "var(--accent-color)" }}
+        className="list-action-btn is-accent"
       >
         <RefreshCw size={15} />
       </button>
@@ -380,8 +337,7 @@ const ScrapItem = ({
         type="button"
         onClick={handleDelete}
         title={t("common.delete")}
-        className="list-action-btn"
-        style={{ color: "#FF3B30" }}
+        className="list-action-btn is-danger"
       >
         <Trash2 size={16} />
       </button>
@@ -396,8 +352,6 @@ const ScrapItem = ({
         style={{
           padding: isCompactSplit ? "10px 12px" : "12px",
           marginBottom: "0",
-          border: isSelected ? "1px solid #0071E3" : undefined,
-          boxShadow: isSelected ? "0 0 0 1px #0071E3" : undefined,
           cursor: "pointer",
         }}
         onClick={() => (isDesktop ? onSelect() : onToggleMobileExpand?.())}
@@ -447,7 +401,7 @@ const ScrapItem = ({
                   )
                 ))}
               </div>
-              <span style={{ fontSize: "11px", color: "#86868B", marginLeft: "10px", flexShrink: 0 }}>
+              <span style={{ fontSize: "11px", color: "var(--text-subtle)", marginLeft: "10px", flexShrink: 0 }}>
                 {dateStr}
               </span>
             </div>
@@ -482,8 +436,7 @@ const ScrapItem = ({
                   type="button"
                   onClick={handleDelete}
                   title={t("common.delete")}
-                  className="list-action-btn"
-                  style={{ color: "#FF3B30" }}
+                  className="list-action-btn is-danger"
                 >
                   <Trash2 size={17} />
                 </button>
@@ -726,8 +679,7 @@ const ScrapItem = ({
                     type="button"
                     onClick={() => setIsReAnalyzeOpen(true)}
                     title={t("common.reAnalyze")}
-                    className="mobile-action-square"
-                    style={{ color: "var(--accent-color)" }}
+                    className="mobile-action-square is-accent"
                   >
                     <RefreshCw size={15} />
                   </button>
@@ -735,8 +687,7 @@ const ScrapItem = ({
                     type="button"
                     onClick={handleDelete}
                     title={t("common.delete")}
-                    className="mobile-action-square"
-                    style={{ color: "#FF3B30" }}
+                    className="mobile-action-square is-danger"
                   >
                     <Trash2 size={16} />
                   </button>

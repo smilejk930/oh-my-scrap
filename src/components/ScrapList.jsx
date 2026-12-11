@@ -636,10 +636,7 @@ const ScrapList = ({
 
   const renderSearchBar = (extraClass = "") => (
     <div className={`search-bar-wrapper ${extraClass}`.trim()}>
-      <Search
-        size={18}
-        style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", color: "#86868B", pointerEvents: "none" }}
-      />
+      <Search size={17} className="search-leading-icon" />
       <input
         className="search-input-with-actions"
         placeholder={t("list.searchPlaceholder")}
@@ -808,7 +805,10 @@ const ScrapList = ({
         {/* 고정 상단 데스크톱 크롬 (헤더 + 검색 + 필터) */}
         <div className="desktop-chrome">
           <div className="desktop-top-bar">
-            <h1 className="desktop-brand-title">Oh My Scrap</h1>
+            <div className="brand-lockup">
+              <img src="/icon-oh-my-scrap.png" alt="" className="brand-logo-mark" />
+              <h1 className="desktop-brand-title">Oh My Scrap</h1>
+            </div>
 
             {renderSearchBar("desktop-search-bar")}
 
@@ -972,19 +972,7 @@ const ScrapList = ({
   return (
     <div className="flex-column" style={{ gap: "18px" }}>
       {/* Search, Filters & Tag Cloud */}
-      <div
-        ref={searchHeaderRef}
-        className="flex-column"
-        style={{
-          position: "sticky",
-          top: 0,
-          zIndex: 10,
-          background: "var(--bg-color)",
-          paddingTop: "10px",
-          marginTop: "-10px",
-          paddingBottom: "10px",
-        }}
-      >
+      <div ref={searchHeaderRef} className="flex-column mobile-sticky-header">
         {renderSearchBar()}
 
         {/* Row 1: 날짜 + 상태 필터 */}
@@ -1002,9 +990,7 @@ const ScrapList = ({
       )}
 
       {filteredScraps.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "60px 0", color: "#86868B" }}>
-          {t("list.empty")}
-        </div>
+        <div className="scrap-empty-state">{t("list.empty")}</div>
       ) : (
         <div className="scrap-container" style={{ display: "block" }}>
           <div

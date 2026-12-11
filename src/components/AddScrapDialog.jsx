@@ -108,6 +108,7 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
   }, [loading, reAnalyzeTarget, onClose]);
 
   const duplicateScrap = useMemo(() => findDuplicateScrap(url), [findDuplicateScrap, url]);
+  const canSubmit = Boolean(url && !loading && (!duplicateScrap || allowDuplicate));
 
   const handleUrlChange = (nextUrl) => {
     setUrl(nextUrl);
@@ -311,7 +312,7 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
           {duplicateScrap && !allowDuplicate && !loading && (
             <div className="duplicate-banner">
               <div className="duplicate-banner-top">
-                <AlertCircle size={16} style={{ flexShrink: 0, color: "#C96A00" }} />
+                <AlertCircle size={16} style={{ flexShrink: 0, color: "var(--warning-color)" }} />
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="duplicate-banner-heading">
                     {duplicateScrap.createdAt?.toDate
@@ -386,12 +387,7 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
                 key="preview-card"
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
-                style={{
-                  padding: "14px",
-                  background: "rgba(0,0,0,0.02)",
-                  borderRadius: "12px",
-                  border: "1px solid rgba(0,0,0,0.05)",
-                }}
+                className="dialog-preview-card"
               >
                 <div className="scrap-item-row">
                   <img
@@ -403,14 +399,14 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
                     }}
                   />
                   <div className="scrap-content">
-                    <h3 className="scrap-title" style={{ fontSize: "15px", color: "#0071E3" }}>
+                    <h3 className="scrap-title" style={{ fontSize: "15px", color: "var(--text-primary)" }}>
                       {preview.title}
                     </h3>
                     <div style={{ display: "flex", gap: "5px", marginTop: "5px", flexWrap: "wrap" }}>
                       {preview.tags?.filter((tag) => tag && tag.trim()).map((tag, index) => (
                         <span
                           key={`${tag}-${index}`}
-                          style={{ fontSize: "11px", background: "#eee", padding: "2px 8px", borderRadius: "10px" }}
+                          className="item-tag-pill static"
                         >
                           #{tag}
                         </span>
@@ -418,9 +414,9 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
                     </div>
                   </div>
                 </div>
-                <div style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "5px", color: "#34C759" }}>
+                <div style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "5px", color: "var(--positive)" }}>
                   <CheckCircle size={16} />
-                  <span style={{ fontSize: "13px", fontWeight: "600" }}>{t("dialog.savedSuccess")}</span>
+                  <span style={{ fontSize: "13px", fontWeight: "500" }}>{t("dialog.savedSuccess")}</span>
                 </div>
               </Motion.div>
             )}
@@ -443,50 +439,16 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
               onClick={handlePaste}
               disabled={loading}
               title={t("dialog.pasteFromClipboard")}
-              style={{
-                flexShrink: 0,
-                width: "46px",
-                height: "46px",
-                borderRadius: "12px",
-                border: "none",
-                background: "rgba(0,0,0,0.06)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: loading ? "default" : "pointer",
-                color: "var(--text-secondary)",
-              }}
+              className="dialog-paste-btn"
             >
               <Clipboard size={18} />
             </button>
             <Motion.button
               type="submit"
-              disabled={loading || !url || (Boolean(duplicateScrap) && !allowDuplicate)}
-              whileHover={url && !loading && (!duplicateScrap || allowDuplicate) ? { scale: 1.06 } : {}}
-              whileTap={url && !loading && (!duplicateScrap || allowDuplicate) ? { scale: 0.93 } : {}}
-              style={{
-                flexShrink: 0,
-                width: "46px",
-                height: "46px",
-                borderRadius: "12px",
-                border: "none",
-                background:
-                  url && !loading && (!duplicateScrap || allowDuplicate)
-                    ? "var(--accent-color)"
-                    : "rgba(0,0,0,0.06)",
-                color:
-                  url && !loading && (!duplicateScrap || allowDuplicate) ? "#fff" : "#A1A1A6",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor:
-                  url && !loading && (!duplicateScrap || allowDuplicate) ? "pointer" : "default",
-                boxShadow:
-                  url && !loading && (!duplicateScrap || allowDuplicate)
-                    ? "0 4px 12px rgba(0,113,227,0.25)"
-                    : "none",
-                transition: "background 0.2s, box-shadow 0.2s",
-              }}
+              disabled={!canSubmit}
+              whileHover={canSubmit ? { scale: 1.06 } : {}}
+              whileTap={canSubmit ? { scale: 0.93 } : {}}
+              className={`dialog-submit-btn ${canSubmit ? "ready" : ""}`}
             >
               {loading ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
             </Motion.button>

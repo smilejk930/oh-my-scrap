@@ -5,11 +5,41 @@ import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
 
 const TYPE_META = {
-  recipe: { labelKey: "summary.typeRecipe", Icon: ChefHat, bg: "rgba(255, 149, 0, 0.12)", color: "#C96A00" },
-  tech: { labelKey: "summary.typeTech", Icon: Code2, bg: "rgba(88, 86, 214, 0.12)", color: "#4A48B8" },
-  video: { labelKey: "summary.typeVideo", Icon: PlayCircle, bg: "rgba(255, 59, 48, 0.12)", color: "#D62828" },
-  place: { labelKey: "summary.typePlace", Icon: MapPin, bg: "rgba(52, 199, 89, 0.14)", color: "#1F8A3D" },
-  product: { labelKey: "summary.typeProduct", Icon: ShoppingBag, bg: "rgba(0, 113, 227, 0.12)", color: "#0071E3" },
+  recipe: {
+    labelKey: "summary.typeRecipe",
+    Icon: ChefHat,
+    bg: "rgba(180, 118, 22, 0.10)",
+    color: "#7C4E08",
+    border: "rgba(180, 118, 22, 0.22)",
+  },
+  tech: {
+    labelKey: "summary.typeTech",
+    Icon: Code2,
+    bg: "#dbeaea",
+    color: "#016a71",
+    border: "rgba(1, 106, 113, 0.22)",
+  },
+  video: {
+    labelKey: "summary.typeVideo",
+    Icon: PlayCircle,
+    bg: "rgba(162, 53, 68, 0.09)",
+    color: "#a23544",
+    border: "rgba(162, 53, 68, 0.22)",
+  },
+  place: {
+    labelKey: "summary.typePlace",
+    Icon: MapPin,
+    bg: "rgba(1, 107, 29, 0.09)",
+    color: "#016b1d",
+    border: "rgba(1, 107, 29, 0.22)",
+  },
+  product: {
+    labelKey: "summary.typeProduct",
+    Icon: ShoppingBag,
+    bg: "#eef1f1",
+    color: "#0b2833",
+    border: "#d7dbdd",
+  },
 };
 
 const VALID_TYPES = new Set(["general", "recipe", "tech", "video", "place", "product"]);
@@ -161,7 +191,7 @@ const SmartSummaryView = ({ scrap, compact = false }) => {
         <div className="smart-summary-top-row">
           <span
             className="content-type-badge"
-            style={{ background: typeBadge.bg, color: typeBadge.color }}
+            style={{ background: typeBadge.bg, color: typeBadge.color, borderColor: typeBadge.border }}
           >
             <TypeIcon size={12} />
             <span>{t(typeBadge.labelKey)}</span>

@@ -111,6 +111,8 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
     submitQuestion(input);
   };
 
+  const canSend = Boolean(input.trim() && !loading);
+
   return (
     <motion.div
       className="dialog-overlay"
@@ -265,14 +267,9 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
           />
           <button
             type="submit"
-            disabled={loading || !input.trim()}
-            className="ask-send-btn"
+            disabled={!canSend}
+            className={`ask-send-btn dialog-submit-btn ${canSend ? "ready" : ""}`}
             aria-label={t("ask.sendQuestion")}
-            style={{
-              background: input.trim() && !loading ? "var(--accent-color)" : "rgba(0,0,0,0.06)",
-              color: input.trim() && !loading ? "#fff" : "#A1A1A6",
-              cursor: input.trim() && !loading ? "pointer" : "default",
-            }}
           >
             {loading ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
           </button>

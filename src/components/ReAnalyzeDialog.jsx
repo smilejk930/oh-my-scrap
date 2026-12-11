@@ -165,16 +165,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
         </div>
 
         {/* URL display */}
-        <p
-          style={{
-            fontSize: "12px",
-            color: "#86868B",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-          title={scrap.url}
-        >
+        <p className="reanalyze-url-pill" title={scrap.url}>
           {scrap.url}
         </p>
 

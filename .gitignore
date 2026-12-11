@@ -42,6 +42,7 @@ settings.local.json
 
 # Documentation
 docs/private
+DESIGN.md
 
 # Worktree
 oh-my-scrap
