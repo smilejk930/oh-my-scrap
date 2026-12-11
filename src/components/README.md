@@ -26,7 +26,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[RediscoverBanner.jsx:RediscoverBanner]` — `scraps.length < 3`이면 렌더링하지 않으며, `ScrapList`에서 필터·검색이 비어 있는 `isDefaultView`일 때만 노출됩니다. 추천 항목은 `hashString(todayKey) % candidates.length`와 순차 `offset`으로 결정적으로 선택됩니다.
 - `[QuickToolsModal.jsx:QuickToolsModal]` — JSX 내 `javascript:` URL 경고를 피하기 위해 북마클릿 `href`를 `useEffect`에서 DOM ref에 직접 설정합니다.
 - `[UserAvatar.jsx:UserAvatar]` — `isValidProfilePhotoDataUrl` 검증을 통과하고 로드 오류가 없는 `photoDataUrl`만 원형 `<img>`로 렌더링하며, 미설정 또는 로드 실패 시 `displayName || email || "?"`의 첫 글자(`Array.from`)를 담은 기본 이니셜 SVG 아바타로 폴백합니다.
-- `[ProfileModal.jsx:ProfileModal]` — 저장(`saving`), 이미지 압축(`processingPhoto`), 로그아웃(`signingOut`), 계정 탈퇴(`deletingAccount`) 중에는 닫기·제출·기타 액션을 잠그고, 동일 파일 재선택이 가능하도록 `<input type="file">` 값을 선택 즉시 초기화합니다. 표시 이름 공백 trim 기준 `1..50`자 및 변경 여부가 충족될 때만 저장이 활성화되며, 로그아웃 성공 시 `onClose()`를 호출해 모달 상태를 초기화합니다.
+- `[ProfileModal.jsx:ProfileModal]` — 저장(`saving`), 이미지 압축(`processingPhoto`), 로그아웃(`signingOut`), 실제 데이터 삭제 진행(`deletingData`·`deletingAccount`) 중에는 닫기(`isCloseLocked`)를 잠그며, 계정 탈퇴 재인증 대기(`reauthenticating`) 단계에서는 `AbortController` 기반 취소 버튼과 모달 닫기(`Esc`/오버레이/닫기 버튼)를 허용해 Firebase 팝업 닫힘 감지 지연(8~10초)을 기다리지 않고 즉시 중단할 수 있습니다(창 포커스 복귀 후 1.2초 뒤 취소 안내 힌트 노출). 동일 파일 재선택이 가능하도록 `<input type="file">` 값을 선택 즉시 초기화하며, 표시 이름 공백 trim 기준 `1..50`자 및 변경 여부가 충족될 때만 저장이 활성화되고, 로그아웃 성공 시 `onClose()`를 호출해 모달 상태를 초기화합니다.
 
 ## Side Effects
 - `[AddScrapDialog.jsx]` — `navigator.permissions`/`navigator.clipboard.readText()`, `document` `paste`/`keydown` 리스너, `updateUseAi`, `updateAiQuota`, `scrapeUrl`, `analyzeContent`, `addDoc(collection(db, "scraps"), ...)`, 1,400ms 닫기 타이머를 호출합니다.
@@ -38,7 +38,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[AskArchiveModal.jsx]` — `[gemini.js:askMyScraps]` 및 `updateAiQuota`를 호출하고 `document` `keydown`(`Escape`) 리스너 등록 및 메시지 영역 자동 스크롤(`scrollIntoView`)을 수행합니다.
 - `[RediscoverBanner.jsx]` — `localStorage`(`oms_rediscover_dismissed`)에 일일 닫기 날짜를 저장합니다.
 - `[QuickToolsModal.jsx]` — `navigator.clipboard.writeText`, `document` `keydown`(`Escape`) 리스너, `bookmarkletRef.current.setAttribute("href", ...)` DOM 직접 변이, `useTranslation().setLanguage` 호출, `onOpenLegal` 및 `window.alert`를 수행합니다.
-- `[ProfileModal.jsx]` — `document` `keydown`(`Escape`) 리스너, `[profileImage.js:compressProfileImage]`(Blob URL/Canvas 이미지 압축), `[AuthContext.jsx:updateUserProfile]`·`logout`·`refreshAiQuota`·`deleteAccount` 및 `onOpenLegal` 호출을 수행합니다.
+- `[ProfileModal.jsx]` — `document` `keydown`(`Escape`)·`visibilitychange` 및 `window` `focus` 리스너, `[profileImage.js:compressProfileImage]`(Blob URL/Canvas 이미지 압축), `[AuthContext.jsx:updateUserProfile]`·`logout`·`refreshAiQuota`·`deleteAccount`(`AbortSignal` 전달) 및 `onOpenLegal` 호출을 수행합니다.
 - `[LegalModal.jsx]` — `document` `keydown`(`Escape`) 리스너 등록 및 `useTranslation().setLanguage` 호출을 수행합니다.
 
 ## Verification

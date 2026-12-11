@@ -228,14 +228,52 @@ export const AuthProvider = ({ children }) => {
     );
   };
 
-  const deleteAccount = async ({ onProgress } = {}) => {
+  const deleteAccount = async ({ onProgress, signal } = {}) => {
+    const createAbortError = () => {
+      const err = new Error("Re-authentication cancelled by user");
+      err.code = "auth/reauth-cancelled";
+      return err;
+    };
+
     const currentUser = auth.currentUser;
     if (!currentUser?.uid) {
       throw new Error("No authenticated user");
     }
 
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
+
     onProgress?.("reauthenticating");
-    await reauthenticateWithPopup(currentUser, googleProvider);
+    const reauthPromise = reauthenticateWithPopup(currentUser, googleProvider);
+    // Prevent UnhandledPromiseRejection if user aborts before Firebase's 8s popup-close timer fires
+    reauthPromise.catch(() => {});
+
+    if (signal) {
+      await new Promise((resolve, reject) => {
+        const onAbort = () => {
+          signal.removeEventListener("abort", onAbort);
+          reject(createAbortError());
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        reauthPromise.then(
+          (res) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(res);
+          },
+          (err) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(err);
+          }
+        );
+      });
+    } else {
+      await reauthPromise;
+    }
+
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
 
     isDeletingAccountRef.current = true;
     if (unsubscribeSettingsRef.current) {

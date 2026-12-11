@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -27,19 +27,40 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [showDeletePanel, setShowDeletePanel] = useState(false);
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
-  const [deletingAccount, setDeletingAccount] = useState(false);
-  const [deleteProgressMsg, setDeleteProgressMsg] = useState("");
+  const [deleteStage, setDeleteStage] = useState("");
+  const [showReauthCancelHint, setShowReauthCancelHint] = useState(false);
   const [deleteErrorMsg, setDeleteErrorMsg] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [signOutErrorMsg, setSignOutErrorMsg] = useState("");
   const fileInputRef = useRef(null);
+  const deleteAbortRef = useRef(null);
 
+  const deletingAccount = deleteStage !== "";
+  const isReauthenticating = deleteStage === "reauthenticating";
+  const isDeleteLocked = deletingAccount && !isReauthenticating;
   const isBusy = saving || processingPhoto || deletingAccount || signingOut;
+  const isCloseLocked = saving || processingPhoto || isDeleteLocked || signingOut;
+  const deleteProgressMsg =
+    deleteStage === "reauthenticating"
+      ? t("account.deletingReauth")
+      : deleteStage === "deletingData"
+        ? t("account.deletingData")
+        : deleteStage === "deletingAccount"
+          ? t("account.deletingAccount")
+          : "";
   const trimmedName = draftName.trim();
   const isNameValid = trimmedName.length >= 1 && trimmedName.length <= PROFILE_DISPLAY_NAME_MAX_LENGTH;
   const isNameChanged = trimmedName !== initialName;
   const isPhotoChanged = draftPhoto !== initialPhoto;
   const hasChanges = isNameChanged || isPhotoChanged;
+
+  const handleClose = useCallback(() => {
+    if (isCloseLocked) return;
+    const controller = deleteAbortRef.current;
+    deleteAbortRef.current = null;
+    controller?.abort();
+    onClose();
+  }, [isCloseLocked, onClose]);
 
   useEffect(() => {
     refreshAiQuota();
@@ -47,13 +68,48 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape" && !isBusy) {
-        onClose();
+      if (e.key === "Escape" && !isCloseLocked) {
+        handleClose();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isBusy, onClose]);
+  }, [isCloseLocked, handleClose]);
+
+  useEffect(() => {
+    return () => {
+      const controller = deleteAbortRef.current;
+      deleteAbortRef.current = null;
+      controller?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isReauthenticating) return;
+
+    let hintTimerId = null;
+    const scheduleHint = () => {
+      if (hintTimerId !== null) return;
+      hintTimerId = window.setTimeout(() => {
+        setShowReauthCancelHint(true);
+      }, 1200);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        scheduleHint();
+      }
+    };
+
+    window.addEventListener("focus", scheduleHint);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", scheduleHint);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (hintTimerId !== null) {
+        window.clearTimeout(hintTimerId);
+      }
+    };
+  }, [isReauthenticating]);
 
   const processSelectedFile = async (file) => {
     if (!file || isBusy) return;
@@ -151,23 +207,35 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
 
   const handleDeleteAccount = async () => {
     if (!deleteConfirmed || isBusy) return;
-    setDeletingAccount(true);
+    const controller = new AbortController();
+    deleteAbortRef.current = controller;
+    setDeleteStage("reauthenticating");
+    setShowReauthCancelHint(false);
     setDeleteErrorMsg("");
-    setDeleteProgressMsg(t("account.deletingReauth"));
 
     try {
       await deleteAccount({
+        signal: controller.signal,
         onProgress: (stage) => {
-          if (stage === "reauthenticating") setDeleteProgressMsg(t("account.deletingReauth"));
-          else if (stage === "deletingData") setDeleteProgressMsg(t("account.deletingData"));
-          else if (stage === "deletingAccount") setDeleteProgressMsg(t("account.deletingAccount"));
+          if (deleteAbortRef.current !== controller) return;
+          setDeleteStage(stage);
+          if (stage !== "reauthenticating") {
+            setShowReauthCancelHint(false);
+          }
         },
       });
+      if (deleteAbortRef.current !== controller) return;
+      deleteAbortRef.current = null;
       onClose();
     } catch (error) {
-      console.error("Failed to delete account:", error);
+      if (deleteAbortRef.current !== controller) return;
+      deleteAbortRef.current = null;
       const code = error?.code || "";
+      if (code !== "auth/reauth-cancelled") {
+        console.error("Failed to delete account:", error);
+      }
       if (
+        code === "auth/reauth-cancelled" ||
         code === "auth/popup-closed-by-user" ||
         code === "auth/cancelled-popup-request" ||
         code === "auth/popup-blocked"
@@ -178,9 +246,20 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
       } else {
         setDeleteErrorMsg(t("account.deleteErrorGeneric"));
       }
-      setDeletingAccount(false);
-      setDeleteProgressMsg("");
+      setDeleteStage("");
+      setShowReauthCancelHint(false);
     }
+  };
+
+  const handleCancelDelete = () => {
+    if (isDeleteLocked) return;
+    if (isReauthenticating && deleteAbortRef.current) {
+      deleteAbortRef.current.abort();
+      return;
+    }
+    setShowDeletePanel(false);
+    setDeleteConfirmed(false);
+    setDeleteErrorMsg("");
   };
 
   const handleSignOut = async () => {
@@ -208,7 +287,7 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isBusy) onClose();
+        if (e.target === e.currentTarget && !isCloseLocked) handleClose();
       }}
     >
       <motion.div
@@ -226,12 +305,12 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
           <h2 id="profile-modal-title">{t("profile.modalTitle")}</h2>
           <button
             type="button"
-            onClick={onClose}
-            disabled={isBusy}
+            onClick={handleClose}
+            disabled={isCloseLocked}
             className="icon-circle-btn"
             style={{
-              cursor: isBusy ? "default" : "pointer",
-              opacity: isBusy ? 0.4 : 1,
+              cursor: isCloseLocked ? "default" : "pointer",
+              opacity: isCloseLocked ? 0.4 : 1,
             }}
             aria-label={t("common.close")}
           >
@@ -352,7 +431,7 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isBusy}
             >
               {t("common.cancel")}
@@ -525,9 +604,16 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
               </p>
 
               {deleteProgressMsg && (
-                <div className="profile-danger-progress" role="status">
-                  <Loader2 size={14} className="animate-spin" />
-                  <span>{deleteProgressMsg}</span>
+                <div className="profile-danger-progress-wrap" role="status">
+                  <div className="profile-danger-progress">
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>{deleteProgressMsg}</span>
+                  </div>
+                  {isReauthenticating && showReauthCancelHint && (
+                    <p className="profile-danger-cancel-hint">
+                      {t("account.deletingReauthCancelHint")}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -542,12 +628,8 @@ const ProfileModal = ({ onClose, onOpenLegal }) => {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => {
-                    setShowDeletePanel(false);
-                    setDeleteConfirmed(false);
-                    setDeleteErrorMsg("");
-                  }}
-                  disabled={deletingAccount}
+                  onClick={handleCancelDelete}
+                  disabled={isDeleteLocked}
                 >
                   {t("common.cancel")}
                 </button>
