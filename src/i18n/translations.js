@@ -55,6 +55,7 @@ export const TRANSLATIONS = {
       "An error occurred during login. Please disable pop-up blockers or ensure you are using the production URL.",
     "auth.signInGoogle": "Sign in with Google",
     "auth.signOut": "Sign Out",
+    "auth.signOutError": "Failed to sign out. Please try again.",
 
     "nav.tools": "Tools",
     "nav.toolsMobileTitle": "Quick Tools & PWA",
@@ -65,10 +66,10 @@ export const TRANSLATIONS = {
     "nav.addScrap": "Add Scrap",
     "nav.scrollToTop": "Top",
     "nav.scrollToTopTitle": "Scroll to top",
-    "nav.editProfile": "Edit profile",
-    "nav.editProfileTitle": "{{name}} — Edit profile",
+    "nav.editProfile": "Profile & account",
+    "nav.editProfileTitle": "{{name}} — Profile & account",
 
-    "profile.modalTitle": "Edit Profile",
+    "profile.modalTitle": "Profile & Account",
     "profile.photoLabel": "Profile Photo",
     "profile.changePhoto": "Upload Photo",
     "profile.removePhoto": "Remove",
@@ -299,8 +300,11 @@ export const TRANSLATIONS = {
     "account.deleteSubscriptionNotice":
       "Note: If you have an active App Store or Google Play subscription, deleting your account does not automatically cancel store billing. Cancel recurring billing in your store settings.",
     "account.deleteConfirmCheckbox": "I understand all saved data will be permanently deleted.",
+    "account.deleteReauthNotice":
+      "Clicking 'Permanently Delete Account' opens a Google re-authentication popup. Your account is deleted only after re-authentication is completed.",
     "account.deleteConfirmBtn": "Permanently Delete Account",
     "account.deletingReauth": "Verifying your Google account...",
+    "account.deletingReauthCancelHint": "Closed the popup? Click Cancel to stop right away.",
     "account.deletingData": "Deleting scraps and profile data...",
     "account.deletingAccount": "Removing authentication account...",
     "account.deleteErrorCancelled": "Account verification was cancelled. No data was deleted.",
@@ -347,6 +351,7 @@ export const TRANSLATIONS = {
       "ログイン中にエラーが発生しました。ポップアップブロックを解除するか、正しい URL からアクセスしているかご確認ください。",
     "auth.signInGoogle": "Google でログイン",
     "auth.signOut": "ログアウト",
+    "auth.signOutError": "ログアウトに失敗しました。もう一度お試しください。",
 
     "nav.tools": "ツール",
     "nav.toolsMobileTitle": "クイックツールと PWA 設定",
@@ -357,10 +362,10 @@ export const TRANSLATIONS = {
     "nav.addScrap": "スクラップ追加",
     "nav.scrollToTop": "トップ",
     "nav.scrollToTopTitle": "一番上へ戻る",
-    "nav.editProfile": "プロフィールを編集",
-    "nav.editProfileTitle": "{{name}} — プロフィールを編集",
+    "nav.editProfile": "プロフィールとアカウント",
+    "nav.editProfileTitle": "{{name}} — プロフィールとアカウント",
 
-    "profile.modalTitle": "プロフィール編集",
+    "profile.modalTitle": "プロフィールとアカウント",
     "profile.photoLabel": "プロフィール写真",
     "profile.changePhoto": "写真をアップロード",
     "profile.removePhoto": "削除",
@@ -592,8 +597,11 @@ export const TRANSLATIONS = {
     "account.deleteSubscriptionNotice":
       "ご注意: App Store または Google Play で定期購読をご利用中の場合、アカウントを削除してもストア課金は自動解約されません。各ストア設定から解約してください。",
     "account.deleteConfirmCheckbox": "すべての保存データが完全に削除されることを理解しました。",
+    "account.deleteReauthNotice":
+      "「アカウントを完全に削除」を押すと Google アカウントの再認証画面が開き、再認証を完了した場合のみ削除が実行されます。",
     "account.deleteConfirmBtn": "アカウントを完全に削除",
     "account.deletingReauth": "Google アカウントを再認証中...",
+    "account.deletingReauthCancelHint": "ポップアップを閉じた場合は「キャンセル」を押してすぐ中断できます。",
     "account.deletingData": "スクラップとプロフィールを削除中...",
     "account.deletingAccount": "認証アカウントを削除中...",
     "account.deleteErrorCancelled": "再認証がキャンセルされたため、アカウントは削除されませんでした。",
@@ -640,6 +648,7 @@ export const TRANSLATIONS = {
       "로그인 중 오류가 발생했습니다. 팝업 차단을 해제하거나 올바른 URL에서 접속 중인지 확인해주세요.",
     "auth.signInGoogle": "Google 계정으로 로그인",
     "auth.signOut": "로그아웃",
+    "auth.signOutError": "로그아웃에 실패했습니다. 잠시 후 다시 시도해주세요.",
 
     "nav.tools": "도구",
     "nav.toolsMobileTitle": "도구 및 PWA 설정",
@@ -650,10 +659,10 @@ export const TRANSLATIONS = {
     "nav.addScrap": "스크랩 추가",
     "nav.scrollToTop": "맨 위로",
     "nav.scrollToTopTitle": "맨 상단으로 이동",
-    "nav.editProfile": "프로필 수정",
-    "nav.editProfileTitle": "{{name}} — 프로필 수정",
+    "nav.editProfile": "프로필 및 계정",
+    "nav.editProfileTitle": "{{name}} — 프로필 및 계정",
 
-    "profile.modalTitle": "프로필 수정",
+    "profile.modalTitle": "프로필 및 계정",
     "profile.photoLabel": "프로필 사진",
     "profile.changePhoto": "사진 업로드",
     "profile.removePhoto": "사진 제거",
@@ -886,8 +895,11 @@ export const TRANSLATIONS = {
     "account.deleteSubscriptionNotice":
       "안내: App Store 또는 Google Play 정기 구독이 활성 상태인 경우, 계정을 삭제해도 스토어 결제가 자동 해지되지 않습니다. 스토어 구독 관리에서 직접 해지해주세요.",
     "account.deleteConfirmCheckbox": "모든 데이터가 영구 삭제되며 복구할 수 없음을 확인했습니다.",
+    "account.deleteReauthNotice":
+      "'계정 영구 삭제'를 누르면 Google 계정 재인증 창이 열리며, 재인증을 완료해야만 실제로 삭제됩니다.",
     "account.deleteConfirmBtn": "계정 영구 삭제",
     "account.deletingReauth": "Google 계정 재인증 중...",
+    "account.deletingReauthCancelHint": "팝업을 닫으셨다면 취소를 눌러 바로 중단할 수 있습니다.",
     "account.deletingData": "스크랩 및 프로필 데이터 삭제 중...",
     "account.deletingAccount": "인증 계정 삭제 중...",
     "account.deleteErrorCancelled": "본인 재인증이 취소되어 계정이 삭제되지 않았습니다.",
@@ -934,6 +946,7 @@ export const TRANSLATIONS = {
       "登录时发生错误。请关闭弹窗拦截，或确认当前访问的是正确的网址。",
     "auth.signInGoogle": "使用 Google 账号登录",
     "auth.signOut": "退出登录",
+    "auth.signOutError": "退出登录失败，请稍后重试。",
 
     "nav.tools": "工具",
     "nav.toolsMobileTitle": "快捷工具与 PWA 设置",
@@ -944,10 +957,10 @@ export const TRANSLATIONS = {
     "nav.addScrap": "添加收藏",
     "nav.scrollToTop": "顶部",
     "nav.scrollToTopTitle": "返回顶部",
-    "nav.editProfile": "编辑个人资料",
-    "nav.editProfileTitle": "{{name}} — 编辑个人资料",
+    "nav.editProfile": "个人资料与账号",
+    "nav.editProfileTitle": "{{name}} — 个人资料与账号",
 
-    "profile.modalTitle": "编辑个人资料",
+    "profile.modalTitle": "个人资料与账号",
     "profile.photoLabel": "个人头像",
     "profile.changePhoto": "上传照片",
     "profile.removePhoto": "移除",
@@ -1178,8 +1191,11 @@ export const TRANSLATIONS = {
     "account.deleteSubscriptionNotice":
       "注意：如果您在 App Store 或 Google Play 开通了自动续费订阅，删除账号不会自动取消商店扣费，请前往应用商店订阅设置中取消。",
     "account.deleteConfirmCheckbox": "我已了解所有数据将被永久删除且无法恢复。",
+    "account.deleteReauthNotice":
+      "点击“永久删除账号”后将弹出 Google 账号重新验证窗口，只有在完成重新验证后才会执行删除。",
     "account.deleteConfirmBtn": "永久删除账号",
     "account.deletingReauth": "正在重新验证 Google 账号...",
+    "account.deletingReauthCancelHint": "如果已关闭弹窗，点击“取消”即可立即中止。",
     "account.deletingData": "正在删除收藏与个人数据...",
     "account.deletingAccount": "正在注销认证账号...",
     "account.deleteErrorCancelled": "身份验证已取消，未删除任何数据。",

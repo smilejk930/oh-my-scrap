@@ -23,7 +23,7 @@ React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 
 ## Side Effects
 - `[main.jsx:createRoot]` — `load` 이벤트에서 `navigator.serviceWorker.register('/sw.js')`를 호출하고 `document.getElementById('root')`에 React 트리를 마운트합니다.
 - `[App.jsx:getInitialPendingShare]` / `[App.jsx:clearPendingShare]` — `sessionStorage`(`oms_pending_share_url`, `oms_pending_share_meta`, `oms_pending_share_image`) 및 Cache Storage(`oms-share-target-v1`)를 읽고 쓰거나 제거합니다.
-- `[App.jsx:MainApp]` — `window.history.replaceState`로 공유 쿼리 파라미터를 정리하고, `beforeinstallprompt`/`appinstalled` 이벤트를 수신하며(`[App.jsx:handleInstallPwa]`에서 `deferredPrompt.prompt()` 및 `userChoice` 실행), `[AuthContext.jsx:useAuth]`의 `login()`/`logout()` 및 로그인 전 언어 전환기 `setLanguage()`를 호출합니다(로그인 실패 시 `window.alert` 표시). 또한 비로그인 랜딩 화면에서 로컬 브랜드 로고(`/icon-oh-my-scrap.png`)를 렌더링하고, 모바일 상단 이동 시 `window.scrollTo`/`mainContentRef.current.scrollTo`를 호출합니다.
+- `[App.jsx:MainApp]` — `window.history.replaceState`로 공유 쿼리 파라미터를 정리하고, `beforeinstallprompt`/`appinstalled` 이벤트를 수신하며(`[App.jsx:handleInstallPwa]`에서 `deferredPrompt.prompt()` 및 `userChoice` 실행), `[AuthContext.jsx:useAuth]`의 `login()` 및 로그인 전 언어 전환기 `setLanguage()`를 호출합니다(로그인 실패 시 `window.alert` 표시). 또한 비로그인 랜딩 화면에서 로컬 브랜드 로고(`/icon-oh-my-scrap.png`)를 렌더링하고, 모바일 상단 이동 시 `window.scrollTo`/`mainContentRef.current.scrollTo`를 호출합니다.
 
 ## Verification
 - Run: `npm run lint`
