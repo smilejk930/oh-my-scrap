@@ -1,31 +1,26 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, X, Globe, ChevronDown, AlertCircle } from "lucide-react";
-import { doc, updateDoc } from "firebase/firestore";
-import { db } from "../firebase/firebase";
+import { sanitizeHttpUrl } from "../services/scraper";
 import {
-  scrapeUrl,
-  applyRequiredTags,
-  generateBasicTags,
-  extractYoutubeVideoId,
-  sanitizeHttpUrl,
-} from "../services/scraper";
-import {
-  analyzeContent,
+  ingestScrap,
   isAiQuotaError,
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
+import { useScraps } from "../context/ScrapContext";
+import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
+  const { updateScrap } = useScraps();
+  const { toast } = useFeedback();
   const { t } = useTranslation();
   const [localUseAi, setLocalUseAi] = useState(true);
   const [localLang, setLocalLang] = useState(preferredLanguage);
   const [analyzing, setAnalyzing] = useState(false);
-  const [status, setStatus] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
@@ -47,84 +42,23 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
     if (analyzing || !sanitizeHttpUrl(scrap?.url)) return;
     setAnalyzing(true);
     setErrorMsg("");
-    const isYoutubeInput = Boolean(extractYoutubeVideoId(scrap.url));
-    setStatus(
-      isYoutubeInput && localUseAi
-        ? t("dialog.statusCheckingVideo")
-        : t("dialog.statusFetchingUrl")
-    );
 
     try {
-      const {
-        title,
-        thumbnail,
-        content,
-        description,
-        skipAi,
-        skipReason,
-        isYoutubeVideo,
-        useVideoMultimodal,
-        lowResVideo,
-        contentTypeHint,
-      } = await scrapeUrl(scrap.url, { checkDuration: localUseAi, language: localLang });
+      await updateScrap(scrap.id, {
+        status: "processing",
+        errorMessage: null,
+      });
 
-      let analysis;
-      if (!localUseAi) {
-        analysis = {
-          title,
-          tags: generateBasicTags(scrap.url, isYoutubeVideo),
-          contentType: contentTypeHint || (isYoutubeVideo ? "video" : "general"),
-          fullSummary: description || "",
-        };
-      } else if (skipAi) {
-        setStatus(
-          isYoutubeVideo
-            ? t("dialog.statusNoCaptions")
-            : t("dialog.statusContentRestricted")
-        );
-        analysis = {
-          title,
-          tags: generateBasicTags(scrap.url, isYoutubeVideo),
-          contentType: contentTypeHint || (isYoutubeVideo ? "video" : "general"),
-          fullSummary: skipReason || (isYoutubeVideo ? t("dialog.statusSkippedAi") : ""),
-        };
-        await new Promise((resolve) => setTimeout(resolve, 800));
-      } else {
-        setStatus(
-          useVideoMultimodal
-            ? t("dialog.statusAiWatching")
-            : isYoutubeVideo
-              ? t("dialog.statusAiSummarizingTranscript")
-              : t("dialog.statusAiAnalyzing")
-        );
-        analysis = await analyzeContent(
-          content,
-          localLang,
-          useVideoMultimodal ? scrap.url : null,
-          { contentTypeHint, lowResVideo }
-        );
-        if (analysis?.quota) {
-          updateAiQuota(analysis.quota);
-        }
-      }
+      await ingestScrap({
+        scrapId: scrap.id,
+        sourceType: "url",
+        url: scrap.url,
+        language: localLang,
+        useAi: localUseAi,
+        mode: "reanalyze",
+      });
 
-      analysis.tags = applyRequiredTags(analysis.tags, scrap.url, isYoutubeVideo);
-
-      const updatePayload = {
-        title: analysis.title,
-        tags: analysis.tags,
-        contentType: analysis.contentType || contentTypeHint || (isYoutubeVideo ? "video" : "general"),
-        fullSummary: analysis.fullSummary,
-      };
-      if (thumbnail && thumbnail !== "/placeholder.svg") {
-        updatePayload.thumbnail = thumbnail;
-      }
-
-      await updateDoc(doc(db, "scraps", scrap.id), updatePayload);
-
-      setStatus(t("dialog.statusUpdated"));
-
-      await new Promise((resolve) => setTimeout(resolve, 900));
+      toast.success(t("dialog.toastReanalyzing"));
       if (onSuccess) {
         onSuccess();
       } else {
@@ -135,13 +69,15 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
       if (error?.quota) {
         updateAiQuota(error.quota);
       }
-      setErrorMsg(
-        isAiQuotaError(error)
-          ? formatAiQuotaErrorMessage(error, localLang)
-          : error?.message || t("detail.analyzeError")
-      );
+      const message = isAiQuotaError(error)
+        ? formatAiQuotaErrorMessage(error, localLang)
+        : error?.message || t("detail.analyzeError");
+      await updateScrap(scrap.id, {
+        status: "failed",
+        errorMessage: String(message).slice(0, 500),
+      }).catch(() => {});
+      setErrorMsg(message);
       setAnalyzing(false);
-      setStatus("");
     }
   };
 
@@ -167,9 +103,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
       >
         {/* Header */}
         <div className="dialog-header">
-          <h2>
-            {t("dialog.reAnalyzeTitle")}
-          </h2>
+          <h2>{t("dialog.reAnalyzeTitle")}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -267,23 +201,6 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
             <AlertCircle size={15} style={{ flexShrink: 0 }} />
             <span>{errorMsg}</span>
           </div>
-        )}
-
-        {/* Status */}
-        {status && (
-          <motion.p
-            key="status-text"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            style={{
-              fontSize: "14px",
-              fontWeight: "500",
-              color: "var(--accent-color)",
-              textAlign: "center",
-            }}
-          >
-            {status}
-          </motion.p>
         )}
 
         {/* Analyze button */}

@@ -8,8 +8,9 @@
 - `[translations.js:LANGUAGE_OPTIONS]` — 언어 선택 토글 UI용 옵션 배열(`[{ code: "en", label: "English" }, { code: "ko", label: "한국어" }, { code: "zh", label: "中文" }, { code: "ja", label: "日本語" }]`)입니다.
 - `[translations.js:normalizeLanguage]` — `(lang) => "ja" | "ko" | "zh" | "en"`: 입력 언어 코드를 지원 언어로 정규화합니다(`"ja"`/`"ja-*"` → `"ja"`, `"ko"`/`"ko-*"` → `"ko"`, `"zh"`/`"zh-*"` → `"zh"`, 그 외 → `"en"`).
 - `[translations.js:getOrderedLanguageOptions]` — `(activeLang) => Array<{ code, label }>`: 현재 선택된 언어를 배열 첫 번째(인덱스 0)로 배치하고 나머지 언어를 기본 순서(`en`, `ko`, `zh`, `ja`)대로 정렬해 반환합니다.
-- `[translations.js:TRANSLATIONS]` — `en`, `ja`, `ko`, `zh` 네임스페이스별(`common`, `auth`, `nav`, `tools`, `profile`, `dialog`, `list`, `detail`, `summary`, `rediscover`, `ask`, `service`, `quota`, `account`, `legal`, `admin`) 번역 문자열 사전입니다.
+- `[translations.js:TRANSLATIONS]` — `en`, `ja`, `ko`, `zh` 네임스페이스별(`common`, `auth`, `nav`, `tools`, `profile`, `dialog`, `list`, `detail`, `summary`, `rediscover`, `ask`, `service`, `quota`, `account`, `legal`, `admin`, `status`, `onboarding`) 번역 문자열 사전입니다.
 - `[translations.js:translate]` — `(lang, key, params) => string`: 정규화된 언어 사전에서 `key`를 조회하고 `{{param}}` 템플릿 변수를 치환해 반환합니다.
+- `[onboardingSamples.js:ONBOARDING_DOMAIN_ORDER]` / `[onboardingSamples.js:getOnboardingSamples]` — 비로그인 온보딩 프리뷰에서 사용하는 5개 도메인(`recipe`, `tech`, `video`, `place`, `product`)의 4개 국어 AI 요약 샘플 데이터를 반환합니다.
 - `[legalContent.js:LEGAL_EFFECTIVE_DATE]` / `[legalContent.js:getLegalDocument]` — 4개 국어(`en`, `ja`, `ko`, `zh`) 이용약관(`terms`) 및 개인정보처리방침(`privacy`, Google Gemini API 데이터 처리 고지 포함) 구조화 문서를 반환합니다.
 - `[useTranslation.js:useTranslation]` — `[AuthContext.jsx:useAuth]`의 `preferredLanguage`와 `updateLanguage`를 연결해 `{ language, setLanguage, t }`를 반환하는 훅입니다.
 

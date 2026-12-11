@@ -9,6 +9,7 @@ import {
 const ANALYZE_TIMEOUT_MS = 60000;
 const IMAGE_ANALYZE_TIMEOUT_MS = 65000;
 const VIDEO_ANALYZE_TIMEOUT_MS = 90000;
+const INGEST_TIMEOUT_MS = 15000;
 const ASK_TIMEOUT_MS = 35000;
 const QUOTA_TIMEOUT_MS = 5000;
 
@@ -80,6 +81,43 @@ const createWorkerError = (status, errBody, fallbackReason) => {
   if (errBody?.circuitOpenUntil) err.circuitOpenUntil = errBody.circuitOpenUntil;
   if (errBody?.quota && typeof errBody.quota === "object") err.quota = errBody.quota;
   return err;
+};
+
+/**
+ * 비동기 스크랩 수집 및 AI 분석 작업을 Worker(POST /scraps/ingest)에 접수합니다.
+ * 이미지가 없는 경량 요청(< 60KB)은 백그라운드/모바일 전환 시에도 유실되지 않도록 keepalive를 활성화합니다.
+ */
+export const ingestScrap = async (payload = {}) => {
+  const baseUrl = getProxyBaseUrl();
+  const authHeaders = await getAuthHeaders();
+  const serializedBody = JSON.stringify(payload);
+  const canUseKeepalive = !payload?.image && serializedBody.length < 60000;
+
+  const response = await fetchWithTimeout(
+    `${baseUrl}/scraps/ingest`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      body: serializedBody,
+      ...(canUseKeepalive ? { keepalive: true } : {}),
+    },
+    INGEST_TIMEOUT_MS
+  );
+
+  if (!response.ok) {
+    let errBody = null;
+    try {
+      errBody = await response.json();
+    } catch {
+      // ignore JSON parse errors
+    }
+    throw createWorkerError(response.status, errBody, `HTTP ${response.status}`);
+  }
+
+  return response.json();
 };
 
 /**

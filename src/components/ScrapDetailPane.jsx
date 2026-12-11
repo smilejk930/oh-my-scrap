@@ -1,10 +1,11 @@
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { AnimatePresence } from "framer-motion";
 import {
   X,
   Pin,
   Pencil,
   RefreshCw,
+  RotateCw,
   ExternalLink,
   Trash2,
   Check,
@@ -14,10 +15,20 @@ import {
   Maximize2,
   Minimize2,
   Image as ImageIcon,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 import { format } from "date-fns";
+import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
+import { useFeedback } from "../context/FeedbackContext";
 import { openSafeUrl, sanitizeHttpUrl } from "../services/scraper";
+import {
+  ingestScrap,
+  isAiQuotaError,
+  formatAiQuotaErrorMessage,
+} from "../services/gemini";
+import { getScrapStatusFlags } from "../utils/scrapStatus";
 import { useTranslation } from "../i18n/useTranslation";
 import SmartSummaryView from "./SmartSummaryView";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
@@ -44,7 +55,9 @@ const ScrapDetailPane = ({
   currentIndex = -1,
   totalCount = 0,
 }) => {
+  const { preferredLanguage, useAi, updateAiQuota } = useAuth();
   const { togglePin, saveUserNote, updateScrap, deleteScrap } = useScraps();
+  const { toast, confirm } = useFeedback();
   const { t } = useTranslation();
 
   const scrollBodyRef = useRef(null);
@@ -62,6 +75,8 @@ const ScrapDetailPane = ({
   const [isSavingNote, setIsSavingNote] = useState(false);
 
   const [isReAnalyzeOpen, setIsReAnalyzeOpen] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const createdAt = scrap.createdAt?.toDate ? scrap.createdAt.toDate() : null;
   const dateStr = createdAt ? format(createdAt, "yyyy.MM.dd") : t("common.justNow");
@@ -69,6 +84,50 @@ const ScrapDetailPane = ({
   const isImageScrap = scrap.sourceType === "image";
   const hostname = hasOriginalUrl ? getHostname(scrap.url) : "";
   const visibleTags = (scrap.tags || []).filter((tag) => tag && tag.trim());
+  const { status, isProcessing, isFailed, isStalePending } = getScrapStatusFlags(scrap, nowMs);
+
+  useEffect(() => {
+    if (!isProcessing) return undefined;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [isProcessing]);
+
+  const handleRetryIngest = async () => {
+    if (isRetrying || !hasOriginalUrl) return;
+    setIsRetrying(true);
+    try {
+      await updateScrap(scrap.id, {
+        status: "pending",
+        errorMessage: null,
+      });
+      await ingestScrap({
+        scrapId: scrap.id,
+        sourceType: "url",
+        url: scrap.url,
+        language: preferredLanguage,
+        useAi,
+        mode: "reanalyze",
+      });
+      toast.info(t("dialog.toastRetrying"));
+    } catch (error) {
+      console.error(error);
+      if (error?.quota) {
+        updateAiQuota(error.quota);
+      }
+      const message = isAiQuotaError(error)
+        ? formatAiQuotaErrorMessage(error, preferredLanguage)
+        : error?.message || t("detail.analyzeError");
+      await updateScrap(scrap.id, {
+        status: "failed",
+        errorMessage: String(message).slice(0, 500),
+      }).catch(() => {});
+      toast.error(message);
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   const handleBodyScroll = (e) => {
     const next = e.currentTarget.scrollTop > 88;
@@ -89,13 +148,20 @@ const ScrapDetailPane = ({
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(t("detail.confirmDelete"))) return;
+    const confirmed = await confirm({
+      title: t("detail.deleteTitle"),
+      message: t("detail.confirmDelete"),
+      confirmLabel: t("common.delete"),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    if (!confirmed) return;
     try {
       await deleteScrap(scrap.id);
       onClose();
     } catch (error) {
       console.error(error);
-      alert(t("detail.deleteError"));
+      toast.error(t("detail.deleteError"));
     }
   };
 
@@ -144,7 +210,7 @@ const ScrapDetailPane = ({
       setIsEditing(false);
     } catch (error) {
       console.error(error);
-      alert(t("detail.updateError"));
+      toast.error(t("detail.updateError"));
     } finally {
       setIsSavingEdit(false);
     }
@@ -158,7 +224,7 @@ const ScrapDetailPane = ({
       setIsEditingNote(false);
     } catch (error) {
       console.error(error);
-      alert(t("detail.saveNoteError"));
+      toast.error(t("detail.saveNoteError"));
     } finally {
       setIsSavingNote(false);
     }
@@ -429,6 +495,33 @@ const ScrapDetailPane = ({
                             </span>
                           </>
                         ) : null}
+                        {isProcessing && (
+                          <span className="status-pill pending">
+                            <Loader2 size={10} className="animate-spin" aria-hidden="true" />
+                            <span>{t(status === "processing" ? "status.processing" : "status.pending")}</span>
+                          </span>
+                        )}
+                        {isFailed && (
+                          <span className="status-pill failed">
+                            <AlertCircle size={10} aria-hidden="true" />
+                            <span>{t("status.failed")}</span>
+                          </span>
+                        )}
+                        {(isFailed || isStalePending) && hasOriginalUrl && (
+                          <button
+                            type="button"
+                            className="status-retry-btn"
+                            onClick={handleRetryIngest}
+                            disabled={isRetrying}
+                          >
+                            {isRetrying ? (
+                              <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <RotateCw size={11} aria-hidden="true" />
+                            )}
+                            <span>{t("detail.retry")}</span>
+                          </button>
+                        )}
                       </div>
                       {visibleTags.length > 0 && (
                         <div className="detail-hero-tags">

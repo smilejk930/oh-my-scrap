@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { db } from "../firebase/firebase";
 import {
   collection,
@@ -7,11 +7,70 @@ import {
   orderBy,
   onSnapshot,
   doc,
+  setDoc,
   updateDoc,
   deleteDoc,
+  getDocsFromCache,
+  getDocsFromServer,
+  getCountFromServer,
+  serverTimestamp,
+  Timestamp,
 } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
 import { normalizeUrlForDedup } from "../services/scraper";
+
+const SYNC_META_STORAGE_PREFIX = "oms_scrap_sync_v1:";
+const DELTA_OVERLAP_MS = 10_000;
+const FULL_RECONCILE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+const toMillis = (val) => {
+  if (!val) return 0;
+  if (typeof val.toMillis === "function") return val.toMillis();
+  if (typeof val.toDate === "function") return val.toDate().getTime();
+  if (val instanceof Date) return val.getTime();
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "object" && typeof val.seconds === "number") {
+    return val.seconds * 1000 + Math.floor((val.nanoseconds || 0) / 1e6);
+  }
+  return 0;
+};
+
+const getDocWatermarkMs = (data) =>
+  Math.max(toMillis(data?.updatedAt), toMillis(data?.createdAt));
+
+const sortScraps = (items) =>
+  [...items].sort((a, b) => {
+    const createdDiff = toMillis(b?.createdAt) - toMillis(a?.createdAt);
+    if (createdDiff !== 0) return createdDiff;
+    const updatedDiff = toMillis(b?.updatedAt) - toMillis(a?.updatedAt);
+    if (updatedDiff !== 0) return updatedDiff;
+    return String(a?.id || "").localeCompare(String(b?.id || ""));
+  });
+
+const readSyncMeta = (uid) => {
+  if (typeof window === "undefined" || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${SYNC_META_STORAGE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      lastSyncMs: typeof parsed.lastSyncMs === "number" ? parsed.lastSyncMs : 0,
+      lastFullSyncAt: typeof parsed.lastFullSyncAt === "number" ? parsed.lastFullSyncAt : 0,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const writeSyncMeta = (uid, meta) => {
+  if (typeof window === "undefined" || !uid) return;
+  try {
+    window.localStorage.setItem(`${SYNC_META_STORAGE_PREFIX}${uid}`, JSON.stringify(meta));
+  } catch {
+    // ignore storage errors
+  }
+};
 
 const ScrapContext = createContext(null);
 
@@ -19,35 +78,273 @@ const ScrapContext = createContext(null);
 export const useScraps = () => useContext(ScrapContext);
 
 export const ScrapProvider = ({ children }) => {
-  const { user } = useAuth();
+  const { user, refreshAiQuota } = useAuth();
   const uid = user?.uid || null;
   const [snapshotState, setSnapshotState] = useState(null);
 
+  const activeUidRef = useRef(null);
+  const itemsMapRef = useRef(new Map());
+  const prevStatusMapRef = useRef(new Map());
+
+  const commitMapToState = useCallback((targetUid) => {
+    if (!targetUid || activeUidRef.current !== targetUid) return;
+    const sorted = sortScraps(Array.from(itemsMapRef.current.values()));
+    setSnapshotState({ uid: targetUid, items: sorted });
+  }, []);
+
   useEffect(() => {
+    activeUidRef.current = uid;
+    itemsMapRef.current = new Map();
+    prevStatusMapRef.current = new Map();
+
     if (!uid) {
       return undefined;
     }
 
-    const q = query(
+    let cancelled = false;
+    let activeUnsub = null;
+    let quotaRefreshTimer = null;
+
+    const scheduleQuotaRefresh = () => {
+      if (quotaRefreshTimer) return;
+      quotaRefreshTimer = setTimeout(() => {
+        quotaRefreshTimer = null;
+        if (!cancelled) {
+          refreshAiQuota?.().catch(() => {});
+        }
+      }, 400);
+    };
+
+    const fullQuery = query(
       collection(db, "scraps"),
       where("userId", "==", uid),
       orderBy("createdAt", "desc")
     );
 
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const data = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setSnapshotState({ uid, items: data });
-      },
-      (error) => {
-        console.error("Failed to subscribe scraps:", error);
-        setSnapshotState({ uid, items: [] });
-      }
-    );
+    const replaceFromDocs = (docs, { checkTransitions = false } = {}) => {
+      const nextMap = new Map();
+      const nextStatusMap = new Map();
+      let maxTs = 0;
+      let hasCompletedTransition = false;
 
-    return unsubscribe;
-  }, [uid]);
+      for (const d of docs) {
+        const data = { id: d.id, ...d.data({ serverTimestamps: "estimate" }) };
+        nextMap.set(d.id, data);
+        const status = data.status || null;
+        nextStatusMap.set(d.id, status);
+        if (checkTransitions) {
+          const prevStatus = prevStatusMapRef.current.get(d.id);
+          if (
+            (prevStatus === "pending" || prevStatus === "processing") &&
+            (status === "ready" || status === "failed")
+          ) {
+            hasCompletedTransition = true;
+          }
+        }
+        const docTs = getDocWatermarkMs(data);
+        if (docTs > maxTs) maxTs = docTs;
+      }
+
+      itemsMapRef.current = nextMap;
+      prevStatusMapRef.current = nextStatusMap;
+      if (hasCompletedTransition) {
+        scheduleQuotaRefresh();
+      }
+      return maxTs;
+    };
+
+    const attachFullFallbackSnapshot = () => {
+      if (cancelled) return;
+      activeUnsub?.();
+      activeUnsub = onSnapshot(
+        fullQuery,
+        (snapshot) => {
+          if (cancelled) return;
+          const maxTs = replaceFromDocs(snapshot.docs, { checkTransitions: true });
+          const nowMs = Date.now();
+          writeSyncMeta(uid, {
+            lastSyncMs: maxTs,
+            lastFullSyncAt: nowMs,
+          });
+          commitMapToState(uid);
+        },
+        (error) => {
+          console.error("Failed to subscribe scraps:", error);
+          if (!cancelled) {
+            setSnapshotState({ uid, items: [] });
+          }
+        }
+      );
+    };
+
+    const attachDeltaSnapshot = (initialWatermarkMs, initialLastFullSyncAt) => {
+      if (cancelled) return;
+      activeUnsub?.();
+
+      const sinceMs = Math.max(0, initialWatermarkMs - DELTA_OVERLAP_MS);
+      const deltaQuery = query(
+        collection(db, "scraps"),
+        where("userId", "==", uid),
+        where("updatedAt", ">=", Timestamp.fromMillis(sinceMs)),
+        orderBy("updatedAt", "desc")
+      );
+
+      let reconciled = false;
+      let latestSyncMs = initialWatermarkMs;
+      let latestFullSyncAt = initialLastFullSyncAt || 0;
+
+      const reconcileWithServer = async () => {
+        try {
+          const nowMs = Date.now();
+          const needsPeriodicFullSync =
+            !latestFullSyncAt || nowMs - latestFullSyncAt > FULL_RECONCILE_INTERVAL_MS;
+
+          let needsFullPull = needsPeriodicFullSync;
+          if (!needsFullPull) {
+            const countSnap = await getCountFromServer(
+              query(collection(db, "scraps"), where("userId", "==", uid))
+            );
+            if (cancelled) return;
+            const serverCount = countSnap.data().count;
+            if (serverCount !== itemsMapRef.current.size) {
+              needsFullPull = true;
+            }
+          }
+
+          if (!needsFullPull || cancelled) return;
+
+          const serverSnap = await getDocsFromServer(fullQuery);
+          if (cancelled) return;
+          const maxTs = replaceFromDocs(serverSnap.docs, { checkTransitions: true });
+          const syncNow = Date.now();
+          latestSyncMs = Math.max(latestSyncMs, maxTs);
+          latestFullSyncAt = syncNow;
+          writeSyncMeta(uid, {
+            lastSyncMs: latestSyncMs,
+            lastFullSyncAt: latestFullSyncAt,
+          });
+          commitMapToState(uid);
+        } catch (err) {
+          console.warn("Background scrap reconciliation skipped:", err?.message || err);
+        }
+      };
+
+      activeUnsub = onSnapshot(
+        deltaQuery,
+        (snapshot) => {
+          if (cancelled) return;
+
+          let changed = false;
+          let hasCompletedTransition = false;
+
+          for (const change of snapshot.docChanges()) {
+            const docId = change.doc.id;
+            if (change.type === "removed") {
+              if (itemsMapRef.current.has(docId)) {
+                itemsMapRef.current.delete(docId);
+                prevStatusMapRef.current.delete(docId);
+                changed = true;
+              }
+              continue;
+            }
+
+            const data = { id: docId, ...change.doc.data({ serverTimestamps: "estimate" }) };
+            const prevStatus = prevStatusMapRef.current.get(docId);
+            const nextStatus = data.status || null;
+            if (
+              (prevStatus === "pending" || prevStatus === "processing") &&
+              (nextStatus === "ready" || nextStatus === "failed")
+            ) {
+              hasCompletedTransition = true;
+            }
+            prevStatusMapRef.current.set(docId, nextStatus);
+            itemsMapRef.current.set(docId, data);
+
+            if (!change.doc.metadata?.hasPendingWrites) {
+              const docTs = getDocWatermarkMs(data);
+              if (docTs > latestSyncMs) {
+                latestSyncMs = docTs;
+              }
+            }
+            changed = true;
+          }
+
+          if (changed) {
+            writeSyncMeta(uid, {
+              lastSyncMs: latestSyncMs,
+              lastFullSyncAt: latestFullSyncAt,
+            });
+            commitMapToState(uid);
+          }
+
+          if (hasCompletedTransition) {
+            scheduleQuotaRefresh();
+          }
+
+          if (!reconciled) {
+            reconciled = true;
+            void reconcileWithServer();
+          }
+        },
+        (error) => {
+          if (cancelled) return;
+          console.warn(
+            "Delta scrap subscription failed, falling back to full snapshot:",
+            error?.code || error?.message || error
+          );
+          attachFullFallbackSnapshot();
+        }
+      );
+    };
+
+    const startSubscription = async () => {
+      const syncMeta = readSyncMeta(uid);
+      let cachedSnap = null;
+      try {
+        cachedSnap = await getDocsFromCache(fullQuery);
+      } catch {
+        cachedSnap = null;
+      }
+
+      if (cancelled) return;
+
+      if (cachedSnap && !cachedSnap.empty && syncMeta?.lastSyncMs > 0) {
+        const cachedMaxTs = replaceFromDocs(cachedSnap.docs, { checkTransitions: false });
+        commitMapToState(uid);
+        const watermarkMs = Math.max(syncMeta.lastSyncMs, cachedMaxTs);
+        attachDeltaSnapshot(watermarkMs, syncMeta.lastFullSyncAt);
+        return;
+      }
+
+      try {
+        const serverSnap = await getDocsFromServer(fullQuery);
+        if (cancelled) return;
+        const maxTs = replaceFromDocs(serverSnap.docs, { checkTransitions: false });
+        const nowMs = Date.now();
+        const watermarkMs = maxTs;
+        writeSyncMeta(uid, {
+          lastSyncMs: watermarkMs,
+          lastFullSyncAt: nowMs,
+        });
+        commitMapToState(uid);
+        attachDeltaSnapshot(watermarkMs, nowMs);
+      } catch (err) {
+        if (cancelled) return;
+        console.warn("Initial server scrap fetch failed, falling back to snapshot:", err);
+        attachFullFallbackSnapshot();
+      }
+    };
+
+    void startSubscription();
+
+    return () => {
+      cancelled = true;
+      if (quotaRefreshTimer) {
+        clearTimeout(quotaRefreshTimer);
+      }
+      activeUnsub?.();
+    };
+  }, [uid, commitMapToState, refreshAiQuota]);
 
   const effectiveScraps = useMemo(
     () => (uid && snapshotState?.uid === uid ? snapshotState.items : []),
@@ -76,73 +373,187 @@ export const ScrapProvider = ({ children }) => {
     [normalizedUrlMap]
   );
 
-  const updateScrap = useCallback(async (id, fields) => {
-    if (!id) return;
-    await updateDoc(doc(db, "scraps", id), fields);
-  }, []);
+  const createScrap = useCallback(
+    async (fields) => {
+      const targetUid = activeUidRef.current;
+      if (!targetUid) {
+        throw new Error("User must be signed in to create a scrap");
+      }
 
-  const togglePin = useCallback(async (scrap) => {
-    if (!scrap?.id) return;
-    await updateDoc(doc(db, "scraps", scrap.id), {
-      isPinned: !scrap.isPinned,
-    });
-  }, []);
+      const docRef = doc(collection(db, "scraps"));
+      const nowClientTs = Timestamp.now();
+      const optimisticDoc = {
+        id: docRef.id,
+        ...fields,
+        userId: fields.userId || targetUid,
+        createdAt: nowClientTs,
+        updatedAt: nowClientTs,
+      };
 
-  const toggleRead = useCallback(async (scrap) => {
-    if (!scrap?.id) return;
-    await updateDoc(doc(db, "scraps", scrap.id), {
-      isRead: !scrap.isRead,
-    });
-  }, []);
+      itemsMapRef.current.set(docRef.id, optimisticDoc);
+      prevStatusMapRef.current.set(docRef.id, optimisticDoc.status || null);
+      commitMapToState(targetUid);
 
-  const markRead = useCallback(async (scrap) => {
-    if (!scrap?.id || scrap.isRead === true) return;
-    try {
-      await updateDoc(doc(db, "scraps", scrap.id), {
-        isRead: true,
+      try {
+        await setDoc(docRef, {
+          ...fields,
+          userId: fields.userId || targetUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return { id: docRef.id };
+      } catch (error) {
+        itemsMapRef.current.delete(docRef.id);
+        prevStatusMapRef.current.delete(docRef.id);
+        commitMapToState(targetUid);
+        throw error;
+      }
+    },
+    [commitMapToState]
+  );
+
+  const applyOptimisticUpdate = useCallback(
+    async (id, fields) => {
+      if (!id) return;
+      const targetUid = activeUidRef.current;
+      const prevEntry = itemsMapRef.current.get(id);
+      if (prevEntry && targetUid) {
+        const nextEntry = {
+          ...prevEntry,
+          ...fields,
+          updatedAt: Timestamp.now(),
+        };
+        itemsMapRef.current.set(id, nextEntry);
+        if ("status" in fields) {
+          prevStatusMapRef.current.set(id, fields.status || null);
+        }
+        commitMapToState(targetUid);
+      }
+
+      try {
+        await updateDoc(doc(db, "scraps", id), {
+          ...fields,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        if (prevEntry && targetUid) {
+          itemsMapRef.current.set(id, prevEntry);
+          prevStatusMapRef.current.set(id, prevEntry.status || null);
+          commitMapToState(targetUid);
+        }
+        throw error;
+      }
+    },
+    [commitMapToState]
+  );
+
+  const updateScrap = useCallback(
+    async (id, fields) => {
+      await applyOptimisticUpdate(id, fields);
+    },
+    [applyOptimisticUpdate]
+  );
+
+  const togglePin = useCallback(
+    async (scrap) => {
+      if (!scrap?.id) return;
+      await applyOptimisticUpdate(scrap.id, {
+        isPinned: !scrap.isPinned,
       });
-    } catch (err) {
-      console.warn("Failed to mark scrap as read:", err);
-    }
-  }, []);
+    },
+    [applyOptimisticUpdate]
+  );
 
-  const saveUserNote = useCallback(async (id, userNote) => {
-    if (!id) return;
-    const cleanNote = typeof userNote === "string" ? userNote.slice(0, 5000) : "";
-    await updateDoc(doc(db, "scraps", id), {
-      userNote: cleanNote,
-    });
-  }, []);
+  const toggleRead = useCallback(
+    async (scrap) => {
+      if (!scrap?.id) return;
+      await applyOptimisticUpdate(scrap.id, {
+        isRead: !scrap.isRead,
+      });
+    },
+    [applyOptimisticUpdate]
+  );
 
-  const toggleCheckedItem = useCallback(async (scrap, itemKey) => {
-    if (!scrap?.id || !itemKey) return;
-    const current = Array.isArray(scrap.checkedItems) ? scrap.checkedItems : [];
-    const exists = current.includes(itemKey);
-    const next = exists
-      ? current.filter((k) => k !== itemKey)
-      : [...current, itemKey].slice(0, 100);
-    await updateDoc(doc(db, "scraps", scrap.id), {
-      checkedItems: next,
-    });
-  }, []);
+  const markRead = useCallback(
+    async (scrap) => {
+      if (!scrap?.id || scrap.isRead === true) return;
+      try {
+        await applyOptimisticUpdate(scrap.id, {
+          isRead: true,
+        });
+      } catch (err) {
+        console.warn("Failed to mark scrap as read:", err);
+      }
+    },
+    [applyOptimisticUpdate]
+  );
 
-  const resetCheckedItems = useCallback(async (id) => {
-    if (!id) return;
-    await updateDoc(doc(db, "scraps", id), {
-      checkedItems: [],
-    });
-  }, []);
+  const saveUserNote = useCallback(
+    async (id, userNote) => {
+      if (!id) return;
+      const cleanNote = typeof userNote === "string" ? userNote.slice(0, 5000) : "";
+      await applyOptimisticUpdate(id, {
+        userNote: cleanNote,
+      });
+    },
+    [applyOptimisticUpdate]
+  );
 
-  const deleteScrap = useCallback(async (id) => {
-    if (!id) return;
-    await deleteDoc(doc(db, "scraps", id));
-  }, []);
+  const toggleCheckedItem = useCallback(
+    async (scrap, itemKey) => {
+      if (!scrap?.id || !itemKey) return;
+      const current = Array.isArray(scrap.checkedItems) ? scrap.checkedItems : [];
+      const exists = current.includes(itemKey);
+      const next = exists
+        ? current.filter((k) => k !== itemKey)
+        : [...current, itemKey].slice(0, 100);
+      await applyOptimisticUpdate(scrap.id, {
+        checkedItems: next,
+      });
+    },
+    [applyOptimisticUpdate]
+  );
+
+  const resetCheckedItems = useCallback(
+    async (id) => {
+      if (!id) return;
+      await applyOptimisticUpdate(id, {
+        checkedItems: [],
+      });
+    },
+    [applyOptimisticUpdate]
+  );
+
+  const deleteScrap = useCallback(
+    async (id) => {
+      if (!id) return;
+      const targetUid = activeUidRef.current;
+      const prevEntry = itemsMapRef.current.get(id);
+      if (prevEntry && targetUid) {
+        itemsMapRef.current.delete(id);
+        prevStatusMapRef.current.delete(id);
+        commitMapToState(targetUid);
+      }
+      try {
+        await deleteDoc(doc(db, "scraps", id));
+      } catch (error) {
+        if (prevEntry && targetUid) {
+          itemsMapRef.current.set(id, prevEntry);
+          prevStatusMapRef.current.set(id, prevEntry.status || null);
+          commitMapToState(targetUid);
+        }
+        throw error;
+      }
+    },
+    [commitMapToState]
+  );
 
   const value = useMemo(
     () => ({
       scraps: effectiveScraps,
       loading: effectiveLoading,
       findDuplicateScrap,
+      createScrap,
       updateScrap,
       togglePin,
       toggleRead,
@@ -156,6 +567,7 @@ export const ScrapProvider = ({ children }) => {
       effectiveScraps,
       effectiveLoading,
       findDuplicateScrap,
+      createScrap,
       updateScrap,
       togglePin,
       toggleRead,

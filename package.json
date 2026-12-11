@@ -22,6 +22,10 @@
     "deploy:preview": "node scripts/deploy.mjs --preview"
   },
   "dependencies": {
+    "@fontsource-variable/noto-serif-kr": "^5.3.2",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/newsreader": "^5.3.1",
     "date-fns": "^4.1.0",
     "firebase": "^12.12.1",
     "framer-motion": "^12.38.0",

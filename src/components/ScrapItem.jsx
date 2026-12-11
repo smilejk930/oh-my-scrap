@@ -1,34 +1,36 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import {
   ExternalLink,
   ChevronDown,
   Trash2,
   RefreshCw,
+  RotateCw,
   Pin,
   Pencil,
   StickyNote,
   Check,
   X,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 import { format } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  scrapeUrl,
-  applyRequiredTags,
-  generateBasicTags,
   openSafeUrl,
   sanitizeHttpUrl,
 } from "../services/scraper";
 import {
-  analyzeContent,
+  ingestScrap,
   isAiQuotaError,
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
+import { useFeedback } from "../context/FeedbackContext";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import SmartSummaryView from "./SmartSummaryView";
+import { getScrapStatusFlags } from "../utils/scrapStatus";
 import {
   splitHighlightSegments,
   hasSearchMatchInText,
@@ -63,12 +65,15 @@ const ScrapItem = ({
   isMobileExpanded = false,
   onToggleMobileExpand,
 }) => {
-  const { preferredLanguage, updateAiQuota } = useAuth();
+  const { preferredLanguage, useAi, updateAiQuota } = useAuth();
+  const { toast, confirm } = useFeedback();
   const { togglePin, saveUserNote, updateScrap, deleteScrap } = useScraps();
   const { t } = useTranslation();
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [isReAnalyzeOpen, setIsReAnalyzeOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // 모바일 인라인 편집 상태
   const [isEditingMobile, setIsEditingMobile] = useState(false);
@@ -88,83 +93,111 @@ const ScrapItem = ({
   const isPinned = Boolean(scrap.isPinned);
   const hasOriginalUrl = Boolean(sanitizeHttpUrl(scrap.url));
   const isImageScrap = scrap.sourceType === "image";
+  const { status, isProcessing, isFailed, isStalePending } = getScrapStatusFlags(scrap, nowMs);
+
+  useEffect(() => {
+    if (!isProcessing) return undefined;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [isProcessing]);
 
   const handleDelete = async (e) => {
     e.stopPropagation();
-    if (window.confirm(t("detail.confirmDelete"))) {
-      try {
-        await deleteScrap(scrap.id);
-        if (onDelete) onDelete(scrap.id);
-      } catch (error) {
-        console.error(error);
-        alert(t("detail.deleteError"));
-      }
+    const confirmed = await confirm({
+      title: t("detail.deleteTitle"),
+      message: t("detail.confirmDelete"),
+      confirmLabel: t("common.delete"),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await deleteScrap(scrap.id);
+      if (onDelete) onDelete(scrap.id);
+    } catch (error) {
+      console.error(error);
+      toast.error(t("detail.deleteError"));
     }
   };
 
   // 텔레그램 등을 통해 들어온 분석 안된 데이터 처리
   const handleDelayedAnalysis = async (e) => {
     e.stopPropagation();
-    if (isAnalyzing) return;
+    if (isAnalyzing || !hasOriginalUrl) return;
 
     setIsAnalyzing(true);
     try {
-      const {
-        title,
-        thumbnail,
-        content,
-        skipAi,
-        skipReason,
-        isYoutubeVideo,
-        useVideoMultimodal,
-        lowResVideo,
-        contentTypeHint,
-      } = await scrapeUrl(scrap.url, { checkDuration: true, language: preferredLanguage });
-
-      let analysis;
-      if (skipAi) {
-        analysis = {
-          title,
-          tags: generateBasicTags(scrap.url, isYoutubeVideo),
-          contentType: contentTypeHint || (isYoutubeVideo ? "video" : "general"),
-          fullSummary: skipReason || (isYoutubeVideo ? t("dialog.statusSkippedAi") : ""),
-        };
-      } else {
-        analysis = await analyzeContent(
-          content,
-          preferredLanguage,
-          useVideoMultimodal ? scrap.url : null,
-          { contentTypeHint, lowResVideo }
-        );
-        if (analysis?.quota) {
-          updateAiQuota(analysis.quota);
-        }
-      }
-
-      analysis.tags = applyRequiredTags(analysis.tags, scrap.url, isYoutubeVideo);
-
       await updateScrap(scrap.id, {
-        title: analysis.title,
-        originalTitle: title,
-        thumbnail,
-        tags: analysis.tags,
-        contentType: analysis.contentType || contentTypeHint || (isYoutubeVideo ? "video" : "general"),
-        fullSummary: analysis.fullSummary,
-        isRead: false,
-        isPinned: false,
+        status: "processing",
+        errorMessage: null,
       });
+
+      await ingestScrap({
+        scrapId: scrap.id,
+        sourceType: "url",
+        url: scrap.url,
+        language: preferredLanguage,
+        useAi: true,
+        mode: "reanalyze",
+      });
+
+      toast.success(t("dialog.toastReanalyzing"));
     } catch (error) {
       console.error(error);
       if (error?.quota) {
         updateAiQuota(error.quota);
       }
-      alert(
-        isAiQuotaError(error)
-          ? formatAiQuotaErrorMessage(error, preferredLanguage)
-          : t("detail.analyzeError")
-      );
+      const message = isAiQuotaError(error)
+        ? formatAiQuotaErrorMessage(error, preferredLanguage)
+        : error?.message || t("detail.analyzeError");
+      await updateScrap(scrap.id, {
+        status: "failed",
+        errorMessage: String(message).slice(0, 500),
+      }).catch(() => {});
+      toast.error(message);
     } finally {
       setIsAnalyzing(false);
+    }
+  };
+
+  const handleRetryIngest = async (e) => {
+    e?.stopPropagation();
+    if (isRetrying || !hasOriginalUrl) return;
+
+    setIsRetrying(true);
+    try {
+      await updateScrap(scrap.id, {
+        status: "pending",
+        errorMessage: null,
+      });
+
+      await ingestScrap({
+        scrapId: scrap.id,
+        sourceType: "url",
+        url: scrap.url,
+        language: preferredLanguage,
+        useAi,
+        mode: "reanalyze",
+      });
+
+      toast.info(t("dialog.toastRetrying"));
+    } catch (error) {
+      console.error(error);
+      if (error?.quota) {
+        updateAiQuota(error.quota);
+      }
+      const message = isAiQuotaError(error)
+        ? formatAiQuotaErrorMessage(error, preferredLanguage)
+        : error?.message || t("detail.analyzeError");
+      await updateScrap(scrap.id, {
+        status: "failed",
+        errorMessage: String(message).slice(0, 500),
+      }).catch(() => {});
+      toast.error(message);
+    } finally {
+      setIsRetrying(false);
     }
   };
 
@@ -203,7 +236,7 @@ const ScrapItem = ({
       setIsEditingMobile(false);
     } catch (err) {
       console.error(err);
-      alert(t("detail.updateError"));
+      toast.error(t("detail.updateError"));
     } finally {
       setIsSavingEdit(false);
     }
@@ -218,7 +251,7 @@ const ScrapItem = ({
       setIsEditingNote(false);
     } catch (err) {
       console.error(err);
-      alert(t("detail.saveNoteError"));
+      toast.error(t("detail.saveNoteError"));
     } finally {
       setIsSavingNote(false);
     }
@@ -260,6 +293,20 @@ const ScrapItem = ({
     if (visibleTagMatched) return null;
     return extractMatchSnippet(scrap, parsedSearchQuery);
   }, [scrap, parsedSearchQuery, displayedTags]);
+
+  const statusBadge = isProcessing ? (
+    <span className="status-pill pending" title={t(status === "processing" ? "status.processing" : "status.pending")}>
+      <Loader2 size={10} className="animate-spin" aria-hidden="true" />
+      <span>{t(status === "processing" ? "status.processing" : "status.pending")}</span>
+    </span>
+  ) : isFailed ? (
+    <span className="status-pill failed" title={scrap.errorMessage || t("status.failed")}>
+      <AlertCircle size={10} aria-hidden="true" />
+      <span>{t("status.failed")}</span>
+    </span>
+  ) : null;
+
+  const showRetryButton = (isFailed || isStalePending) && hasOriginalUrl;
 
   if (mode === "card") {
     return (
@@ -335,7 +382,7 @@ const ScrapItem = ({
           </div>
           <div style={{ padding: "15px" }}>
             <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", marginBottom: matchSnippet ? "4px" : "8px" }}>
-              <h3 className="scrap-title" style={{ fontSize: "17px", whiteSpace: "normal", margin: 0 }}>
+              <h3 className="scrap-title" style={{ fontSize: "17px", whiteSpace: "normal", margin: 0, flex: 1 }}>
                 {scrap.title ? (
                   <HighlightedText text={scrap.title} parsedQuery={parsedSearchQuery} />
                 ) : (
@@ -343,6 +390,26 @@ const ScrapItem = ({
                 )}
               </h3>
             </div>
+            {(statusBadge || showRetryButton) && (
+              <div className="scrap-status-row" style={{ marginBottom: "8px" }}>
+                {statusBadge}
+                {showRetryButton && (
+                  <button
+                    type="button"
+                    className="status-retry-btn"
+                    onClick={handleRetryIngest}
+                    disabled={isRetrying}
+                  >
+                    {isRetrying ? (
+                      <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RotateCw size={11} aria-hidden="true" />
+                    )}
+                    <span>{t("detail.retry")}</span>
+                  </button>
+                )}
+              </div>
+            )}
             {matchSnippet && (
               <div className="scrap-match-snippet" style={{ marginBottom: "8px" }}>
                 <span className="scrap-match-field-badge">
@@ -496,8 +563,24 @@ const ScrapItem = ({
                 </span>
               </div>
             )}
-            <div className="flex-between" style={{ marginTop: isCompactSplit ? "6px" : "4px" }}>
-              <div style={{ display: "flex", gap: "5px", overflow: "hidden" }}>
+            <div className="flex-between" style={{ marginTop: isCompactSplit ? "6px" : "4px", gap: "8px" }}>
+              <div style={{ display: "flex", gap: "5px", overflow: "hidden", alignItems: "center", minWidth: 0 }}>
+                {statusBadge}
+                {showRetryButton && (
+                  <button
+                    type="button"
+                    className="status-retry-btn"
+                    onClick={handleRetryIngest}
+                    disabled={isRetrying}
+                  >
+                    {isRetrying ? (
+                      <Loader2 size={10} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RotateCw size={10} aria-hidden="true" />
+                    )}
+                    <span>{t("detail.retry")}</span>
+                  </button>
+                )}
                 {displayedTags.map((tag, index) => (
                   isDesktop ? (
                     <button
@@ -521,7 +604,7 @@ const ScrapItem = ({
                   )
                 ))}
               </div>
-              <span style={{ fontSize: "11px", color: "var(--text-subtle)", marginLeft: "10px", flexShrink: 0 }}>
+              <span style={{ fontSize: "11px", color: "var(--text-subtle)", marginLeft: "6px", flexShrink: 0 }}>
                 {dateStr}
               </span>
             </div>
@@ -805,6 +888,21 @@ const ScrapItem = ({
                   >
                     <Pencil size={15} />
                   </button>
+                  {showRetryButton && (
+                    <button
+                      type="button"
+                      onClick={handleRetryIngest}
+                      disabled={isRetrying}
+                      title={t("detail.retry")}
+                      className="mobile-action-square is-accent"
+                    >
+                      {isRetrying ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <RotateCw size={15} />
+                      )}
+                    </button>
+                  )}
                   {hasOriginalUrl && (
                     <button
                       type="button"

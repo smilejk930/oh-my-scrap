@@ -1,7 +1,8 @@
 import React, { useMemo } from "react";
-import { ChefHat, Code2, PlayCircle, MapPin, ShoppingBag, RotateCcw, Check } from "lucide-react";
+import { ChefHat, Code2, PlayCircle, MapPin, ShoppingBag, RotateCcw, Check, Loader2, AlertCircle } from "lucide-react";
 import { extractYoutubeVideoId, openSafeUrl } from "../services/scraper";
 import { useScraps } from "../context/ScrapContext";
+import { getScrapStatusFlags } from "../utils/scrapStatus";
 import { useTranslation } from "../i18n/useTranslation";
 
 const TYPE_META = {
@@ -173,8 +174,34 @@ const SmartSummaryView = ({ scrap, compact = false }) => {
     () => new Set(Array.isArray(rawCheckedItems) ? rawCheckedItems : []),
     [rawCheckedItems]
   );
+  const { status, isProcessing, isFailed } = getScrapStatusFlags(scrap);
+  const errorMessage = typeof scrap?.errorMessage === "string" ? scrap.errorMessage.trim() : "";
 
-  if (!fullSummary) {
+  if (!fullSummary.trim()) {
+    if (isProcessing) {
+      return (
+        <div className={`smart-summary-root ${compact ? "compact" : ""}`}>
+          <div className="smart-summary-pending-box" role="status">
+            <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+            <span>
+              {t(status === "processing" ? "status.analyzingSummary" : "status.pendingSummary")}
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    if (isFailed && errorMessage) {
+      return (
+        <div className={`smart-summary-root ${compact ? "compact" : ""}`}>
+          <div className="smart-summary-error-box" role="alert">
+            <AlertCircle size={15} style={{ flexShrink: 0, marginTop: "1px" }} aria-hidden="true" />
+            <span>{errorMessage}</span>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0 }}>
         {t("summary.noSummary")}
@@ -187,6 +214,12 @@ const SmartSummaryView = ({ scrap, compact = false }) => {
 
   return (
     <div className={`smart-summary-root ${compact ? "compact" : ""}`}>
+      {isFailed && errorMessage && (
+        <div className="smart-summary-error-box" role="alert">
+          <AlertCircle size={15} style={{ flexShrink: 0, marginTop: "1px" }} aria-hidden="true" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
       {typeBadge && (
         <div className="smart-summary-top-row">
           <span

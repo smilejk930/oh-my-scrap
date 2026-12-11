@@ -27,7 +27,17 @@ import { deleteAccountQuota, fetchAiQuota } from "../services/gemini";
 const LANGUAGE_STORAGE_KEY = "oms_language";
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
+const SCRAP_SYNC_STORAGE_PREFIX = "oms_scrap_sync_v1:";
 const DELETE_BATCH_LIMIT = 400;
+
+const clearScrapSyncMeta = (uid) => {
+  if (typeof window === "undefined" || !uid) return;
+  try {
+    window.localStorage.removeItem(`${SCRAP_SYNC_STORAGE_PREFIX}${uid}`);
+  } catch {
+    // ignore storage failures
+  }
+};
 
 const readCachedLanguage = () => {
   if (typeof window === "undefined") return "en";
@@ -159,7 +169,10 @@ export const AuthProvider = ({ children }) => {
   }, [preferredLanguage]);
 
   const login = () => signInWithPopup(auth, googleProvider);
-  const logout = () => signOut(auth);
+  const logout = () => {
+    clearScrapSyncMeta(auth.currentUser?.uid || user?.uid);
+    return signOut(auth);
+  };
 
   const updateLanguage = async (lang) => {
     const normalized = normalizeLanguage(lang);
@@ -306,6 +319,7 @@ export const AuthProvider = ({ children }) => {
       try {
         sessionStorage.removeItem(SHARE_STORAGE_KEY);
         localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
+        clearScrapSyncMeta(uid);
       } catch {
         // ignore storage failures
       }

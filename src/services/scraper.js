@@ -1,5 +1,8 @@
 import { auth } from "../firebase/firebase";
 import { normalizeLanguage, translate } from "../i18n/translations";
+import { sanitizeHttpUrl, openExternalUrl } from "../utils/externalLink";
+
+export { sanitizeHttpUrl };
 
 const YT_ID_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const YOUTUBE_AI_MAX_SECONDS = 180; // 3분 초과 영상은 자막(Transcript) 추출 기반 분석으로 전환
@@ -69,26 +72,8 @@ export const getAuthHeaders = async () => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-export const sanitizeHttpUrl = (rawUrl, baseUrl = undefined) => {
-  if (!rawUrl || typeof rawUrl !== "string") return null;
-  try {
-    const parsed = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed.href;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-};
-
 export const openSafeUrl = (rawUrl) => {
-  const safeUrl = sanitizeHttpUrl(rawUrl);
-  if (!safeUrl) {
-    console.warn("[openSafeUrl] Blocked unsafe URL:", rawUrl);
-    return;
-  }
-  window.open(safeUrl, "_blank", "noopener,noreferrer");
+  void openExternalUrl(rawUrl);
 };
 
 // 도메인별 태그·표시명·콘텐츠 타입 힌트(호스트 길이/구체성 우선 매칭을 위해 구체적 서브도메인을 상단에 배치)
@@ -805,4 +790,87 @@ export const scrapeUrl = async (
     console.warn("[scrapeUrl] All extraction stages failed, using minimal URL fallback:", error);
     return buildFallbackScrap(url, language, shareContext);
   }
+};
+
+/**
+ * 비동기 즉시 저장(status: 'pending')용 초기 Firestore 스크랩 문서를 구성합니다.
+ */
+export const buildPendingScrapPayload = ({
+  userId,
+  sourceType = "url",
+  url = "",
+  shareContext = null,
+  titleHint = "",
+  note = "",
+  thumbnail = null,
+  language = "en",
+}) => {
+  if (sourceType === "image") {
+    const safeUrl = sanitizeHttpUrl(url) || "";
+    const siteMeta = safeUrl ? getSiteMetadata(safeUrl) : null;
+    const cleanTitle = (
+      titleHint ||
+      shareContext?.title ||
+      translate(language, "dialog.screenshotDefaultTitle")
+    )
+      .trim()
+      .slice(0, 500);
+    const cleanNote = String(note || shareContext?.text || "")
+      .trim()
+      .slice(0, 5000);
+    const tags = safeUrl
+      ? applyRequiredTags(generateBasicTags(safeUrl, false), safeUrl, false)
+      : [translate(language, "dialog.screenshotDefaultTag")];
+
+    return {
+      userId,
+      sourceType: "image",
+      url: safeUrl,
+      title: cleanTitle,
+      originalTitle: cleanTitle,
+      thumbnail: thumbnail || null,
+      tags,
+      contentType: siteMeta?.contentTypeHint || "general",
+      fullSummary: "",
+      ...(cleanNote ? { userNote: cleanNote } : {}),
+      isPinned: false,
+      isRead: false,
+      status: "pending",
+      errorMessage: null,
+    };
+  }
+
+  const fallback = buildFallbackScrap(url, language, shareContext);
+  const initialTitle = (
+    titleHint ||
+    fallback.title ||
+    translate(language, "common.untitled")
+  )
+    .trim()
+    .slice(0, 500);
+  const cleanNote = String(note || shareContext?.text || "")
+    .trim()
+    .slice(0, 5000);
+  const tags = applyRequiredTags(
+    generateBasicTags(url, fallback.isYoutubeVideo),
+    url,
+    fallback.isYoutubeVideo
+  );
+
+  return {
+    userId,
+    sourceType: "url",
+    url,
+    title: initialTitle,
+    originalTitle: initialTitle,
+    thumbnail: thumbnail || fallback.thumbnail || null,
+    tags,
+    contentType: fallback.contentTypeHint || (fallback.isYoutubeVideo ? "video" : "general"),
+    fullSummary: "",
+    ...(cleanNote ? { userNote: cleanNote } : {}),
+    isPinned: false,
+    isRead: false,
+    status: "pending",
+    errorMessage: null,
+  };
 };

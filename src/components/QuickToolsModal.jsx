@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Smartphone, Bookmark, Copy, Check, Download, Globe, FileText, ShieldCheck } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
+import { useFeedback } from "../context/FeedbackContext";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal }) => {
   const { language, setLanguage, t } = useTranslation();
+  const { toast } = useFeedback();
   const bookmarkletRef = useRef(null);
   const [copied, setCopied] = useState(false);
   const [isStandalone] = useState(() => {
@@ -42,7 +44,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      alert(t("tools.clipboardDenied"));
+      toast.error(t("tools.clipboardDenied"));
     }
   };
 
@@ -158,7 +160,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
               ref={bookmarkletRef}
               onClick={(e) => {
                 e.preventDefault();
-                alert(t("tools.bookmarkletAlert"));
+                toast.info(t("tools.bookmarkletAlert"));
               }}
               className="bookmarklet-pill"
               title={t("tools.bookmarkletDragTitle")}
