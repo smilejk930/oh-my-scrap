@@ -1,15 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Smartphone, Bookmark, Copy, Check, KeyRound, Download, Globe } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
+import { X, Smartphone, Bookmark, Copy, Check, Download, Globe } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
-  const { user } = useAuth();
   const { language, setLanguage, t } = useTranslation();
   const bookmarkletRef = useRef(null);
-  const [copiedType, setCopiedType] = useState(null);
+  const [copied, setCopied] = useState(false);
   const [isStandalone] = useState(() => {
     if (typeof window === "undefined") return false;
     return (
@@ -38,19 +36,15 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  const handleCopy = async (text, type) => {
+  const handleCopy = async (text) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedType(type);
-      setTimeout(() => setCopiedType(null), 1800);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
       alert(t("tools.clipboardDenied"));
     }
   };
-
-  const maskedUid = user?.uid
-    ? `${user.uid.slice(0, 6)}...${user.uid.slice(-4)}`
-    : "";
 
   return (
     <motion.div
@@ -174,39 +168,12 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
             <button
               type="button"
               className="tool-action-btn"
-              onClick={() => handleCopy(bookmarkletCode, "bookmarklet")}
+              onClick={() => handleCopy(bookmarkletCode)}
             >
-              {copiedType === "bookmarklet" ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copiedType === "bookmarklet" ? t("common.copied") : t("tools.copyCode")}</span>
+              {copied ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copied ? t("common.copied") : t("tools.copyCode")}</span>
             </button>
           </div>
-        </div>
-
-        {/* 4. Personal UID (External Integrations) */}
-        <div className="tool-card">
-          <div className="tool-card-header">
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span className="tool-icon-badge">
-                <KeyRound size={16} />
-              </span>
-              <div>
-                <h3 className="tool-card-title">{t("tools.uidTitle")}</h3>
-                <p className="tool-card-sub">{t("tools.uidSub")}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="tool-action-btn"
-              onClick={() => handleCopy(user?.uid || "", "uid")}
-              disabled={!user?.uid}
-            >
-              {copiedType === "uid" ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copiedType === "uid" ? t("common.copied") : t("tools.copyUid")}</span>
-            </button>
-          </div>
-          {maskedUid && (
-            <code className="tool-uid-code">{maskedUid}</code>
-          )}
         </div>
       </motion.div>
     </motion.div>
