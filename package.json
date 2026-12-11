@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sync-branches": "node scripts/sync-branches.mjs",
+    "sync-branches:dry": "node scripts/sync-branches.mjs --dry-run"
   },
   "dependencies": {
     "date-fns": "^4.1.0",
