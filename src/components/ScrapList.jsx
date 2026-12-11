@@ -1,6 +1,11 @@
 import React, { useEffect, useLayoutEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
+import {
+  buildScrapSearchEntry,
+  parseSearchQuery,
+  matchScrapSearch,
+} from "../utils/scrapSearch";
 import ScrapItem from "./ScrapItem";
 import ScrapDetailPane from "./ScrapDetailPane";
 import RediscoverBanner from "./RediscoverBanner";
@@ -74,6 +79,7 @@ const ScrapList = ({
   const [splitContainerWidth, setSplitContainerWidth] = useState(0);
 
   const searchHeaderRef = useRef(null);
+  const searchInputRef = useRef(null);
   const tagBarRef = useRef(null);
   const splitBodyRef = useRef(null);
   const leftPaneRef = useRef(null);
@@ -224,48 +230,63 @@ const ScrapList = ({
     [scraps]
   );
 
-  // 필터링 + 검색 + 핀 고정 우선 정렬
+  const indexedScraps = useMemo(
+    () =>
+      scraps.map((scrap, index) => ({
+        scrap,
+        index,
+        searchEntry: buildScrapSearchEntry(scrap),
+      })),
+    [scraps]
+  );
+
+  const parsedSearchQuery = useMemo(() => parseSearchQuery(searchTerm), [searchTerm]);
+
+  // 필터링 + 관련성 검색 + 핀 고정 우선 정렬
   const filteredScraps = useMemo(() => {
-    const searchLower = searchTerm.trim().toLowerCase();
     const selectedTagLower = selectedTag ? selectedTag.toLowerCase() : null;
     const now = new Date();
+    const matched = [];
 
-    const matched = scraps.filter((scrap) => {
-      // 1. 검색어 필터 (제목, 요약, 태그, 개인 메모)
-      const matchesSearch =
-        !searchLower ||
-        scrap.title?.toLowerCase().includes(searchLower) ||
-        scrap.fullSummary?.toLowerCase().includes(searchLower) ||
-        scrap.userNote?.toLowerCase().includes(searchLower) ||
-        scrap.tags?.some((tag) => tag.toLowerCase().includes(searchLower));
+    for (const item of indexedScraps) {
+      const { scrap, index, searchEntry } = item;
 
-      if (!matchesSearch) return false;
+      // 1. 검색어 필터 (제목, 원제, 태그, 요약, 메모, URL)
+      const searchMatch = matchScrapSearch(searchEntry, parsedSearchQuery);
+      if (!searchMatch) continue;
 
       // 2. 태그 필터
       if (selectedTagLower) {
         const hasTag = scrap.tags?.some((tag) => tag?.trim().toLowerCase() === selectedTagLower);
-        if (!hasTag) return false;
+        if (!hasTag) continue;
       }
 
       // 3. 상태 필터 (핀 고정)
-      if (statusFilter === "pinned" && !scrap.isPinned) return false;
+      if (statusFilter === "pinned" && !scrap.isPinned) continue;
 
       // 4. 날짜 필터
       if (filterDate !== "all") {
         const createdAt = scrap.createdAt?.toDate ? scrap.createdAt.toDate() : null;
-        if (!createdAt) return false;
-        if (filterDate === "today" && createdAt < startOfDay(now)) return false;
-        if (filterDate === "week" && createdAt < startOfDay(subDays(now, 7))) return false;
-        if (filterDate === "month" && createdAt < startOfDay(subDays(now, 30))) return false;
-        if (filterDate === "older" && createdAt >= startOfDay(subDays(now, 30))) return false;
+        if (!createdAt) continue;
+        if (filterDate === "today" && createdAt < startOfDay(now)) continue;
+        if (filterDate === "week" && createdAt < startOfDay(subDays(now, 7))) continue;
+        if (filterDate === "month" && createdAt < startOfDay(subDays(now, 30))) continue;
+        if (filterDate === "older" && createdAt >= startOfDay(subDays(now, 30))) continue;
       }
 
-      return true;
+      matched.push({ scrap, index, score: searchMatch.score });
+    }
+
+    // 핀 고정 최상단 → 검색어 활성 시 관련성 점수순 → 최신순 유지
+    matched.sort((a, b) => {
+      const pinDiff = (b.scrap.isPinned ? 1 : 0) - (a.scrap.isPinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      if (parsedSearchQuery && b.score !== a.score) return b.score - a.score;
+      return a.index - b.index;
     });
 
-    // 핀 고정 항목 최상단 정렬 (각 그룹 내 최신순 유지)
-    return matched.sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
-  }, [scraps, searchTerm, selectedTag, statusFilter, filterDate]);
+    return matched.map((item) => item.scrap);
+  }, [indexedScraps, parsedSearchQuery, selectedTag, statusFilter, filterDate]);
 
   const filteredScrapsRef = useRef(filteredScraps);
 
@@ -472,6 +493,49 @@ const ScrapList = ({
     setIsDetailExpanded(false);
   }, [selectedTag, captureMobileExpandedAnchor]);
 
+  const handleResetAllFilters = useCallback(() => {
+    captureMobileExpandedAnchor();
+    setSearchTerm("");
+    setSelectedTag(null);
+    setFilterDate("all");
+    setStatusFilter("all");
+    setIsDetailExpanded(false);
+  }, [captureMobileExpandedAnchor]);
+
+  // PC 데스크톱 검색창 포커스 단축키 (Ctrl/Cmd+K, /)
+  useEffect(() => {
+    if (!isDesktop || isAskOpen) return undefined;
+
+    const handleSearchShortcut = (e) => {
+      if (document.querySelector(".dialog-overlay")) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const active = document.activeElement;
+        const tag = active?.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          active?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleSearchShortcut);
+    return () => document.removeEventListener("keydown", handleSearchShortcut);
+  }, [isDesktop, isAskOpen]);
+
   const handleFocusScrap = useCallback(
     (scrap) => {
       if (!scrap) return;
@@ -638,13 +702,30 @@ const ScrapList = ({
     <div className={`search-bar-wrapper ${extraClass}`.trim()}>
       <Search size={17} className="search-leading-icon" />
       <input
+        ref={searchInputRef}
         className="search-input-with-actions"
         placeholder={t("list.searchPlaceholder")}
+        aria-label={t("list.searchPlaceholder")}
+        autoComplete="off"
         value={searchTerm}
         onChange={(e) => handleSearchChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            if (searchTerm) {
+              e.preventDefault();
+              handleSearchChange("");
+            } else {
+              e.currentTarget.blur();
+            }
+          } else if (e.key === "ArrowDown" && isDesktop && filteredScraps.length > 0) {
+            e.preventDefault();
+            e.currentTarget.blur();
+            selectScrapAndReveal(filteredScraps[0].id);
+          }
+        }}
       />
       <div className="search-right-actions">
-        {searchTerm && (
+        {searchTerm ? (
           <button
             type="button"
             className="search-clear-btn"
@@ -654,6 +735,10 @@ const ScrapList = ({
           >
             <X size={14} />
           </button>
+        ) : (
+          <kbd className="search-kbd-hint desktop-only" title={t("list.searchShortcutHint")}>
+            /
+          </kbd>
         )}
         <button
           type="button"
@@ -667,6 +752,52 @@ const ScrapList = ({
       </div>
     </div>
   );
+
+  const renderActiveFilterSummary = () => {
+    if (isDefaultView || filteredScraps.length === 0) return null;
+    return (
+      <div className="search-results-bar">
+        <span>{t("list.searchResultsCount", { count: filteredScraps.length })}</span>
+        <button
+          type="button"
+          className="search-reset-link"
+          onClick={handleResetAllFilters}
+        >
+          {t("list.resetFilters")}
+        </button>
+      </div>
+    );
+  };
+
+  const renderEmptyState = () => {
+    if (scraps.length === 0) {
+      return <div className="scrap-empty-state">{t("list.empty")}</div>;
+    }
+    return (
+      <div className="scrap-empty-state has-actions">
+        <p className="scrap-empty-message">{t("list.noSearchResults")}</p>
+        <div className="scrap-empty-actions">
+          <button
+            type="button"
+            className="empty-reset-btn"
+            onClick={handleResetAllFilters}
+          >
+            {t("list.resetFilters")}
+          </button>
+          {searchTerm.trim() && (
+            <button
+              type="button"
+              className="ask-ai-btn"
+              onClick={() => setIsAskOpen(true)}
+            >
+              <Sparkles size={13} />
+              <span>{t("list.askAiInstead")}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const renderDateAndStatusPills = () => (
     <div style={{ display: "flex", gap: "6px", overflowX: "auto", alignItems: "center", paddingBottom: "2px", minWidth: 0 }}>
@@ -881,8 +1012,10 @@ const ScrapList = ({
               <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
             )}
 
+            {renderActiveFilterSummary()}
+
             {filteredScraps.length === 0 ? (
-              <div className="scrap-empty-state">{t("list.empty")}</div>
+              renderEmptyState()
             ) : (
               <div
                 className={
@@ -911,6 +1044,7 @@ const ScrapList = ({
                     }}
                     onTagClick={handleTagClick}
                     activeTag={selectedTag}
+                    parsedSearchQuery={parsedSearchQuery}
                   />
                 ))}
               </div>
@@ -989,8 +1123,10 @@ const ScrapList = ({
         <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
       )}
 
+      {renderActiveFilterSummary()}
+
       {filteredScraps.length === 0 ? (
-        <div className="scrap-empty-state">{t("list.empty")}</div>
+        renderEmptyState()
       ) : (
         <div className="scrap-container" style={{ display: "block" }}>
           <div
@@ -1022,6 +1158,7 @@ const ScrapList = ({
                   }}
                   onTagClick={handleTagClick}
                   activeTag={selectedTag}
+                  parsedSearchQuery={parsedSearchQuery}
                   isMobileExpanded={mobileExpandedId === scrap.id}
                   onToggleMobileExpand={() =>
                     setMobileExpandedId((prev) => (prev === scrap.id ? null : scrap.id))

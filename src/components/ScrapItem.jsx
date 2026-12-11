@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import {
   ExternalLink,
   ChevronDown,
@@ -24,6 +24,25 @@ import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import SmartSummaryView from "./SmartSummaryView";
+import {
+  splitHighlightSegments,
+  hasSearchMatchInText,
+  extractMatchSnippet,
+} from "../utils/scrapSearch";
+
+const HighlightedText = ({ text, parsedQuery, isTagField = false }) => {
+  if (!parsedQuery || !text) return text;
+  const segments = splitHighlightSegments(text, parsedQuery, { isTagField });
+  return segments.map((seg, idx) =>
+    seg.match ? (
+      <mark key={idx} className="search-highlight">
+        {seg.text}
+      </mark>
+    ) : (
+      seg.text
+    )
+  );
+};
 
 const ScrapItem = ({
   scrap,
@@ -35,6 +54,7 @@ const ScrapItem = ({
   onDelete,
   onTagClick,
   activeTag = null,
+  parsedSearchQuery = null,
   isMobileExpanded = false,
   onToggleMobileExpand,
 }) => {
@@ -187,6 +207,43 @@ const ScrapItem = ({
     }
   };
 
+  const visibleTags = useMemo(
+    () => (scrap.tags || []).filter((tag) => tag && tag.trim()),
+    [scrap.tags]
+  );
+
+  const orderedVisibleTags = useMemo(() => {
+    if (!parsedSearchQuery || visibleTags.length <= 1) return visibleTags;
+    const matched = [];
+    const rest = [];
+    for (const tag of visibleTags) {
+      if (hasSearchMatchInText(tag, parsedSearchQuery, { isTagField: true })) {
+        matched.push(tag);
+      } else {
+        rest.push(tag);
+      }
+    }
+    return matched.length > 0 ? [...matched, ...rest] : visibleTags;
+  }, [visibleTags, parsedSearchQuery]);
+
+  const displayedTags = useMemo(() => {
+    if (mode === "card") return orderedVisibleTags.slice(0, 3);
+    return isCompactSplit ? orderedVisibleTags.slice(0, 2) : orderedVisibleTags;
+  }, [mode, isCompactSplit, orderedVisibleTags]);
+
+  const matchSnippet = useMemo(() => {
+    if (!parsedSearchQuery) return null;
+    const titleMatched = Boolean(
+      scrap.title && hasSearchMatchInText(scrap.title, parsedSearchQuery)
+    );
+    if (titleMatched) return null;
+    const visibleTagMatched = displayedTags.some((tag) =>
+      hasSearchMatchInText(tag, parsedSearchQuery, { isTagField: true })
+    );
+    if (visibleTagMatched) return null;
+    return extractMatchSnippet(scrap, parsedSearchQuery);
+  }, [scrap, parsedSearchQuery, displayedTags]);
+
   if (mode === "card") {
     return (
       <>
@@ -250,16 +307,30 @@ const ScrapItem = ({
             </div>
           </div>
           <div style={{ padding: "15px" }}>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", marginBottom: "8px" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", marginBottom: matchSnippet ? "4px" : "8px" }}>
               <h3 className="scrap-title" style={{ fontSize: "17px", whiteSpace: "normal", margin: 0 }}>
-                {scrap.title || t("common.unanalyzedScrap")}
+                {scrap.title ? (
+                  <HighlightedText text={scrap.title} parsedQuery={parsedSearchQuery} />
+                ) : (
+                  t("common.unanalyzedScrap")
+                )}
               </h3>
             </div>
+            {matchSnippet && (
+              <div className="scrap-match-snippet" style={{ marginBottom: "8px" }}>
+                <span className="scrap-match-field-badge">
+                  {t(`list.matchField.${matchSnippet.field}`)}
+                </span>
+                <span className="scrap-match-snippet-text">
+                  <HighlightedText text={matchSnippet.text} parsedQuery={parsedSearchQuery} />
+                </span>
+              </div>
+            )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden", flex: 1 }}>
                 <span style={{ fontSize: "12px", color: "var(--text-subtle)", whiteSpace: "nowrap" }}>{dateStr}</span>
                 <div style={{ display: "flex", gap: "5px", overflow: "hidden", flex: 1 }}>
-                  {scrap.tags?.filter((tag) => tag && tag.trim()).slice(0, 3).map((tag, index) => (
+                  {displayedTags.map((tag, index) => (
                     isDesktop ? (
                       <button
                         key={`${tag}-${index}`}
@@ -270,14 +341,14 @@ const ScrapItem = ({
                           onTagClick?.(tag);
                         }}
                       >
-                        #{tag}
+                        #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
                       </button>
                     ) : (
                       <span
                         key={`${tag}-${index}`}
                         className="item-tag-pill static"
                       >
-                        #{tag}
+                        #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
                       </span>
                     )
                   ))}
@@ -307,8 +378,6 @@ const ScrapItem = ({
   }
 
   // List Mode
-  const visibleTags = (scrap.tags || []).filter((tag) => tag && tag.trim());
-  const displayListTags = isCompactSplit ? visibleTags.slice(0, 2) : visibleTags;
   const desktopActionButtons = isDesktop ? (
     <>
       <button
@@ -373,12 +442,26 @@ const ScrapItem = ({
                 </span>
               )}
               <h3 className={`scrap-title ${isCompactSplit ? "compact-clamp" : ""}`}>
-                {scrap.title || t("common.unanalyzedScrap")}
+                {scrap.title ? (
+                  <HighlightedText text={scrap.title} parsedQuery={parsedSearchQuery} />
+                ) : (
+                  t("common.unanalyzedScrap")
+                )}
               </h3>
             </div>
+            {matchSnippet && (
+              <div className="scrap-match-snippet">
+                <span className="scrap-match-field-badge">
+                  {t(`list.matchField.${matchSnippet.field}`)}
+                </span>
+                <span className="scrap-match-snippet-text">
+                  <HighlightedText text={matchSnippet.text} parsedQuery={parsedSearchQuery} />
+                </span>
+              </div>
+            )}
             <div className="flex-between" style={{ marginTop: isCompactSplit ? "6px" : "4px" }}>
               <div style={{ display: "flex", gap: "5px", overflow: "hidden" }}>
-                {displayListTags.map((tag, index) => (
+                {displayedTags.map((tag, index) => (
                   isDesktop ? (
                     <button
                       key={`${tag}-${index}`}
@@ -389,14 +472,14 @@ const ScrapItem = ({
                         onTagClick?.(tag);
                       }}
                     >
-                      #{tag}
+                      #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
                     </button>
                   ) : (
                     <span
                       key={`${tag}-${index}`}
                       className="item-tag-pill small static"
                     >
-                      #{tag}
+                      #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
                     </span>
                   )
                 ))}
