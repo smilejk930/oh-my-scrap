@@ -16,6 +16,21 @@ FIREBASE_PROJECT_ID = "oh-my-scrap"
 CACHE_TTL_SECONDS = "300"
 # 최대 응답 본문 크기(바이트) - 2MB
 MAX_RESPONSE_BYTES = "2097152"
+# AI 서비스 모드 및 일일/분당 기본 제한 (향후 관리자 페이지 런타임 정책 오버라이드의 기본값으로 사용)
+AI_SERVICE_MODE = "free_open"
+FREE_DAILY_ANALYZE_LIMIT = "20"
+FREE_DAILY_ASK_LIMIT = "20"
+FREE_DAILY_VIDEO_MULTIMODAL_LIMIT = "5"
+PRO_DAILY_ANALYZE_LIMIT = "150"
+PRO_DAILY_ASK_LIMIT = "150"
+PRO_DAILY_VIDEO_MULTIMODAL_LIMIT = "30"
+AI_RATE_LIMIT_PER_MIN = "10"
+IP_RATE_LIMIT_PER_MIN = "30"
+# YouTube 자막 차단 감지 시 저해상도 멀티모달 폴백 서킷브레이커
+YT_CIRCUIT_WINDOW_MS = "300000"
+YT_CIRCUIT_MIN_SAMPLES = "5"
+YT_CIRCUIT_BLOCK_RATE = "0.6"
+YT_CIRCUIT_COOLDOWN_MS = "900000"
 
 # 민감한 API 키 및 선택적 이메일 화이트리스트는 Worker Secrets(또는 Cloudflare 대시보드 Variables and Secrets)로 저장해야 합니다:
 #   npx wrangler secret put GEMINI_API_KEY
@@ -24,9 +39,14 @@ MAX_RESPONSE_BYTES = "2097152"
 
 [durable_objects]
 bindings = [
-  { name = "GEMINI_RELAY", class_name = "GeminiRelay" }
+  { name = "GEMINI_RELAY", class_name = "GeminiRelay" },
+  { name = "QUOTA_GUARD", class_name = "QuotaGuard" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["GeminiRelay"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["QuotaGuard"]
