@@ -251,7 +251,7 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
         >
           {/* Header */}
           <div className="dialog-header">
-            <h2 style={{ fontSize: "18px", fontWeight: "700", letterSpacing: "-0.02em" }}>
+            <h2>
               {t("dialog.addScrapTitle")}
             </h2>
             <button

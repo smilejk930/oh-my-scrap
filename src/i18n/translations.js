@@ -1,10 +1,10 @@
-export const SUPPORTED_LANGUAGES = ["en", "ja", "ko", "zh"];
+export const SUPPORTED_LANGUAGES = ["en", "ko", "zh", "ja"];
 
 export const LANGUAGE_OPTIONS = [
   { code: "en", label: "English" },
-  { code: "ja", label: "日本語" },
   { code: "ko", label: "한국어" },
   { code: "zh", label: "中文" },
+  { code: "ja", label: "日本語" },
 ];
 
 export const normalizeLanguage = (lang) => {
@@ -14,6 +14,13 @@ export const normalizeLanguage = (lang) => {
   if (lower === "ko" || lower.startsWith("ko-")) return "ko";
   if (lower === "zh" || lower.startsWith("zh-")) return "zh";
   return "en";
+};
+
+export const getOrderedLanguageOptions = (activeLang) => {
+  const normalized = normalizeLanguage(activeLang);
+  const active = LANGUAGE_OPTIONS.find((opt) => opt.code === normalized);
+  if (!active) return LANGUAGE_OPTIONS;
+  return [active, ...LANGUAGE_OPTIONS.filter((opt) => opt.code !== normalized)];
 };
 
 export const TRANSLATIONS = {

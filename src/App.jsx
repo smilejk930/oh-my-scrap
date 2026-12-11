@@ -8,6 +8,7 @@ import { extractFirstUrl } from "./services/scraper";
 import { LogOut, Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "./i18n/useTranslation";
+import { getOrderedLanguageOptions } from "./i18n/translations";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
 
@@ -79,7 +80,7 @@ const UserAvatar = ({ user, size = 36 }) => {
 
 const MainApp = () => {
   const { user, login, logout } = useAuth();
-  const { t } = useTranslation();
+  const { language, setLanguage, t } = useTranslation();
   const [viewMode, setViewMode] = useState("list");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
@@ -201,7 +202,26 @@ const MainApp = () => {
             </div>
           </div>
 
-          <p className="login-legal">Created by smilejk930</p>
+          <footer className="login-footer">
+            <div
+              className="language-toggle login-lang-toggle"
+              role="group"
+              aria-label={t("tools.languageTitle")}
+            >
+              {getOrderedLanguageOptions(language).map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  className={`lang-btn ${language === opt.code ? "active" : ""}`}
+                  aria-pressed={language === opt.code}
+                  onClick={() => setLanguage(opt.code)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="login-legal">Created by smilejk930</p>
+          </footer>
         </main>
       </div>
     );

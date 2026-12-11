@@ -12,7 +12,7 @@ import {
 import { analyzeContent } from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "../i18n/useTranslation";
-import { LANGUAGE_OPTIONS } from "../i18n/translations";
+import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   const { preferredLanguage } = useAuth();
@@ -146,7 +146,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
       >
         {/* Header */}
         <div className="dialog-header">
-          <h2 style={{ fontSize: "18px", fontWeight: "700", letterSpacing: "-0.02em" }}>
+          <h2>
             {t("dialog.reAnalyzeTitle")}
           </h2>
           <button
@@ -208,7 +208,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
                   disabled={analyzing}
                   aria-label={t("dialog.aiLangTooltip")}
                 >
-                  {LANGUAGE_OPTIONS.map((opt) => (
+                  {getOrderedLanguageOptions(localLang).map((opt) => (
                     <option key={opt.code} value={opt.code}>
                       {opt.label}
                     </option>

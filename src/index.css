@@ -6,7 +6,7 @@
   --toggle-track: #eef1f1;
   --text-primary: #0b2833;
   --text-secondary: #475d65;
-  --text-subtle: #839297;
+  --text-subtle: #5c6f75;
   --ink-deep: #15171b;
   --hairline: #d7dbdd;
   --hairline-soft: #eaeced;
@@ -16,6 +16,7 @@
   --accent-color: #016a71;
   --accent-bright: #32b8c6;
   --accent-tint: #dbeaea;
+  --accent-tint-hover: #cce2e2;
   --accent-glow: radial-gradient(circle at top right, rgba(61, 149, 149, 0.10), transparent 65%);
   --disabled: #929292;
   --positive: #016b1d;
@@ -36,7 +37,7 @@
   --shadow-level-2: 0 4px 20px rgba(11, 40, 51, 0.07), 0 0 0 1px rgba(11, 40, 51, 0.08);
   --shadow-level-3: 0 12px 30px -6px rgba(11, 40, 51, 0.12), 0 0 0 1px rgba(11, 40, 51, 0.08);
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  --font-serif: 'Newsreader', 'Noto Serif KR', 'Noto Serif JP', 'Noto Serif SC', Georgia, serif;
+  --font-serif: 'Newsreader', 'Noto Serif KR', 'Noto Serif JP', 'Noto Serif SC', 'Hiragino Mincho ProN', 'Yu Mincho', 'Songti SC', 'STSong', Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -62,6 +63,14 @@ html[lang^="zh"] body {
 ::selection {
   background: var(--accent-tint);
   color: var(--text-primary);
+}
+
+button:focus-visible,
+a:focus-visible,
+select:not(.lang-select-native):focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
 }
 
 .container {
@@ -303,8 +312,25 @@ input:focus {
   flex-shrink: 0;
 }
 
+.login-footer {
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-lang-toggle {
+  justify-content: center;
+}
+
+.login-lang-toggle .lang-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
 .login-legal {
-  margin-top: 20px;
+  margin-top: 0;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-subtle);
@@ -1023,10 +1049,25 @@ input:focus {
   box-shadow: var(--shadow-level-3);
 }
 
+.tools-dialog-box {
+  width: min(520px, 94vw);
+  overflow-y: auto;
+}
+
 .dialog-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.dialog-header h2 {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.25;
+  color: var(--text-primary);
+  margin: 0;
 }
 
 .dialog-controls {
@@ -1121,7 +1162,8 @@ input:focus {
 
 .lang-select-pill:focus-within {
   background: var(--surface);
-  border-color: var(--text-primary);
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px var(--accent-tint);
 }
 
 .lang-select-native {
@@ -1171,7 +1213,8 @@ input:focus {
     align-items: flex-end;
   }
 
-  .dialog-box {
+  .dialog-box,
+  .tools-dialog-box {
     width: 100%;
     max-width: 100%;
     border-radius: 20px 20px 0 0;
@@ -1271,7 +1314,7 @@ input:focus {
 }
 
 .ask-ai-btn:hover {
-  background: #cce2e2;
+  background: var(--accent-tint-hover);
 }
 
 /* 필터 필 & 태그 클라우드 */
@@ -2254,7 +2297,7 @@ input:focus {
 }
 
 .timestamp-pill:hover {
-  background: #cce2e2;
+  background: var(--accent-tint-hover);
 }
 
 .timestamp-pill-static {
@@ -2860,4 +2903,18 @@ input:focus {
 .mobile-scroll-top-btn:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  *:not(.animate-spin) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

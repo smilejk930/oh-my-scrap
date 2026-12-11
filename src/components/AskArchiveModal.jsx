@@ -137,7 +137,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
               <Sparkles size={15} />
             </span>
             <div>
-              <h2 style={{ fontSize: "18px", fontWeight: "700", letterSpacing: "-0.02em", margin: 0 }}>
+              <h2>
                 {t("ask.title")}
               </h2>
               <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: 0 }}>

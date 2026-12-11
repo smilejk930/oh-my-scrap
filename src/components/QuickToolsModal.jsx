@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { X, Smartphone, Bookmark, Copy, Check, KeyRound, Download, Globe } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "../i18n/useTranslation";
-import { LANGUAGE_OPTIONS } from "../i18n/translations";
+import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
   const { user } = useAuth();
@@ -63,8 +63,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
       }}
     >
       <motion.div
-        className="dialog-box"
-        style={{ width: "min(520px, 94vw)", overflowY: "auto" }}
+        className="dialog-box tools-dialog-box"
         initial={{ opacity: 0, y: 36 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 36 }}
@@ -72,7 +71,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="dialog-header">
-          <h2 style={{ fontSize: "18px", fontWeight: "700", letterSpacing: "-0.02em", margin: 0 }}>
+          <h2>
             {t("tools.modalTitle")}
           </h2>
           <button
@@ -102,7 +101,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa }) => {
               role="group"
               aria-label={t("tools.languageTitle")}
             >
-              {LANGUAGE_OPTIONS.map((opt) => (
+              {getOrderedLanguageOptions(language).map((opt) => (
                 <button
                   key={opt.code}
                   type="button"
