@@ -18,7 +18,11 @@ import {
   generateBasicTags,
   openSafeUrl,
 } from "../services/scraper";
-import { analyzeContent } from "../services/gemini";
+import {
+  analyzeContent,
+  isAiQuotaError,
+  formatAiQuotaErrorMessage,
+} from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
@@ -38,7 +42,7 @@ const ScrapItem = ({
   isMobileExpanded = false,
   onToggleMobileExpand,
 }) => {
-  const { preferredLanguage } = useAuth();
+  const { preferredLanguage, updateAiQuota } = useAuth();
   const { togglePin, saveUserNote, updateScrap, deleteScrap } = useScraps();
   const { t } = useTranslation();
 
@@ -109,6 +113,9 @@ const ScrapItem = ({
           useVideoMultimodal ? scrap.url : null,
           { contentTypeHint, lowResVideo }
         );
+        if (analysis?.quota) {
+          updateAiQuota(analysis.quota);
+        }
       }
 
       analysis.tags = applyRequiredTags(analysis.tags, scrap.url, isYoutubeVideo);
@@ -125,7 +132,14 @@ const ScrapItem = ({
       });
     } catch (error) {
       console.error(error);
-      alert(t("detail.analyzeError"));
+      if (error?.quota) {
+        updateAiQuota(error.quota);
+      }
+      alert(
+        isAiQuotaError(error)
+          ? formatAiQuotaErrorMessage(error, preferredLanguage)
+          : t("detail.analyzeError")
+      );
     } finally {
       setIsAnalyzing(false);
     }

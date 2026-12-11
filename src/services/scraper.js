@@ -390,7 +390,7 @@ export const fetchYoutubeTranscript = async (videoId, language = "en") => {
       return null;
     }
     const data = await res.json();
-    if (typeof data?.transcript === "string" && data.transcript.trim()) {
+    if (data && typeof data === "object") {
       return data;
     }
     return null;
@@ -444,7 +444,7 @@ export const scrapeUrl = async (url, { checkDuration = true, language = "en" } =
             const ss = seconds % 60;
             // 3분 초과 영상은 자막(Transcript)을 추출해 텍스트 모드로 고속 요약 시도
             const transcriptResult = await fetchYoutubeTranscript(videoId, language);
-            if (transcriptResult?.transcript && transcriptResult.transcript.length >= 30) {
+            if (typeof transcriptResult?.transcript === "string" && transcriptResult.transcript.trim().length >= 30) {
               useVideoMultimodal = false;
               lowResVideo = false;
               content = [
@@ -457,6 +457,11 @@ export const scrapeUrl = async (url, { checkDuration = true, language = "en" } =
               ]
                 .filter((line) => line !== "")
                 .join("\n");
+            } else if (transcriptResult?.multimodalFallbackAllowed === false) {
+              skipAi = true;
+              useVideoMultimodal = false;
+              lowResVideo = false;
+              skipReason = translate(language, "service.youtubeCircuitOpenSkip");
             } else if (seconds <= YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS) {
               // 자막 추출이 차단되거나 자막이 없더라도 20분 이하 영상은 저해상도 멀티모달 분석으로 폴백
               skipAi = false;

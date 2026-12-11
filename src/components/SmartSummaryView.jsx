@@ -275,6 +275,9 @@ const SmartSummaryView = ({ scrap, compact = false }) => {
           })}
         </div>
       )}
+      {Boolean(fullSummary.trim()) && (
+        <p className="ai-disclaimer-note summary">{t("legal.aiDisclaimerSummary")}</p>
+      )}
     </div>
   );
 };

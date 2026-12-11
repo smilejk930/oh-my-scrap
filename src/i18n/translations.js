@@ -221,6 +221,55 @@ export const TRANSLATIONS = {
     "service.checkConnection": "Check connection or content.",
     "service.enterQuestion": "Please enter a question.",
     "service.invalidAskResponse": "Invalid response from Ask AI.",
+    "service.youtubeCircuitOpenSkip":
+      "YouTube transcript access is temporarily rate-limited, so video AI was paused. Basic link info was saved.",
+
+    "quota.sectionTitle": "Daily AI Quota",
+    "quota.planFree": "Free",
+    "quota.planPro": "Pro",
+    "quota.analyzeLabel": "AI Summary",
+    "quota.askLabel": "Ask AI",
+    "quota.videoLabel": "Video AI",
+    "quota.remainingBadge": "AI {{remaining}}/{{limit}}",
+    "quota.askRemainingBadge": "{{remaining}}/{{limit}}",
+    "quota.resetsAt": "Resets daily at {{time}}",
+    "quota.dailyAnalyzeExceeded":
+      "You have reached today's AI summary limit ({{limit}}). Resets at {{resetTime}}. You can still save links with AI turned OFF.",
+    "quota.dailyAskExceeded":
+      "You have reached today's Ask AI limit ({{limit}}). Resets at {{resetTime}}.",
+    "quota.dailyVideoExceeded":
+      "You have reached today's YouTube video AI limit ({{limit}}). Resets at {{resetTime}}.",
+    "quota.rateLimited": "Too many AI requests. Please wait {{seconds}}s and try again.",
+    "quota.planRequired": "AI features currently require a Pro plan.",
+    "quota.youtubeCircuitOpen":
+      "YouTube video AI fallback is temporarily paused due to high transcript traffic. Please try again later.",
+
+    "account.dangerZoneTitle": "Account Deletion",
+    "account.deleteTrigger": "Delete Account",
+    "account.deleteHeading": "Permanently delete your account?",
+    "account.deleteWarningIntro": "This action cannot be undone. Deleting your account immediately removes:",
+    "account.deleteWarningScraps": "All saved scraps ({{count}}) and personal notes",
+    "account.deleteWarningProfile": "Your profile, language settings, and daily AI quota records",
+    "account.deleteWarningAuth": "Your Firebase authentication link to Oh My Scrap",
+    "account.deleteSubscriptionNotice":
+      "Note: If you have an active App Store or Google Play subscription, deleting your account does not automatically cancel store billing. Cancel recurring billing in your store settings.",
+    "account.deleteConfirmCheckbox": "I understand all saved data will be permanently deleted.",
+    "account.deleteConfirmBtn": "Permanently Delete Account",
+    "account.deletingReauth": "Verifying your Google account...",
+    "account.deletingData": "Deleting scraps and profile data...",
+    "account.deletingAccount": "Removing authentication account...",
+    "account.deleteErrorCancelled": "Account verification was cancelled. No data was deleted.",
+    "account.deleteErrorMismatch": "Please re-authenticate using the same Google account you are signed in with.",
+    "account.deleteErrorGeneric": "Failed to delete account. Please try again.",
+
+    "legal.sectionTitle": "Legal & AI Notice",
+    "legal.terms": "Terms of Service",
+    "legal.privacy": "Privacy Policy",
+    "legal.backToApp": "Back to App",
+    "legal.effectiveDate": "Effective {{date}}",
+    "legal.aiDisclosureHint": "AI sends page text or video links to Google Gemini to summarize.",
+    "legal.aiDisclaimerAsk": "AI answers are based on your saved archive and may contain inaccuracies.",
+    "legal.aiDisclaimerSummary": "AI-generated summary — verify important details with the original source.",
   },
   ja: {
     "common.close": "閉じる",
@@ -420,6 +469,55 @@ export const TRANSLATIONS = {
     "service.checkConnection": "ネットワーク接続またはページ内容をご確認ください。",
     "service.enterQuestion": "質問を入力してください。",
     "service.invalidAskResponse": "Ask AI のレスポンス形式が無効です。",
+    "service.youtubeCircuitOpenSkip":
+      "現在 YouTube 字幕取得が一時制限されているため、動画 AI 分析をスキップし基本情報のみ保存しました。",
+
+    "quota.sectionTitle": "1日の AI 利用上限",
+    "quota.planFree": "Free",
+    "quota.planPro": "Pro",
+    "quota.analyzeLabel": "AI 要約",
+    "quota.askLabel": "AI に聞く",
+    "quota.videoLabel": "動画 AI",
+    "quota.remainingBadge": "AI {{remaining}}/{{limit}}",
+    "quota.askRemainingBadge": "{{remaining}}/{{limit}}",
+    "quota.resetsAt": "毎日 {{time}} にリセット",
+    "quota.dailyAnalyzeExceeded":
+      "本日の AI 要約上限（{{limit}}回）に達しました。{{resetTime}} にリセットされます。AI を OFF にすればリンクの保存は可能です。",
+    "quota.dailyAskExceeded":
+      "本日の Ask AI 上限（{{limit}}回）に達しました。{{resetTime}} にリセットされます。",
+    "quota.dailyVideoExceeded":
+      "本日の YouTube 動画 AI 上限（{{limit}}回）に達しました。{{resetTime}} にリセットされます。",
+    "quota.rateLimited": "リクエストが多すぎます。{{seconds}}秒ほど待ってからもう一度お試しください。",
+    "quota.planRequired": "現在 AI 機能の利用には Pro プランが必要です。",
+    "quota.youtubeCircuitOpen":
+      "YouTube 字幕制限のため、動画直接 AI 分析を一時停止しています。しばらくしてからお試しください。",
+
+    "account.dangerZoneTitle": "アカウント削除",
+    "account.deleteTrigger": "アカウントを削除",
+    "account.deleteHeading": "本当にアカウントを削除しますか？",
+    "account.deleteWarningIntro": "この操作は取り消せません。削除を実行すると以下が即時に完全消去されます。",
+    "account.deleteWarningScraps": "保存されたすべてのスクラップ（{{count}}件）とメモ",
+    "account.deleteWarningProfile": "プロフィール情報、言語設定、日次 AI 利用履歴",
+    "account.deleteWarningAuth": "Oh My Scrap の認証アカウント情報",
+    "account.deleteSubscriptionNotice":
+      "ご注意: App Store または Google Play で定期購読をご利用中の場合、アカウントを削除してもストア課金は自動解約されません。各ストア設定から解約してください。",
+    "account.deleteConfirmCheckbox": "すべての保存データが完全に削除されることを理解しました。",
+    "account.deleteConfirmBtn": "アカウントを完全に削除",
+    "account.deletingReauth": "Google アカウントを再認証中...",
+    "account.deletingData": "スクラップとプロフィールを削除中...",
+    "account.deletingAccount": "認証アカウントを削除中...",
+    "account.deleteErrorCancelled": "再認証がキャンセルされたため、アカウントは削除されませんでした。",
+    "account.deleteErrorMismatch": "現在ログイン中の Google アカウントで再認証してください。",
+    "account.deleteErrorGeneric": "アカウントの削除に失敗しました。もう一度お試しください。",
+
+    "legal.sectionTitle": "規約・AI ご案内",
+    "legal.terms": "利用規約",
+    "legal.privacy": "プライバシーポリシー",
+    "legal.backToApp": "アプリに戻る",
+    "legal.effectiveDate": "発効日 {{date}}",
+    "legal.aiDisclosureHint": "AI 要約にはページ本文や動画リンクが Google Gemini に送信されます。",
+    "legal.aiDisclaimerAsk": "AI の回答は保存済みスクラップをもとに生成され、誤りが含まれる場合があります。",
+    "legal.aiDisclaimerSummary": "AI による自動要約です。重要な内容は元ページをご確認ください。",
   },
   ko: {
     "common.close": "닫기",
@@ -620,6 +718,55 @@ export const TRANSLATIONS = {
     "service.checkConnection": "네트워크 연결 또는 페이지 내용을 확인해주세요.",
     "service.enterQuestion": "질문을 입력해주세요.",
     "service.invalidAskResponse": "Ask AI 응답 형식이 올바르지 않습니다.",
+    "service.youtubeCircuitOpenSkip":
+      "YouTube 자막 조회가 일시 제한되어 영상 AI 분석을 건너뛰고 기본 정보만 저장했습니다.",
+
+    "quota.sectionTitle": "일일 AI 사용량",
+    "quota.planFree": "Free",
+    "quota.planPro": "Pro",
+    "quota.analyzeLabel": "AI 요약",
+    "quota.askLabel": "AI 질문",
+    "quota.videoLabel": "영상 AI",
+    "quota.remainingBadge": "AI {{remaining}}/{{limit}}",
+    "quota.askRemainingBadge": "{{remaining}}/{{limit}}",
+    "quota.resetsAt": "매일 {{time}} 초기화",
+    "quota.dailyAnalyzeExceeded":
+      "오늘 AI 요약 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화되며, AI를 OFF로 끄면 링크 저장은 계속할 수 있습니다.",
+    "quota.dailyAskExceeded":
+      "오늘 Ask AI 질문 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
+    "quota.dailyVideoExceeded":
+      "오늘 YouTube 영상 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
+    "quota.rateLimited": "요청이 너무 빠릅니다. {{seconds}}초 후 다시 시도해주세요.",
+    "quota.planRequired": "현재 AI 기능은 Pro 플랜에서만 사용할 수 있습니다.",
+    "quota.youtubeCircuitOpen":
+      "YouTube 자막 제한 감지로 인해 영상 AI 폴백이 일시 중단되었습니다. 잠시 후 다시 시도해주세요.",
+
+    "account.dangerZoneTitle": "회원 탈퇴",
+    "account.deleteTrigger": "계정 삭제",
+    "account.deleteHeading": "계정을 영구적으로 삭제할까요?",
+    "account.deleteWarningIntro": "이 작업은 되돌릴 수 없으며, 확인 즉시 아래 데이터가 모두 삭제됩니다.",
+    "account.deleteWarningScraps": "저장된 모든 스크랩 ({{count}}개) 및 개인 메모",
+    "account.deleteWarningProfile": "프로필, 언어 설정 및 일일 AI 사용량 기록",
+    "account.deleteWarningAuth": "Oh My Scrap 로그인 인증 계정",
+    "account.deleteSubscriptionNotice":
+      "안내: App Store 또는 Google Play 정기 구독이 활성 상태인 경우, 계정을 삭제해도 스토어 결제가 자동 해지되지 않습니다. 스토어 구독 관리에서 직접 해지해주세요.",
+    "account.deleteConfirmCheckbox": "모든 데이터가 영구 삭제되며 복구할 수 없음을 확인했습니다.",
+    "account.deleteConfirmBtn": "계정 영구 삭제",
+    "account.deletingReauth": "Google 계정 재인증 중...",
+    "account.deletingData": "스크랩 및 프로필 데이터 삭제 중...",
+    "account.deletingAccount": "인증 계정 삭제 중...",
+    "account.deleteErrorCancelled": "본인 재인증이 취소되어 계정이 삭제되지 않았습니다.",
+    "account.deleteErrorMismatch": "현재 로그인된 동일한 Google 계정으로 다시 인증해주세요.",
+    "account.deleteErrorGeneric": "계정 삭제에 실패했습니다. 잠시 후 다시 시도해주세요.",
+
+    "legal.sectionTitle": "약관 및 AI 안내",
+    "legal.terms": "이용약관",
+    "legal.privacy": "개인정보처리방침",
+    "legal.backToApp": "앱으로 돌아가기",
+    "legal.effectiveDate": "시행일 {{date}}",
+    "legal.aiDisclosureHint": "AI 요약을 위해 본문 또는 영상 링크가 Google Gemini로 전송됩니다.",
+    "legal.aiDisclaimerAsk": "AI 답변은 저장된 보관함을 기반으로 생성되며 부정확할 수 있습니다.",
+    "legal.aiDisclaimerSummary": "AI 자동 요약입니다. 중요한 정보는 원문에서 확인하세요.",
   },
   zh: {
     "common.close": "关闭",
@@ -818,6 +965,55 @@ export const TRANSLATIONS = {
     "service.checkConnection": "请检查网络连接或页面内容。",
     "service.enterQuestion": "请输入问题。",
     "service.invalidAskResponse": "Ask AI 返回的响应格式无效。",
+    "service.youtubeCircuitOpenSkip":
+      "YouTube 字幕访问暂时受限，已暂停视频 AI 分析并仅保存基本链接信息。",
+
+    "quota.sectionTitle": "每日 AI 配额",
+    "quota.planFree": "Free",
+    "quota.planPro": "Pro",
+    "quota.analyzeLabel": "AI 摘要",
+    "quota.askLabel": "问 AI",
+    "quota.videoLabel": "视频 AI",
+    "quota.remainingBadge": "AI {{remaining}}/{{limit}}",
+    "quota.askRemainingBadge": "{{remaining}}/{{limit}}",
+    "quota.resetsAt": "每日 {{time}} 重置",
+    "quota.dailyAnalyzeExceeded":
+      "今日 AI 摘要次数已达上限（{{limit}} 次），将于 {{resetTime}} 重置。关闭 AI 开关仍可继续保存链接。",
+    "quota.dailyAskExceeded":
+      "今日 Ask AI 提问次数已达上限（{{limit}} 次），将于 {{resetTime}} 重置。",
+    "quota.dailyVideoExceeded":
+      "今日 YouTube 视频 AI 次数已达上限（{{limit}} 次），将于 {{resetTime}} 重置。",
+    "quota.rateLimited": "请求过于频繁，请等待 {{seconds}} 秒后再试。",
+    "quota.planRequired": "当前需要 Pro 方案才能使用 AI 功能。",
+    "quota.youtubeCircuitOpen":
+      "因 YouTube 字幕限流，视频多模态 AI 分析已暂时暂停，请稍后再试。",
+
+    "account.dangerZoneTitle": "账号注销",
+    "account.deleteTrigger": "删除账号",
+    "account.deleteHeading": "确认永久删除账号吗？",
+    "account.deleteWarningIntro": "此操作不可撤销。删除后以下数据将被立即永久清除：",
+    "account.deleteWarningScraps": "全部已保存的收藏（{{count}} 条）及个人笔记",
+    "account.deleteWarningProfile": "个人资料、语言偏好与每日 AI 用量记录",
+    "account.deleteWarningAuth": "Oh My Scrap 的身份验证账号",
+    "account.deleteSubscriptionNotice":
+      "注意：如果您在 App Store 或 Google Play 开通了自动续费订阅，删除账号不会自动取消商店扣费，请前往应用商店订阅设置中取消。",
+    "account.deleteConfirmCheckbox": "我已了解所有数据将被永久删除且无法恢复。",
+    "account.deleteConfirmBtn": "永久删除账号",
+    "account.deletingReauth": "正在重新验证 Google 账号...",
+    "account.deletingData": "正在删除收藏与个人数据...",
+    "account.deletingAccount": "正在注销认证账号...",
+    "account.deleteErrorCancelled": "身份验证已取消，未删除任何数据。",
+    "account.deleteErrorMismatch": "请使用当前登录的同一个 Google 账号进行验证。",
+    "account.deleteErrorGeneric": "删除账号失败，请稍后重试。",
+
+    "legal.sectionTitle": "条款与 AI 说明",
+    "legal.terms": "服务条款",
+    "legal.privacy": "隐私政策",
+    "legal.backToApp": "返回应用",
+    "legal.effectiveDate": "生效日期 {{date}}",
+    "legal.aiDisclosureHint": "启用 AI 时会将正文或视频链接发送至 Google Gemini 进行摘要。",
+    "legal.aiDisclaimerAsk": "AI 回答基于您的收藏生成，可能存在误差。",
+    "legal.aiDisclaimerSummary": "AI 自动生成的摘要，重要信息请以原文为准。",
   },
 };
 

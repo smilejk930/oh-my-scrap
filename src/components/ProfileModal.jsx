@@ -1,17 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Camera, Upload, Trash2, Mail, Loader2, AlertCircle } from "lucide-react";
+import { X, Camera, Upload, Trash2, Mail, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
+import { formatResetTimeLocal } from "../services/gemini";
 import UserAvatar from "./UserAvatar";
 import {
   compressProfileImage,
   PROFILE_DISPLAY_NAME_MAX_LENGTH,
 } from "../utils/profileImage";
 
-const ProfileModal = ({ onClose }) => {
-  const { profile, updateUserProfile } = useAuth();
-  const { t } = useTranslation();
+const ProfileModal = ({ onClose, onOpenLegal }) => {
+  const { profile, updateUserProfile, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
+  const { scraps } = useScraps();
+  const { language, t } = useTranslation();
 
   const initialName = (profile.displayName || "").trim().slice(0, PROFILE_DISPLAY_NAME_MAX_LENGTH);
   const initialPhoto = profile.photoDataUrl || null;
@@ -22,14 +25,23 @@ const ProfileModal = ({ onClose }) => {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [showDeletePanel, setShowDeletePanel] = useState(false);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteProgressMsg, setDeleteProgressMsg] = useState("");
+  const [deleteErrorMsg, setDeleteErrorMsg] = useState("");
   const fileInputRef = useRef(null);
 
-  const isBusy = saving || processingPhoto;
+  const isBusy = saving || processingPhoto || deletingAccount;
   const trimmedName = draftName.trim();
   const isNameValid = trimmedName.length >= 1 && trimmedName.length <= PROFILE_DISPLAY_NAME_MAX_LENGTH;
   const isNameChanged = trimmedName !== initialName;
   const isPhotoChanged = draftPhoto !== initialPhoto;
   const hasChanges = isNameChanged || isPhotoChanged;
+
+  useEffect(() => {
+    refreshAiQuota();
+  }, [refreshAiQuota]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -134,6 +146,44 @@ const ProfileModal = ({ onClose }) => {
       setSaving(false);
     }
   };
+
+  const handleDeleteAccount = async () => {
+    if (!deleteConfirmed || isBusy) return;
+    setDeletingAccount(true);
+    setDeleteErrorMsg("");
+    setDeleteProgressMsg(t("account.deletingReauth"));
+
+    try {
+      await deleteAccount({
+        onProgress: (stage) => {
+          if (stage === "reauthenticating") setDeleteProgressMsg(t("account.deletingReauth"));
+          else if (stage === "deletingData") setDeleteProgressMsg(t("account.deletingData"));
+          else if (stage === "deletingAccount") setDeleteProgressMsg(t("account.deletingAccount"));
+        },
+      });
+      onClose();
+    } catch (error) {
+      console.error("Failed to delete account:", error);
+      const code = error?.code || "";
+      if (
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request" ||
+        code === "auth/popup-blocked"
+      ) {
+        setDeleteErrorMsg(t("account.deleteErrorCancelled"));
+      } else if (code === "auth/user-mismatch") {
+        setDeleteErrorMsg(t("account.deleteErrorMismatch"));
+      } else {
+        setDeleteErrorMsg(t("account.deleteErrorGeneric"));
+      }
+      setDeletingAccount(false);
+      setDeleteProgressMsg("");
+    }
+  };
+
+  const resetTimeLabel = aiQuota?.resetAt
+    ? formatResetTimeLocal(aiQuota.resetAt, language) || "00:00 UTC"
+    : "";
 
   return (
     <motion.div
@@ -269,7 +319,7 @@ const ProfileModal = ({ onClose }) => {
               maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
               placeholder={t("profile.namePlaceholder")}
               autoComplete="name"
-              disabled={saving}
+              disabled={saving || deletingAccount}
             />
           </div>
 
@@ -318,6 +368,160 @@ const ProfileModal = ({ onClose }) => {
             </button>
           </div>
         </form>
+
+        {/* Daily AI Quota Overview */}
+        {aiQuota && (
+          <div className="profile-quota-card">
+            <div className="profile-quota-header">
+              <span className="profile-quota-title">
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{t("quota.sectionTitle")}</span>
+              </span>
+              <span className={`profile-plan-badge ${aiQuota.plan === "pro" ? "pro" : ""}`}>
+                {aiQuota.plan === "pro" ? t("quota.planPro") : t("quota.planFree")}
+              </span>
+            </div>
+            <div className="profile-quota-grid">
+              <div className="profile-quota-item">
+                <span className="profile-quota-label">{t("quota.analyzeLabel")}</span>
+                <span className="profile-quota-value">
+                  {aiQuota.usage?.analyze ?? 0}/{aiQuota.limits?.analyze ?? 0}
+                </span>
+              </div>
+              <div className="profile-quota-item">
+                <span className="profile-quota-label">{t("quota.askLabel")}</span>
+                <span className="profile-quota-value">
+                  {aiQuota.usage?.ask ?? 0}/{aiQuota.limits?.ask ?? 0}
+                </span>
+              </div>
+              <div className="profile-quota-item">
+                <span className="profile-quota-label">{t("quota.videoLabel")}</span>
+                <span className="profile-quota-value">
+                  {aiQuota.usage?.videoMultimodal ?? 0}/{aiQuota.limits?.videoMultimodal ?? 0}
+                </span>
+              </div>
+            </div>
+            {resetTimeLabel && (
+              <p className="profile-quota-reset">
+                {t("quota.resetsAt", { time: resetTimeLabel })}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Legal Links */}
+        {onOpenLegal && (
+          <div className="profile-legal-row">
+            <button
+              type="button"
+              className="legal-inline-link"
+              onClick={() => onOpenLegal("terms")}
+              disabled={isBusy}
+            >
+              <FileText size={12} aria-hidden="true" />
+              <span>{t("legal.terms")}</span>
+            </button>
+            <button
+              type="button"
+              className="legal-inline-link"
+              onClick={() => onOpenLegal("privacy")}
+              disabled={isBusy}
+            >
+              <ShieldCheck size={12} aria-hidden="true" />
+              <span>{t("legal.privacy")}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Account Deletion Danger Zone */}
+        <div className="profile-danger-section">
+          {!showDeletePanel ? (
+            <button
+              type="button"
+              className="profile-danger-toggle"
+              onClick={() => {
+                setShowDeletePanel(true);
+                setDeleteConfirmed(false);
+                setDeleteErrorMsg("");
+              }}
+              disabled={isBusy}
+            >
+              <Trash2 size={13} />
+              <span>{t("account.deleteTrigger")}</span>
+            </button>
+          ) : (
+            <div className="profile-danger-box">
+              <div className="profile-danger-heading">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <span>{t("account.deleteHeading")}</span>
+              </div>
+              <p className="profile-danger-intro">{t("account.deleteWarningIntro")}</p>
+              <ul className="profile-danger-list">
+                <li>{t("account.deleteWarningScraps", { count: scraps.length })}</li>
+                <li>{t("account.deleteWarningProfile")}</li>
+                <li>{t("account.deleteWarningAuth")}</li>
+              </ul>
+              <p className="profile-danger-note">{t("account.deleteSubscriptionNotice")}</p>
+
+              <label className="profile-danger-check">
+                <input
+                  type="checkbox"
+                  checked={deleteConfirmed}
+                  onChange={(e) => {
+                    setDeleteConfirmed(e.target.checked);
+                    if (deleteErrorMsg) setDeleteErrorMsg("");
+                  }}
+                  disabled={deletingAccount}
+                />
+                <span>{t("account.deleteConfirmCheckbox")}</span>
+              </label>
+
+              {deleteProgressMsg && (
+                <div className="profile-danger-progress" role="status">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>{deleteProgressMsg}</span>
+                </div>
+              )}
+
+              {deleteErrorMsg && (
+                <div className="profile-error-banner" role="alert">
+                  <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                  <span>{deleteErrorMsg}</span>
+                </div>
+              )}
+
+              <div className="profile-danger-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setShowDeletePanel(false);
+                    setDeleteConfirmed(false);
+                    setDeleteErrorMsg("");
+                  }}
+                  disabled={deletingAccount}
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="profile-danger-btn"
+                  onClick={handleDeleteAccount}
+                  disabled={!deleteConfirmed || isBusy}
+                >
+                  {deletingAccount ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>{t("account.deleteConfirmBtn")}</span>
+                    </>
+                  ) : (
+                    t("account.deleteConfirmBtn")
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </motion.div>
     </motion.div>
   );

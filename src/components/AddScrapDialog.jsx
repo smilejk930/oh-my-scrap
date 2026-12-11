@@ -10,7 +10,11 @@ import {
   extractFirstUrl,
   extractYoutubeVideoId,
 } from "../services/scraper";
-import { analyzeContent } from "../services/gemini";
+import {
+  analyzeContent,
+  isAiQuotaError,
+  formatAiQuotaErrorMessage,
+} from "../services/gemini";
 import { useTranslation } from "../i18n/useTranslation";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import {
@@ -27,7 +31,7 @@ import { motion as Motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
 
 const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
-  const { user, preferredLanguage, useAi, updateUseAi } = useAuth();
+  const { user, preferredLanguage, useAi, updateUseAi, aiQuota, updateAiQuota } = useAuth();
   const { findDuplicateScrap } = useScraps();
   const { t } = useTranslation();
 
@@ -37,6 +41,7 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
   const [reAnalyzeTarget, setReAnalyzeTarget] = useState(null);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [preview, setPreview] = useState(null);
   const closeTimerRef = useRef(null);
   const isMountedRef = useRef(true);
@@ -113,6 +118,7 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
   const handleUrlChange = (nextUrl) => {
     setUrl(nextUrl);
     setAllowDuplicate(false);
+    if (errorMsg) setErrorMsg("");
   };
 
   const handlePaste = async () => {
@@ -135,6 +141,7 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
 
     setLoading(true);
     setPreview(null);
+    setErrorMsg("");
     try {
       const isYoutubeInput = Boolean(extractYoutubeVideoId(url));
       setStatus(
@@ -190,6 +197,9 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
           useVideoMultimodal ? url : null,
           { contentTypeHint, lowResVideo }
         );
+        if (analysis?.quota) {
+          updateAiQuota(analysis.quota);
+        }
       }
 
       analysis.tags = applyRequiredTags(analysis.tags, url, isYoutubeVideo);
@@ -220,8 +230,14 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
       onClose();
     } catch (error) {
       console.error(error);
-      alert(error.message);
+      if (error?.quota) {
+        updateAiQuota(error.quota);
+      }
+      const message = isAiQuotaError(error)
+        ? formatAiQuotaErrorMessage(error, preferredLanguage)
+        : error?.message || t("detail.analyzeError");
       if (isMountedRef.current) {
+        setErrorMsg(message);
         setLoading(false);
         setStatus("");
       }
@@ -269,13 +285,16 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
             </button>
           </div>
 
-          {/* Controls: AI toggle */}
+          {/* Controls: AI toggle & Quota */}
           <div className="dialog-controls">
             <div className="language-toggle" title={t("dialog.aiToggleTooltip")}>
               <button
                 type="button"
                 className={`lang-btn ${!useAi ? "active" : ""}`}
-                onClick={() => updateUseAi(false)}
+                onClick={() => {
+                  updateUseAi(false);
+                  if (errorMsg) setErrorMsg("");
+                }}
                 disabled={loading}
               >
                 OFF
@@ -283,13 +302,38 @@ const AddScrapDialog = ({ onClose, initialUrl = "", onViewExisting }) => {
               <button
                 type="button"
                 className={`lang-btn ${useAi ? "active" : ""}`}
-                onClick={() => updateUseAi(true)}
+                onClick={() => {
+                  updateUseAi(true);
+                  if (errorMsg) setErrorMsg("");
+                }}
                 disabled={loading}
               >
                 AI
               </button>
             </div>
+            {aiQuota && (
+              <span
+                className={`quota-pill ${(aiQuota.remaining?.analyze ?? 0) === 0 ? "exhausted" : ""}`}
+                title={t("quota.sectionTitle")}
+              >
+                {t("quota.remainingBadge", {
+                  remaining: aiQuota.remaining?.analyze ?? 0,
+                  limit: aiQuota.limits?.analyze ?? 0,
+                })}
+              </span>
+            )}
           </div>
+
+          {useAi && (
+            <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
+          )}
+
+          {errorMsg && (
+            <div className="dialog-error-banner" role="alert">
+              <AlertCircle size={15} style={{ flexShrink: 0 }} />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
           {/* Smart clipboard suggestion chip */}
           {clipboardSuggestion && clipboardSuggestion !== url && !loading && (

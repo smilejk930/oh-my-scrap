@@ -1,11 +1,33 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { auth, googleProvider, db } from "../firebase/firebase";
-import { onAuthStateChanged, signInWithPopup, signOut, updateProfile as updateAuthProfile } from "firebase/auth";
-import { doc, setDoc, onSnapshot } from "firebase/firestore";
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  reauthenticateWithPopup,
+  deleteUser,
+  updateProfile as updateAuthProfile,
+} from "firebase/auth";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  setDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
 import { normalizeLanguage, SUPPORTED_LANGUAGES } from "../i18n/translations";
 import { isValidProfilePhotoDataUrl, PROFILE_DISPLAY_NAME_MAX_LENGTH } from "../utils/profileImage";
+import { deleteAccountQuota, fetchAiQuota } from "../services/gemini";
 
 const LANGUAGE_STORAGE_KEY = "oms_language";
+const SHARE_STORAGE_KEY = "oms_pending_share_url";
+const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
+const DELETE_BATCH_LIMIT = 400;
 
 const readCachedLanguage = () => {
   if (typeof window === "undefined") return "en";
@@ -34,35 +56,65 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [cachedLanguage, setCachedLanguage] = useState(() => readCachedLanguage());
+  const [aiQuota, setAiQuota] = useState(null);
+  const unsubscribeSettingsRef = useRef(null);
+  const isDeletingAccountRef = useRef(false);
+
+  const refreshAiQuota = useCallback(async () => {
+    if (!auth.currentUser) {
+      setAiQuota(null);
+      return null;
+    }
+    const quota = await fetchAiQuota();
+    if (quota) {
+      setAiQuota(quota);
+    }
+    return quota;
+  }, []);
+
+  const updateAiQuota = useCallback((nextQuota) => {
+    if (nextQuota && typeof nextQuota === "object") {
+      setAiQuota(nextQuota);
+    }
+  }, []);
 
   useEffect(() => {
-    let unsubscribeSettings;
+    let cancelled = false;
     const unsubscribeAuth = onAuthStateChanged(auth, async (authUser) => {
       if (authUser) {
-        if (unsubscribeSettings) {
-          unsubscribeSettings();
-          unsubscribeSettings = undefined;
+        if (unsubscribeSettingsRef.current) {
+          unsubscribeSettingsRef.current();
+          unsubscribeSettingsRef.current = undefined;
         }
         // 기본 유저 정보 설정
         setUser(authUser);
 
+        fetchAiQuota()
+          .then((quota) => {
+            if (!cancelled && quota) {
+              setAiQuota(quota);
+            }
+          })
+          .catch(() => {});
+
         // Firestore에서 유저 설정 실시간 감시 (언어 등)
         const userDocRef = doc(db, "users", authUser.uid);
-        unsubscribeSettings = onSnapshot(
+        unsubscribeSettingsRef.current = onSnapshot(
           userDocRef,
           (docSnap) => {
+            if (isDeletingAccountRef.current) return;
             if (docSnap.exists()) {
               const data = docSnap.data();
               if (SUPPORTED_LANGUAGES.includes(data?.language)) {
                 writeCachedLanguage(data.language);
                 setCachedLanguage(data.language);
               }
-              setUser((prev) => ({ ...prev, settings: data }));
+              setUser((prev) => (prev ? { ...prev, settings: data } : prev));
             } else {
               // 초기 설정 생성 (캐시된 언어 우선, 기본값: 영어)
               const initialSettings = { language: readCachedLanguage(), useAi: false };
               setDoc(userDocRef, initialSettings);
-              setUser((prev) => ({ ...prev, settings: initialSettings }));
+              setUser((prev) => (prev ? { ...prev, settings: initialSettings } : prev));
             }
             setLoading(false);
           },
@@ -73,14 +125,22 @@ export const AuthProvider = ({ children }) => {
         );
       } else {
         setUser(null);
-        if (unsubscribeSettings) unsubscribeSettings();
+        setAiQuota(null);
+        if (unsubscribeSettingsRef.current) {
+          unsubscribeSettingsRef.current();
+          unsubscribeSettingsRef.current = undefined;
+        }
         setLoading(false);
       }
     });
 
     return () => {
+      cancelled = true;
       unsubscribeAuth();
-      if (unsubscribeSettings) unsubscribeSettings();
+      if (unsubscribeSettingsRef.current) {
+        unsubscribeSettingsRef.current();
+        unsubscribeSettingsRef.current = undefined;
+      }
     };
   }, []);
 
@@ -168,6 +228,52 @@ export const AuthProvider = ({ children }) => {
     );
   };
 
+  const deleteAccount = async ({ onProgress } = {}) => {
+    const currentUser = auth.currentUser;
+    if (!currentUser?.uid) {
+      throw new Error("No authenticated user");
+    }
+
+    onProgress?.("reauthenticating");
+    await reauthenticateWithPopup(currentUser, googleProvider);
+
+    isDeletingAccountRef.current = true;
+    if (unsubscribeSettingsRef.current) {
+      unsubscribeSettingsRef.current();
+      unsubscribeSettingsRef.current = undefined;
+    }
+
+    try {
+      onProgress?.("deletingData");
+      const uid = currentUser.uid;
+      while (true) {
+        const snap = await getDocs(
+          query(collection(db, "scraps"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
+        );
+        if (snap.empty) break;
+        const batch = writeBatch(db);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+
+      await deleteAccountQuota();
+      await deleteDoc(doc(db, "users", uid));
+
+      try {
+        sessionStorage.removeItem(SHARE_STORAGE_KEY);
+        localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
+      } catch {
+        // ignore storage failures
+      }
+
+      onProgress?.("deletingAccount");
+      await deleteUser(currentUser);
+      setAiQuota(null);
+    } finally {
+      isDeletingAccountRef.current = false;
+    }
+  };
+
   const profileDisplayName =
     (typeof user?.settings?.displayName === "string" && user.settings.displayName.trim()) ||
     (typeof user?.displayName === "string" && user.displayName.trim()) ||
@@ -190,6 +296,10 @@ export const AuthProvider = ({ children }) => {
     updateLanguage,
     updateUseAi,
     updateUserProfile,
+    deleteAccount,
+    aiQuota,
+    refreshAiQuota,
+    updateAiQuota,
     preferredLanguage,
     useAi: user?.settings?.useAi ?? false,
     loading,

@@ -4,12 +4,16 @@ import { X, Sparkles, Send, Loader2, ExternalLink } from "lucide-react";
 import { format } from "date-fns";
 import { useScraps } from "../context/ScrapContext";
 import { useAuth } from "../context/AuthContext";
-import { askMyScraps } from "../services/gemini";
+import {
+  askMyScraps,
+  isAiQuotaError,
+  formatAiQuotaErrorMessage,
+} from "../services/gemini";
 import { useTranslation } from "../i18n/useTranslation";
 
 const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
   const { scraps } = useScraps();
-  const { preferredLanguage } = useAuth();
+  const { preferredLanguage, aiQuota, updateAiQuota } = useAuth();
   const { t } = useTranslation();
   const [input, setInput] = useState(initialQuestion);
   const [messages, setMessages] = useState([]);
@@ -76,6 +80,9 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
 
       try {
         const res = await askMyScraps(clean, scraps, preferredLanguage);
+        if (res.quota) {
+          updateAiQuota(res.quota);
+        }
         const matchedScraps = res.matchedIds
           .map((id) => scrapMap.get(id))
           .filter(Boolean);
@@ -91,19 +98,25 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
           },
         ]);
       } catch (err) {
+        if (err?.quota) {
+          updateAiQuota(err.quota);
+        }
+        const errorText = isAiQuotaError(err)
+          ? formatAiQuotaErrorMessage(err, preferredLanguage)
+          : err.message || t("ask.queryFailed");
         setMessages((prev) => [
           ...prev,
           {
             id: `e-${Date.now()}`,
             role: "assistant",
-            error: err.message || t("ask.queryFailed"),
+            error: errorText,
           },
         ]);
       } finally {
         setLoading(false);
       }
     },
-    [loading, scraps, preferredLanguage, scrapMap, t]
+    [loading, scraps, preferredLanguage, scrapMap, t, updateAiQuota]
   );
 
   const handleFormSubmit = (e) => {
@@ -145,15 +158,28 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={loading}
-            className="icon-circle-btn"
-            aria-label={t("common.close")}
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            {aiQuota && (
+              <span
+                className={`quota-pill ${(aiQuota.remaining?.ask ?? 0) === 0 ? "exhausted" : ""}`}
+                title={t("quota.sectionTitle")}
+              >
+                {t("quota.askRemainingBadge", {
+                  remaining: aiQuota.remaining?.ask ?? 0,
+                  limit: aiQuota.limits?.ask ?? 0,
+                })}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="icon-circle-btn"
+              aria-label={t("common.close")}
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <div className="ask-messages">
@@ -274,6 +300,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
             {loading ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
           </button>
         </form>
+        <p className="ai-disclaimer-note">{t("legal.aiDisclaimerAsk")}</p>
       </motion.div>
     </motion.div>
   );

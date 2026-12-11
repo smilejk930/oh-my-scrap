@@ -1,0 +1,169 @@
+import React, { useEffect } from "react";
+import { motion } from "framer-motion";
+import { ArrowLeft, X, ShieldCheck, FileText } from "lucide-react";
+import { useTranslation } from "../i18n/useTranslation";
+import { getLegalDocument } from "../i18n/legalContent";
+import { getOrderedLanguageOptions } from "../i18n/translations";
+
+const LegalDocumentSections = ({ doc }) => (
+  <div className="legal-doc-body">
+    <div className="legal-doc-meta">
+      <p className="legal-doc-subtitle">{doc.subtitle}</p>
+      <span className="legal-doc-updated">{doc.updatedLabel}</span>
+    </div>
+    {doc.sections.map((section) => (
+      <section key={section.heading} className="legal-doc-section">
+        <h3>{section.heading}</h3>
+        {section.paragraphs.map((p, idx) => (
+          <p key={idx}>{p}</p>
+        ))}
+      </section>
+    ))}
+  </div>
+);
+
+export const LegalPage = ({ docType = "privacy", onSwitchDoc, onBack }) => {
+  const { language, setLanguage, t } = useTranslation();
+  const doc = getLegalDocument(docType, language);
+
+  return (
+    <div className="legal-page-shell">
+      <header className="legal-page-topbar">
+        <div className="legal-page-topbar-inner">
+          <div className="legal-page-brand-group">
+            <button type="button" className="legal-back-btn" onClick={onBack}>
+              <ArrowLeft size={15} />
+              <span>{t("legal.backToApp")}</span>
+            </button>
+            <div className="brand-lockup" aria-hidden="true">
+              <img src="/icon-oh-my-scrap.png" alt="" className="brand-logo-mark" />
+              <span className="legal-brand-name">Oh My Scrap</span>
+            </div>
+          </div>
+
+          <div className="legal-page-controls">
+            <div className="legal-doc-tabs" role="tablist" aria-label={t("legal.sectionTitle")}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={docType === "terms"}
+                className={`legal-doc-tab ${docType === "terms" ? "active" : ""}`}
+                onClick={() => onSwitchDoc("terms")}
+              >
+                <FileText size={13} />
+                <span>{t("legal.terms")}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={docType === "privacy"}
+                className={`legal-doc-tab ${docType === "privacy" ? "active" : ""}`}
+                onClick={() => onSwitchDoc("privacy")}
+              >
+                <ShieldCheck size={13} />
+                <span>{t("legal.privacy")}</span>
+              </button>
+            </div>
+
+            <div className="language-toggle" role="group" aria-label={t("tools.languageTitle")}>
+              {getOrderedLanguageOptions(language).map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  className={`lang-btn ${language === opt.code ? "active" : ""}`}
+                  aria-pressed={language === opt.code}
+                  onClick={() => setLanguage(opt.code)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="legal-page-main">
+        <article className="legal-page-card">
+          <h1 className="legal-page-title">{doc.title}</h1>
+          <LegalDocumentSections doc={doc} />
+        </article>
+      </main>
+    </div>
+  );
+};
+
+export const LegalModal = ({ docType = "privacy", onSwitchDoc, onClose }) => {
+  const { language, t } = useTranslation();
+  const doc = getLegalDocument(docType, language);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <motion.div
+      className="dialog-overlay"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <motion.div
+        className="dialog-box legal-modal-box"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="legal-modal-title"
+        initial={{ opacity: 0, y: 36 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 36 }}
+        transition={{ type: "spring", damping: 26, stiffness: 280 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="dialog-header">
+          <h2 id="legal-modal-title">{doc.title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="icon-circle-btn"
+            aria-label={t("common.close")}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="legal-doc-tabs" role="tablist" aria-label={t("legal.sectionTitle")}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={docType === "terms"}
+            className={`legal-doc-tab ${docType === "terms" ? "active" : ""}`}
+            onClick={() => onSwitchDoc("terms")}
+          >
+            <FileText size={13} />
+            <span>{t("legal.terms")}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={docType === "privacy"}
+            className={`legal-doc-tab ${docType === "privacy" ? "active" : ""}`}
+            onClick={() => onSwitchDoc("privacy")}
+          >
+            <ShieldCheck size={13} />
+            <span>{t("legal.privacy")}</span>
+          </button>
+        </div>
+
+        <div className="legal-modal-scroll">
+          <LegalDocumentSections doc={doc} />
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+};

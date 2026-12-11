@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, X, Globe, ChevronDown } from "lucide-react";
+import { Loader2, X, Globe, ChevronDown, AlertCircle } from "lucide-react";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "../firebase/firebase";
 import {
@@ -9,18 +9,23 @@ import {
   generateBasicTags,
   extractYoutubeVideoId,
 } from "../services/scraper";
-import { analyzeContent } from "../services/gemini";
+import {
+  analyzeContent,
+  isAiQuotaError,
+  formatAiQuotaErrorMessage,
+} from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
-  const { preferredLanguage } = useAuth();
+  const { preferredLanguage, aiQuota, updateAiQuota } = useAuth();
   const { t } = useTranslation();
   const [localUseAi, setLocalUseAi] = useState(true);
   const [localLang, setLocalLang] = useState(preferredLanguage);
   const [analyzing, setAnalyzing] = useState(false);
   const [status, setStatus] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   // Escape key — only when not analyzing
   useEffect(() => {
@@ -36,6 +41,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   const handleAnalyze = async () => {
     if (analyzing) return;
     setAnalyzing(true);
+    setErrorMsg("");
     const isYoutubeInput = Boolean(extractYoutubeVideoId(scrap.url));
     setStatus(
       isYoutubeInput && localUseAi
@@ -92,6 +98,9 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
           useVideoMultimodal ? scrap.url : null,
           { contentTypeHint, lowResVideo }
         );
+        if (analysis?.quota) {
+          updateAiQuota(analysis.quota);
+        }
       }
 
       analysis.tags = applyRequiredTags(analysis.tags, scrap.url, isYoutubeVideo);
@@ -118,7 +127,14 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
       }
     } catch (error) {
       console.error(error);
-      alert(error.message);
+      if (error?.quota) {
+        updateAiQuota(error.quota);
+      }
+      setErrorMsg(
+        isAiQuotaError(error)
+          ? formatAiQuotaErrorMessage(error, localLang)
+          : error?.message || t("detail.analyzeError")
+      );
       setAnalyzing(false);
       setStatus("");
     }
@@ -169,13 +185,16 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
           {scrap.url}
         </p>
 
-        {/* Controls: AI toggle + Language toggle */}
+        {/* Controls: AI toggle + Language toggle + Quota */}
         <div className="dialog-controls">
           <div className="language-toggle" title={t("dialog.aiToggleTooltip")}>
             <button
               type="button"
               className={`lang-btn ${!localUseAi ? "active" : ""}`}
-              onClick={() => setLocalUseAi(false)}
+              onClick={() => {
+                setLocalUseAi(false);
+                if (errorMsg) setErrorMsg("");
+              }}
               disabled={analyzing}
             >
               OFF
@@ -183,12 +202,26 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
             <button
               type="button"
               className={`lang-btn ${localUseAi ? "active" : ""}`}
-              onClick={() => setLocalUseAi(true)}
+              onClick={() => {
+                setLocalUseAi(true);
+                if (errorMsg) setErrorMsg("");
+              }}
               disabled={analyzing}
             >
               AI
             </button>
           </div>
+          {aiQuota && (
+            <span
+              className={`quota-pill ${(aiQuota.remaining?.analyze ?? 0) === 0 ? "exhausted" : ""}`}
+              title={t("quota.sectionTitle")}
+            >
+              {t("quota.remainingBadge", {
+                remaining: aiQuota.remaining?.analyze ?? 0,
+                limit: aiQuota.limits?.analyze ?? 0,
+              })}
+            </span>
+          )}
           <AnimatePresence initial={false}>
             {localUseAi && (
               <motion.div
@@ -219,6 +252,17 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
             )}
           </AnimatePresence>
         </div>
+
+        {localUseAi && (
+          <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
+        )}
+
+        {errorMsg && (
+          <div className="dialog-error-banner" role="alert">
+            <AlertCircle size={15} style={{ flexShrink: 0 }} />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         {/* Status */}
         {status && (

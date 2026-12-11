@@ -5,6 +5,7 @@ import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
 import ProfileModal from "./components/ProfileModal";
+import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
 import { extractFirstUrl } from "./services/scraper";
 import { LogOut, Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp } from "lucide-react";
@@ -13,6 +14,14 @@ import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
+
+const getLegalRouteFromPath = () => {
+  if (typeof window === "undefined") return null;
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/privacy") return "privacy";
+  if (path === "/terms") return "terms";
+  return null;
+};
 
 const getInitialPendingShare = () => {
   if (typeof window === "undefined") {
@@ -52,12 +61,37 @@ const MainApp = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [legalRoute, setLegalRoute] = useState(() => getLegalRouteFromPath());
+  const [legalModalDoc, setLegalModalDoc] = useState(null);
   const [selectedScrapId, setSelectedScrapId] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const mainContentRef = useRef(null);
 
   const [shareInit] = useState(() => getInitialPendingShare());
   const [pendingShareUrl, setPendingShareUrl] = useState(shareInit.url);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setLegalRoute(getLegalRouteFromPath());
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const navigateToLegalPage = useCallback((docType) => {
+    const nextPath = docType === "terms" ? "/terms" : "/privacy";
+    if (typeof window !== "undefined" && window.location.pathname !== nextPath) {
+      window.history.pushState({}, "", nextPath);
+    }
+    setLegalRoute(docType === "terms" ? "terms" : "privacy");
+  }, []);
+
+  const closeLegalPage = useCallback(() => {
+    if (typeof window !== "undefined" && window.location.pathname !== "/") {
+      window.history.pushState({}, "", "/");
+    }
+    setLegalRoute(null);
+  }, []);
 
   // Share Target 또는 북마클릿으로 유입된 URL 쿼리 파라미터 정리
   useEffect(() => {
@@ -122,6 +156,17 @@ const MainApp = () => {
       mainContentRef.current.scrollTo({ top: 0, behavior });
     }
   }, []);
+
+  // Public Legal Pages (/terms, /privacy) accessible before login
+  if (legalRoute) {
+    return (
+      <LegalPage
+        docType={legalRoute}
+        onSwitchDoc={navigateToLegalPage}
+        onBack={closeLegalPage}
+      />
+    );
+  }
 
   // Login screen
   if (!user) {
@@ -188,6 +233,33 @@ const MainApp = () => {
                 </button>
               ))}
             </div>
+            <nav className="login-legal-links" aria-label={t("legal.sectionTitle")}>
+              <a
+                href="/terms"
+                className="login-legal-link"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    navigateToLegalPage("terms");
+                  }
+                }}
+              >
+                {t("legal.terms")}
+              </a>
+              <span className="login-legal-dot" aria-hidden="true">·</span>
+              <a
+                href="/privacy"
+                className="login-legal-link"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    navigateToLegalPage("privacy");
+                  }
+                }}
+              >
+                {t("legal.privacy")}
+              </a>
+            </nav>
             <p className="login-legal">Created by smilejk930</p>
           </footer>
         </main>
@@ -369,6 +441,7 @@ const MainApp = () => {
             onClose={() => setIsToolsOpen(false)}
             deferredPrompt={deferredPrompt}
             onInstallPwa={handleInstallPwa}
+            onOpenLegal={(docType) => setLegalModalDoc(docType)}
           />
         )}
       </AnimatePresence>
@@ -376,7 +449,21 @@ const MainApp = () => {
       {/* Profile Edit Modal */}
       <AnimatePresence>
         {isProfileOpen && (
-          <ProfileModal onClose={() => setIsProfileOpen(false)} />
+          <ProfileModal
+            onClose={() => setIsProfileOpen(false)}
+            onOpenLegal={(docType) => setLegalModalDoc(docType)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Legal Modal */}
+      <AnimatePresence>
+        {legalModalDoc && (
+          <LegalModal
+            docType={legalModalDoc}
+            onSwitchDoc={(docType) => setLegalModalDoc(docType)}
+            onClose={() => setLegalModalDoc(null)}
+          />
         )}
       </AnimatePresence>
     </div>
