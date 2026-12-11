@@ -40,7 +40,7 @@ Oh My Scrap은 Firebase Authentication(Google OAuth), Cloud Firestore(`asia-nort
   - `src/firebase`: [../src/firebase/README.md](../src/firebase/README.md) — Firebase 앱 초기화 및 싱글턴 핸들(`auth`, `googleProvider`, `db`)을 내보냅니다.
   - `src/i18n`: [../src/i18n/README.md](../src/i18n/README.md) — 영·일·한·중 다국어 번역 사전(`TRANSLATIONS`, `translate`, `normalizeLanguage`)과 React 번역 훅(`useTranslation`)을 제공합니다.
   - `src/services`: [../src/services/README.md](../src/services/README.md) — URL 정규화·메타데이터·본문·자막 스크래퍼(`scrapeUrl`)와 인증된 Worker AI 분석·보관함 질의응답 클라이언트(`analyzeContent`, `askMyScraps`)를 제공합니다.
-  - `src/utils`: [../src/utils/README.md](../src/utils/README.md) — 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`)를 제공합니다.
+  - `src/utils`: [../src/utils/README.md](../src/utils/README.md) — 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`)와 다국어·공백/구분자/초성 무시 검색·관련성 점수화·하이라이트 유틸리티(`scrapSearch.js`)를 제공합니다.
 - `workers/scrape-proxy`: [../workers/scrape-proxy/README.md](../workers/scrape-proxy/README.md) — Origin/Firebase Auth JWT 검증, SSRF 방어, YouTube 자막 추출(`/youtube-transcript`) 및 서킷브레이커, 일일 AI 쿼터·분당 Rate Limit(`QuotaGuard`, `/quota`, `DELETE /account/quota`), 도메인별 분석(`/analyze`), 보관함 질의응답(`/ask`), 미국 리전 Durable Object 릴레이(`GeminiRelay`), `GEMINI_API_KEY`/`YOUTUBE_API_KEY` 시크릿 격리를 수행하는 Cloudflare Workers 프록시 서버입니다.
 
 ## Global Invariants

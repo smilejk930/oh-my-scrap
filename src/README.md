@@ -12,7 +12,7 @@ React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 
 - [firebase](./firebase/README.md) — Firebase Auth, Google OAuth 프로바이더, Firestore 싱글턴 내보내기(`auth`, `googleProvider`, `db`)입니다.
 - [i18n](./i18n/README.md) — `[i18n/translations.js]`(`SUPPORTED_LANGUAGES`, `LANGUAGE_OPTIONS`, `TRANSLATIONS`, `translate`, `normalizeLanguage`, `getOrderedLanguageOptions`), `[i18n/legalContent.js]`(`LEGAL_EFFECTIVE_DATE`, `getLegalDocument`), `[i18n/useTranslation.js]`(`useTranslation` → `{ language, setLanguage, t }`)를 제공합니다.
 - [services](./services/README.md) — 클라이언트 측 URL 정규화·스크래핑 및 Gemini AI 분석·질의응답 서비스(`scrapeUrl`, `analyzeContent`, `askMyScraps`)입니다.
-- [utils](./utils/README.md) — 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`)입니다.
+- [utils](./utils/README.md) — 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`) 및 공백/구분자/대소문자/초성 무시 클라이언트 검색·점수화·하이라이트 유틸리티(`scrapSearch.js`)입니다.
 
 ## Invariants
 - `[App.jsx:MainApp]` — `/terms` 및 `/privacy` 경로일 때는 비로그인 상태에서도 `<LegalPage />`를 우선 렌더링하며, 그 외 `!user` 상태일 때는 Google 로그인 랜딩 화면만 렌더링되어(로그인 전 하단 언어 전환기, 약관/개인정보처리방침 링크, 대기 중인 공유 링크 안내 배지 노출) 로그인 전까지 보관함 및 모달에 접근할 수 없습니다.

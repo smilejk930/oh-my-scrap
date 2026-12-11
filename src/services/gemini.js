@@ -1,5 +1,10 @@
 import { getProxyBaseUrl, getAuthHeaders, fetchWithTimeout } from "./scraper";
 import { normalizeLanguage, translate } from "../i18n/translations";
+import {
+  normalizeSearchText,
+  toCompactText,
+  getSearchableUrlText,
+} from "../utils/scrapSearch";
 
 const ANALYZE_TIMEOUT_MS = 60000;
 const VIDEO_ANALYZE_TIMEOUT_MS = 90000;
@@ -164,12 +169,29 @@ export const askMyScraps = async (question, scraps = [], language = "en") => {
   }
 
   // 질문 토큰과 일치하는 스크랩에 가중치를 부여하고 최신 항목을 함께 포함해 최대 120개 선별
-  const rawTokens = cleanQuestion
-    .toLowerCase()
+  const normalizedQuestion = normalizeSearchText(cleanQuestion);
+  const splitTokens = normalizedQuestion
     .split(/[\s,?.!，。？！、；：""''（）()【】「」『』・[\]]+/)
-    .filter((t) => t.length >= 2);
-  const tokenSet = new Set(rawTokens);
-  for (const seg of rawTokens) {
+    .filter(Boolean);
+
+  const tokenSet = new Set(splitTokens.filter((t) => t.length >= 2));
+
+  // 인접 2어절 결합 토큰 및 1글자 한글/CJK 인접 토큰 추가 (예: "로렌 탄" → "로렌탄")
+  const singleCjkOrHangulRe = /^[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]$/;
+  for (let i = 0; i < splitTokens.length; i += 1) {
+    const curr = splitTokens[i];
+    if (singleCjkOrHangulRe.test(curr) && splitTokens.length > 1) {
+      tokenSet.add(curr);
+    }
+    if (i + 1 < splitTokens.length) {
+      const pair = toCompactText(curr + splitTokens[i + 1]);
+      if (pair.length >= 2) {
+        tokenSet.add(pair);
+      }
+    }
+  }
+
+  for (const seg of splitTokens) {
     const cjkMatches = seg.match(/[\u3040-\u30ff\u4e00-\u9fff]{2,}/g);
     if (!cjkMatches) continue;
     for (const chunk of cjkMatches) {
@@ -178,22 +200,31 @@ export const askMyScraps = async (question, scraps = [], language = "en") => {
       }
     }
   }
-  const tokens = [...tokenSet];
+  const tokens = [...tokenSet].map((t) => ({ raw: t, compact: toCompactText(t) }));
 
   const scored = scraps.map((scrap, idx) => {
-    const haystack = [
-      scrap.title,
-      ...(Array.isArray(scrap.tags) ? scrap.tags : []),
-      scrap.fullSummary,
-      scrap.userNote,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
+    const haystack = normalizeSearchText(
+      [
+        scrap.title,
+        scrap.originalTitle,
+        ...(Array.isArray(scrap.tags) ? scrap.tags : []),
+        scrap.fullSummary,
+        scrap.userNote,
+        getSearchableUrlText(scrap.url),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+    const compactHaystack = toCompactText(haystack);
 
     let hits = 0;
     for (const token of tokens) {
-      if (haystack.includes(token)) hits++;
+      if (
+        haystack.includes(token.raw) ||
+        (token.compact && compactHaystack.includes(token.compact))
+      ) {
+        hits++;
+      }
     }
     return { scrap, hits, idx };
   });
