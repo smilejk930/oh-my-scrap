@@ -1,7 +1,7 @@
 # Components (`src/components`)
 
 ## Overview
-URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, 리스트/카드 조회, 태그·상태·날짜 필터링, 도메인별 스마트 요약 렌더링, 인라인 편집·개인 메모, Ask AI 보관함 질의응답, 타임캡슐 재발견 배너, PWA/북마클릿/UID 퀵 도구 모달을 제공합니다.
+URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, 리스트/카드 조회, 태그·상태·날짜 필터링, 도메인별 스마트 요약 렌더링, 인라인 편집·개인 메모, Ask AI 보관함 질의응답, 타임캡슐 재발견 배너, PWA/북마클릿 퀵 도구 모달을 제공합니다.
 
 ## Interface
 - `[AddScrapDialog.jsx:AddScrapDialog]` — URL 스크래핑, 실시간 중복 URL 감지, 클립보드 URL 제안, AI/비-AI 요약, Firestore 문서 생성을 오케스트레이션하는 모달 컴포넌트(`{ onClose, initialUrl, onViewExisting }`)입니다. AI 분석은 항상 전역 `preferredLanguage`를 따르며, AI 토글은 `updateUseAi`로 전역 `useAi` 설정을 즉시 변경합니다. 중복 배너에서는 내장 `<ReAnalyzeDialog />`를 직접 열어 기존 항목을 재분석할 수 있습니다.
@@ -12,7 +12,7 @@ URL 스크랩의 추가(중복 감지·클립보드 제안 포함), 재분석, �
 - `[SmartSummaryView.jsx:SmartSummaryView]` — `contentType`(`recipe`, `tech`, `video`, `place`, `product`, `general`) 및 `[섹션]` 구조를 파싱해(`contentType` 누락·`"general"` 시 `[SmartSummaryView.jsx:inferContentTypeFromSummary]`로 섹션 헤더 기반 타입 추론) 레시피 체크리스트(Firestore `checkedItems` 동기화)와 `[MM:SS]`/`[H:MM:SS]` YouTube 타임스탬프 필(YouTube URL은 클릭 시 해당 시점 이동, 그 외는 정적 배지)을 렌더링합니다.
 - `[AskArchiveModal.jsx:AskArchiveModal]` — 보관함 전체에 자연어 질문을 던지고 답변·출처 스크랩 카드·후속 질문을 표시하는 AI Q&A 모달(`{ onClose, onSelectScrap, initialQuestion }`)입니다.
 - `[RediscoverBanner.jsx:RediscoverBanner]` — 1주(6~8일)/1개월(28~32일)/3개월(85~95일)/1년(360~370일) 전 타임캡슐 또는 날짜 해시 기반 결정적 추천 스크랩을 표시하고 순차 셔플(`offset`) 및 일일 닫기를 지원하는 배너(`{ scraps, onSelectScrap }`)입니다.
-- `[QuickToolsModal.jsx:QuickToolsModal]` — 언어 설정(English/한국어/中文/日本語, `getOrderedLanguageOptions`로 선택 언어 최우선 배치·앱 UI 및 AI 기본 언어 연동), PWA 설치/모바일 Share Sheet 안내, 드래그·복사용 데스크톱 북마클릿, 개인 UID 복사 UI를 제공하는 모달(`{ onClose, deferredPrompt, onInstallPwa }`)입니다.
+- `[QuickToolsModal.jsx:QuickToolsModal]` — 언어 설정(English/한국어/中文/日本語, `getOrderedLanguageOptions`로 선택 언어 최우선 배치·앱 UI 및 AI 기본 언어 연동), PWA 설치/모바일 Share Sheet 안내, 드래그·복사용 데스크톱 북마클릿을 제공하는 모달(`{ onClose, deferredPrompt, onInstallPwa }`)입니다.
 - `[UserAvatar.jsx:UserAvatar]` — 사용자 프로필 사진(`photoDataUrl`) 또는 이니셜 SVG 아바타를 렌더링하는 공용 컴포넌트(`{ displayName, email, photoDataUrl, size, className }`)입니다.
 - `[ProfileModal.jsx:ProfileModal]` — 프로필 사진 업로드(클릭·드래그 앤 드롭, 256×256 압축 미리보기)·제거 및 표시 이름(최대 50자)을 수정하여 `AuthContext.updateUserProfile`로 저장하는 모달(`{ onClose }`)입니다.
 

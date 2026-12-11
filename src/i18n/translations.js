@@ -57,7 +57,7 @@ export const TRANSLATIONS = {
 
     "nav.tools": "Tools",
     "nav.toolsMobileTitle": "Quick Tools & PWA",
-    "nav.toolsDesktopTitle": "Language, Quick Capture, PWA & Personal UID",
+    "nav.toolsDesktopTitle": "Language, Quick Capture & PWA",
     "nav.listView": "List view",
     "nav.cardView": "Card view",
     "nav.add": "Add",
@@ -101,9 +101,6 @@ export const TRANSLATIONS = {
       "Drag this pill to your browser bookmarks bar, or use Copy Code to create a bookmark manually.",
     "tools.bookmarkletDragTitle": "Drag to bookmarks bar",
     "tools.copyCode": "Copy Code",
-    "tools.uidTitle": "Personal UID",
-    "tools.uidSub": "Used for external integrations (e.g., Telegram GAS bot)",
-    "tools.copyUid": "Copy UID",
     "tools.clipboardDenied": "Clipboard permission denied.",
 
     "dialog.addScrapTitle": "Add Scrap",
@@ -258,7 +255,7 @@ export const TRANSLATIONS = {
 
     "nav.tools": "ツール",
     "nav.toolsMobileTitle": "クイックツールと PWA 設定",
-    "nav.toolsDesktopTitle": "言語設定、クイック保存、PWA、個人 UID",
+    "nav.toolsDesktopTitle": "言語設定、クイック保存、PWA",
     "nav.listView": "リスト表示",
     "nav.cardView": "カード表示",
     "nav.add": "追加",
@@ -302,9 +299,6 @@ export const TRANSLATIONS = {
       "このボタンをブラウザのブックマークバーにドラッグするか、「コードをコピー」を使って手動でブックマークを作成してください。",
     "tools.bookmarkletDragTitle": "ブックマークバーへドラッグ",
     "tools.copyCode": "コードをコピー",
-    "tools.uidTitle": "個人 UID",
-    "tools.uidSub": "外部連携用識別子（例: Telegram GAS ボット）",
-    "tools.copyUid": "UID をコピー",
     "tools.clipboardDenied": "クリップボードへのアクセスが拒否されました。",
 
     "dialog.addScrapTitle": "スクラップ追加",
@@ -460,7 +454,7 @@ export const TRANSLATIONS = {
 
     "nav.tools": "도구",
     "nav.toolsMobileTitle": "도구 및 PWA 설정",
-    "nav.toolsDesktopTitle": "언어 설정, 빠른 수집, PWA 및 개인 UID",
+    "nav.toolsDesktopTitle": "언어 설정, 빠른 수집 및 PWA",
     "nav.listView": "목록 보기",
     "nav.cardView": "카드 보기",
     "nav.add": "추가",
@@ -505,9 +499,6 @@ export const TRANSLATIONS = {
       "이 버튼을 브라우저 북마크바로 드래그하거나 '코드 복사'를 눌러 수동으로 북마크를 추가하세요.",
     "tools.bookmarkletDragTitle": "북마크바로 드래그",
     "tools.copyCode": "코드 복사",
-    "tools.uidTitle": "개인 UID",
-    "tools.uidSub": "외부 연동용 식별자 (예: 텔레그램 GAS 봇)",
-    "tools.copyUid": "UID 복사",
     "tools.clipboardDenied": "클립보드 접근 권한이 거부되었습니다.",
 
     "dialog.addScrapTitle": "스크랩 추가",
@@ -663,7 +654,7 @@ export const TRANSLATIONS = {
 
     "nav.tools": "工具",
     "nav.toolsMobileTitle": "快捷工具与 PWA 设置",
-    "nav.toolsDesktopTitle": "语言设置、快捷收藏、PWA 与个人 UID",
+    "nav.toolsDesktopTitle": "语言设置、快捷收藏与 PWA",
     "nav.listView": "列表视图",
     "nav.cardView": "卡片视图",
     "nav.add": "添加",
@@ -707,9 +698,6 @@ export const TRANSLATIONS = {
       "请将此按钮拖到浏览器书签栏，或点击“复制代码”手动创建书签。",
     "tools.bookmarkletDragTitle": "拖到书签栏",
     "tools.copyCode": "复制代码",
-    "tools.uidTitle": "个人 UID",
-    "tools.uidSub": "用于外部集成（如 Telegram GAS 机器人）",
-    "tools.copyUid": "复制 UID",
     "tools.clipboardDenied": "剪贴板访问权限被拒绝。",
 
     "dialog.addScrapTitle": "添加收藏",

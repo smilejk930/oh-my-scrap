@@ -2952,17 +2952,6 @@ input:focus {
   cursor: grab;
 }
 
-.tool-uid-code {
-  display: inline-block;
-  margin-top: 8px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-}
-
 /* Profile Edit Modal */
 .profile-form {
   display: flex;
