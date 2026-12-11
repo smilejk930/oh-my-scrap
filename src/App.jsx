@@ -7,13 +7,17 @@ import QuickToolsModal from "./components/QuickToolsModal";
 import ProfileModal from "./components/ProfileModal";
 import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
-import { extractFirstUrl } from "./services/scraper";
+import { extractSharePayload } from "./services/scraper";
 import { LogOut, Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
+const SHARE_META_STORAGE_KEY = "oms_pending_share_meta";
+const SHARE_IMAGE_FLAG_KEY = "oms_pending_share_image";
+const SHARE_CACHE_NAME = "oms-share-target-v1";
+const SHARED_IMAGE_CACHE_PATH = "/__oms_shared_image__";
 
 const getLegalRouteFromPath = () => {
   if (typeof window === "undefined") return null;
@@ -23,34 +27,81 @@ const getLegalRouteFromPath = () => {
   return null;
 };
 
+const readStoredShareMeta = () => {
+  try {
+    const raw = sessionStorage.getItem(SHARE_META_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const title = typeof parsed?.title === "string" ? parsed.title : "";
+    const text = typeof parsed?.text === "string" ? parsed.text : "";
+    return title || text ? { title, text } : null;
+  } catch {
+    return null;
+  }
+};
+
 const getInitialPendingShare = () => {
   if (typeof window === "undefined") {
-    return { url: "", cameFromUrlParams: false };
+    return { url: "", meta: null, hasSharedImage: false, cameFromUrlParams: false };
   }
   const params = new URLSearchParams(window.location.search);
-  const rawCandidate =
-    params.get("addUrl") || params.get("url") || params.get("text") || params.get("title") || "";
-  const extracted = extractFirstUrl(rawCandidate);
+  const hasSharedImageParam = params.get("sharedImage") === "1";
   const hasShareRoute =
     window.location.pathname === "/share-target" ||
     params.has("addUrl") ||
     params.has("url") ||
-    params.has("text");
+    params.has("text") ||
+    params.has("title") ||
+    hasSharedImageParam;
 
-  if (extracted) {
+  const payload = extractSharePayload({
+    addUrl: params.get("addUrl") || "",
+    url: params.get("url") || "",
+    text: params.get("text") || "",
+    title: params.get("title") || "",
+  });
+  const nextMeta = payload.title || payload.text ? { title: payload.title, text: payload.text } : null;
+
+  if (payload.url || hasSharedImageParam || nextMeta) {
     try {
-      sessionStorage.setItem(SHARE_STORAGE_KEY, extracted);
+      if (payload.url) {
+        sessionStorage.setItem(SHARE_STORAGE_KEY, payload.url);
+      } else {
+        sessionStorage.removeItem(SHARE_STORAGE_KEY);
+      }
+      if (nextMeta) {
+        sessionStorage.setItem(SHARE_META_STORAGE_KEY, JSON.stringify(nextMeta));
+      } else {
+        sessionStorage.removeItem(SHARE_META_STORAGE_KEY);
+      }
+      if (hasSharedImageParam) {
+        sessionStorage.setItem(SHARE_IMAGE_FLAG_KEY, "1");
+      } else {
+        sessionStorage.removeItem(SHARE_IMAGE_FLAG_KEY);
+      }
     } catch {
       // ignore storage failure
     }
-    return { url: extracted, cameFromUrlParams: hasShareRoute };
+    return {
+      url: payload.url,
+      meta: nextMeta,
+      hasSharedImage: hasSharedImageParam,
+      cameFromUrlParams: hasShareRoute,
+    };
   }
 
   try {
-    const saved = sessionStorage.getItem(SHARE_STORAGE_KEY) || "";
-    return { url: saved, cameFromUrlParams: hasShareRoute };
+    const savedUrl = sessionStorage.getItem(SHARE_STORAGE_KEY) || "";
+    const savedMeta = readStoredShareMeta();
+    const savedImageFlag = sessionStorage.getItem(SHARE_IMAGE_FLAG_KEY) === "1";
+    return {
+      url: savedUrl,
+      meta: savedMeta,
+      hasSharedImage: savedImageFlag,
+      cameFromUrlParams: hasShareRoute,
+    };
   } catch {
-    return { url: "", cameFromUrlParams: hasShareRoute };
+    return { url: "", meta: null, hasSharedImage: false, cameFromUrlParams: hasShareRoute };
   }
 };
 
@@ -69,6 +120,67 @@ const MainApp = () => {
 
   const [shareInit] = useState(() => getInitialPendingShare());
   const [pendingShareUrl, setPendingShareUrl] = useState(shareInit.url);
+  const [pendingShareMeta, setPendingShareMeta] = useState(shareInit.meta);
+  const [pendingSharedImageFlag, setPendingSharedImageFlag] = useState(shareInit.hasSharedImage);
+  const [sharedImageState, setSharedImageState] = useState(() => ({
+    resolved: !shareInit.hasSharedImage,
+    file: null,
+  }));
+
+  useEffect(() => {
+    if (!pendingSharedImageFlag) return undefined;
+    let cancelled = false;
+    if (typeof caches === "undefined") {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        setPendingSharedImageFlag(false);
+        setSharedImageState({ resolved: true, file: null });
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    caches
+      .open(SHARE_CACHE_NAME)
+      .then((cache) => cache.match(SHARED_IMAGE_CACHE_PATH))
+      .then(async (res) => {
+        if (!res) {
+          throw new Error("Shared image not found in cache");
+        }
+        const blob = await res.blob();
+        const encodedName = res.headers.get("X-Share-Filename") || "";
+        let fileName = "shared-screenshot.png";
+        try {
+          if (encodedName) {
+            fileName = decodeURIComponent(encodedName) || fileName;
+          }
+        } catch {
+          // keep default filename
+        }
+        const file = new File([blob], fileName, {
+          type: blob.type || res.headers.get("Content-Type") || "image/png",
+        });
+        if (!cancelled) {
+          setSharedImageState({ resolved: true, file });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPendingSharedImageFlag(false);
+          setSharedImageState({ resolved: true, file: null });
+          try {
+            sessionStorage.removeItem(SHARE_IMAGE_FLAG_KEY);
+          } catch {
+            // ignore
+          }
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingSharedImageFlag]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -119,10 +231,21 @@ const MainApp = () => {
 
   const clearPendingShare = useCallback(() => {
     setPendingShareUrl("");
+    setPendingShareMeta(null);
+    setPendingSharedImageFlag(false);
+    setSharedImageState({ resolved: true, file: null });
     try {
       sessionStorage.removeItem(SHARE_STORAGE_KEY);
+      sessionStorage.removeItem(SHARE_META_STORAGE_KEY);
+      sessionStorage.removeItem(SHARE_IMAGE_FLAG_KEY);
     } catch {
       // ignore storage failure
+    }
+    if (typeof caches !== "undefined") {
+      caches
+        .open(SHARE_CACHE_NAME)
+        .then((cache) => cache.delete(SHARED_IMAGE_CACHE_PATH))
+        .catch(() => {});
     }
   }, []);
 
@@ -137,8 +260,13 @@ const MainApp = () => {
     setDeferredPrompt(null);
   }, [deferredPrompt]);
 
-  const effectiveDialogOpen = isDialogOpen || Boolean(user && pendingShareUrl);
+  const pendingSharedImageFile = sharedImageState.file;
+  const effectiveDialogOpen =
+    isDialogOpen ||
+    Boolean(user && sharedImageState.resolved && (pendingShareUrl || pendingSharedImageFile));
   const effectiveInitialUrl = user && pendingShareUrl ? pendingShareUrl : "";
+  const effectiveInitialShareMeta = user && pendingShareMeta ? pendingShareMeta : null;
+  const effectiveInitialSharedImage = user && pendingSharedImageFile ? pendingSharedImageFile : null;
 
   const handleCloseAddDialog = useCallback(() => {
     setIsDialogOpen(false);
@@ -182,10 +310,12 @@ const MainApp = () => {
             <h1 className="login-title">Oh My Scrap</h1>
             <p className="login-tagline">{t("auth.tagline")}</p>
 
-            {pendingShareUrl && (
+            {(pendingShareUrl || pendingSharedImageFlag) && (
               <div className="login-share-notice">
                 <Share2 size={14} style={{ flexShrink: 0, color: "var(--accent-color)" }} />
-                <span>{t("auth.sharedLinkReady")}</span>
+                <span>
+                  {pendingSharedImageFlag ? t("auth.sharedImageReady") : t("auth.sharedLinkReady")}
+                </span>
               </div>
             )}
 
@@ -422,8 +552,10 @@ const MainApp = () => {
       <AnimatePresence>
         {effectiveDialogOpen && (
           <AddScrapDialog
-            key={`add-scrap-dialog-${effectiveInitialUrl || "manual"}`}
+            key={`add-scrap-dialog-${effectiveInitialUrl || (effectiveInitialSharedImage ? "shared-image" : "manual")}`}
             initialUrl={effectiveInitialUrl}
+            initialShareMeta={effectiveInitialShareMeta}
+            initialSharedImage={effectiveInitialSharedImage}
             onClose={handleCloseAddDialog}
             onViewExisting={(existing) => {
               if (existing?.id) {

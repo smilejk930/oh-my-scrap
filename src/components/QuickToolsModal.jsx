@@ -18,7 +18,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
 
   const bookmarkletCode = useMemo(() => {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://ohmyscrap.app";
-    return `javascript:(function(){window.open('${origin}/?addUrl='+encodeURIComponent(location.href),'_blank');})();`;
+    return `javascript:(function(){window.open('${origin}/?addUrl='+encodeURIComponent(location.href)+'&title='+encodeURIComponent((document.title||'').slice(0,200)),'_blank');})();`;
   }, []);
 
   useEffect(() => {

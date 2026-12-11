@@ -91,6 +91,104 @@ export const openSafeUrl = (rawUrl) => {
   window.open(safeUrl, "_blank", "noopener,noreferrer");
 };
 
+// 도메인별 태그·표시명·콘텐츠 타입 힌트(호스트 길이/구체성 우선 매칭을 위해 구체적 서브도메인을 상단에 배치)
+const KNOWN_SITE_RULES = [
+  { host: "search.shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "smartstore.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "brand.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "map.naver.com", tag: "Place", label: "Naver Map", contentTypeHint: "place" },
+  { host: "place.map.kakao.com", tag: "Place", label: "KakaoMap", contentTypeHint: "place" },
+  { host: "oliveyoung.co.kr", tag: "OliveYoung", label: "OliveYoung", contentTypeHint: "product" },
+  { host: "musinsa.com", tag: "Musinsa", label: "Musinsa", contentTypeHint: "product" },
+  { host: "coupang.com", tag: "Coupang", label: "Coupang", contentTypeHint: "product" },
+  { host: "daangn.com", tag: "Karrot", label: "Karrot", contentTypeHint: "product" },
+  { host: "29cm.co.kr", tag: "29CM", label: "29CM", contentTypeHint: "product" },
+  { host: "kream.co.kr", tag: "KREAM", label: "KREAM", contentTypeHint: "product" },
+  { host: "amazon.co.jp", tag: "Amazon", label: "Amazon", contentTypeHint: "product" },
+  { host: "amazon.com", tag: "Amazon", label: "Amazon", contentTypeHint: "product" },
+  { host: "amzn.to", tag: "Amazon", label: "Amazon", contentTypeHint: "product" },
+  { host: "threads.net", tag: "Threads", label: "Threads", contentTypeHint: null },
+  { host: "threads.com", tag: "Threads", label: "Threads", contentTypeHint: null },
+  { host: "instagram.com", tag: "Instagram", label: "Instagram", contentTypeHint: null },
+  { host: "github.com", tag: "GitHub", label: "GitHub", contentTypeHint: "tech" },
+  { host: "medium.com", tag: "Medium", label: "Medium", contentTypeHint: null },
+  { host: "twitter.com", tag: "Twitter", label: "Twitter", contentTypeHint: null },
+  { host: "x.com", tag: "X", label: "X", contentTypeHint: null },
+  { host: "reddit.com", tag: "Reddit", label: "Reddit", contentTypeHint: null },
+  { host: "linkedin.com", tag: "LinkedIn", label: "LinkedIn", contentTypeHint: null },
+  { host: "notion.so", tag: "Notion", label: "Notion", contentTypeHint: null },
+  { host: "velog.io", tag: "Velog", label: "Velog", contentTypeHint: "tech" },
+  { host: "tistory.com", tag: "Tistory", label: "Tistory", contentTypeHint: null },
+  { host: "naver.com", tag: "Naver", label: "Naver", contentTypeHint: null },
+];
+
+export const getSiteMetadata = (url) => {
+  try {
+    const parsed = new URL(url);
+    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    for (const rule of KNOWN_SITE_RULES) {
+      if (hostname === rule.host || hostname.endsWith(`.${rule.host}`)) {
+        if (hostname === "search.shopping.naver.com" && parsed.pathname.startsWith("/book/")) {
+          return { ...rule, label: "Naver Book" };
+        }
+        return { tag: rule.tag, label: rule.label, contentTypeHint: rule.contentTypeHint };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const stripUrlsFromShareText = (raw) => {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  return raw
+    .replace(/https?:\/\/[^\s<>"']+/gi, " ")
+    .replace(/\(\s*\)|\[\s*\]/g, " ")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+};
+
+/**
+ * OS 공유 인텐트, PWA Share Target, 클립보드 다중 행 텍스트에서 URL과 동반 제목·설명 텍스트를 분리·보존합니다.
+ */
+export const extractSharePayload = ({ addUrl = "", url = "", text = "", title = "" } = {}) => {
+  const extractedUrl =
+    extractFirstUrl(addUrl) ||
+    extractFirstUrl(url) ||
+    extractFirstUrl(text) ||
+    extractFirstUrl(title) ||
+    "";
+
+  let cleanTitle = stripUrlsFromShareText(title).replace(/\s+/g, " ").trim().slice(0, 300);
+  let cleanText = stripUrlsFromShareText(text).slice(0, 2000);
+
+  if (!cleanTitle && cleanText) {
+    const lines = cleanText.split("\n").map((l) => l.trim()).filter(Boolean);
+    const candidate = lines.find((line) => !/^\d+$/.test(line) && line.length >= 2);
+    if (candidate) {
+      cleanTitle = candidate.slice(0, 120);
+      if (lines.length === 1 && cleanText === cleanTitle) {
+        cleanText = "";
+      }
+    }
+  }
+
+  if (cleanTitle && cleanText && cleanText === cleanTitle) {
+    cleanText = "";
+  }
+
+  return {
+    url: extractedUrl,
+    title: cleanTitle,
+    text: cleanText,
+  };
+};
+
 // AI/비-AI 경로와 무관하게 호스트네임만으로 태그를 강제하고 싶은 사이트.
 // 도메인에서 추출한 도메인 파트("Hada")가 사이트의 통용 명칭("GeekNews")과 다른 경우에 사용.
 export const FORCED_SITE_TAGS = {
@@ -130,18 +228,10 @@ export const generateBasicTags = (url, isYoutubeVideo) => {
   if (isYoutubeVideo) return ["YouTube", "Video"];
   const forced = getForcedSiteTag(url);
   if (forced) return [forced];
+  const siteMeta = getSiteMetadata(url);
+  if (siteMeta?.tag) return [siteMeta.tag];
   try {
     const hostname = new URL(url).hostname.replace(/^www\./, "");
-    const knownDomains = {
-      "github.com": "GitHub", "medium.com": "Medium",
-      "twitter.com": "Twitter", "x.com": "X",
-      "reddit.com": "Reddit", "instagram.com": "Instagram",
-      "linkedin.com": "LinkedIn", "notion.so": "Notion",
-      "velog.io": "Velog", "tistory.com": "Tistory",
-      "naver.com": "Naver",
-    };
-    const known = knownDomains[hostname];
-    if (known) return [known];
     const parts = hostname.split(".");
     const meaningless = new Set(["blog", "www", "app", "m", "news", "shop"]);
     const fallbackIdx = parts.length >= 2 ? parts.length - 2 : 0;
@@ -245,31 +335,127 @@ const isAntiBotInterstitial = (text) => {
          /cf-browser-verification/i.test(text);
 };
 
-// 3단계: 모든 본문 추출이 차단/실패했을 때 URL 자체에서 최소 정보를 복원해 저장을 보장한다.
-const buildFallbackScrap = (url, language = "en") => {
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GENERIC_PATH_SEGMENTS = new Set([
+  "product", "products", "goods", "item", "items", "catalog", "detail", "details",
+  "view", "index", "main", "home", "p", "dp", "vp", "app", "mobile", "m", "web",
+  "share", "post", "posts", "reel", "reels", "status", "watch", "book", "books",
+  "shop", "store",
+]);
+const QUERY_HINT_KEYS = [
+  "query", "q", "keyword", "search", "searchkeyword", "k", "title", "name", "itemname", "goodsname",
+];
+
+const isMeaninglessPathSegment = (segment) => {
+  const clean = typeof segment === "string" ? segment.trim() : "";
+  if (!clean || clean.length < 2) return true;
+  if (/^\d+$/.test(clean)) return true;
+  if (/^[0-9a-f]{16,}$/i.test(clean) || UUID_REGEX.test(clean)) return true;
+  if (GENERIC_PATH_SEGMENTS.has(clean.toLowerCase())) return true;
+  return false;
+};
+
+const extractQueryTitleHint = (urlObj) => {
+  try {
+    const paramMap = new Map();
+    for (const [key, val] of urlObj.searchParams.entries()) {
+      const lower = key.toLowerCase();
+      if (!paramMap.has(lower) && val) {
+        paramMap.set(lower, val);
+      }
+    }
+    for (const key of QUERY_HINT_KEYS) {
+      const raw = paramMap.get(key);
+      if (!raw) continue;
+      const cleaned = raw.replace(/\s+/g, " ").trim();
+      if (
+        cleaned.length >= 2 &&
+        !/^\d+$/.test(cleaned) &&
+        !/^https?:\/\//i.test(cleaned)
+      ) {
+        return cleaned.slice(0, 120);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const findMeaningfulPathSegment = (urlObj) => {
+  try {
+    const segments = urlObj.pathname.split("/").filter(Boolean);
+    for (let i = segments.length - 1; i >= 0; i -= 1) {
+      let decoded = segments[i];
+      try {
+        decoded = decodeURIComponent(segments[i]);
+      } catch {
+        // keep original on malformed percent-encoding
+      }
+      const cleaned = decoded
+        .replace(/\.(?:html?|php|aspx?|jsp)$/i, "")
+        .replace(/[-_]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!isMeaninglessPathSegment(cleaned)) {
+        return cleaned.slice(0, 120);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+// 3단계: 모든 본문 추출이 차단/실패했을 때 공유 텍스트와 URL 메타에서 최소 정보를 복원해 저장을 보장한다.
+const buildFallbackScrap = (url, language = "en", shareContext = null) => {
   const isYoutube = url.includes("youtube.com") || url.includes("youtu.be");
   const ytMatch = url.match(YT_ID_REGEX);
   const ghRepo = extractGithubOwnerRepo(url);
   const notionTitle = extractNotionPageTitle(url);
+  const siteMeta = getSiteMetadata(url);
 
-  let title = translate(language, "common.untitled");
-  if (notionTitle) {
+  let hostname = "";
+  let queryHint = null;
+  let meaningfulSegment = null;
+  try {
+    const u = new URL(url);
+    hostname = u.hostname.replace(/^www\./, "");
+    queryHint = extractQueryTitleHint(u);
+    meaningfulSegment = findMeaningfulPathSegment(u);
+  } catch {
+    hostname = "";
+  }
+
+  const siteLabel = siteMeta?.label || hostname || translate(language, "common.untitled");
+  const rawShareTitle =
+    typeof shareContext?.title === "string"
+      ? shareContext.title.replace(/https?:\/\/[^\s<>"']+/gi, "").replace(/\s+/g, " ").trim()
+      : "";
+  const shareTitle =
+    rawShareTitle && !/^\d+$/.test(rawShareTitle) ? rawShareTitle.slice(0, 300) : "";
+  const shareText =
+    typeof shareContext?.text === "string"
+      ? shareContext.text.replace(/https?:\/\/[^\s<>"']+/gi, " ").replace(/\s+/g, " ").trim().slice(0, 2000)
+      : "";
+
+  let title = translate(language, "service.fallbackSiteTitle", { site: siteLabel });
+  let hasMeaningfulTitle = false;
+  if (shareTitle) {
+    title = shareTitle;
+    hasMeaningfulTitle = true;
+  } else if (notionTitle) {
     title = notionTitle;
+    hasMeaningfulTitle = true;
   } else if (ghRepo) {
     title = `${ghRepo.owner}/${ghRepo.repo}`;
-  } else {
-    try {
-      const u = new URL(url);
-      const segments = u.pathname.split("/").filter(Boolean);
-      const lastSegment = segments.length > 0 ? segments[segments.length - 1] : "";
-      const cleanedSegment = decodeURIComponent(lastSegment)
-        .replace(/\.(?:html?|php|aspx?|jsp)$/i, "")
-        .replace(/[-_]+/g, " ")
-        .trim();
-      title = cleanedSegment || u.hostname.replace(/^www\./, "") || url;
-    } catch {
-      title = url;
-    }
+    hasMeaningfulTitle = true;
+  } else if (queryHint) {
+    title = queryHint;
+    hasMeaningfulTitle = true;
+  } else if (meaningfulSegment) {
+    title = meaningfulSegment;
+    hasMeaningfulTitle = true;
   }
 
   let thumbnail = getGoogleFaviconUrl(url);
@@ -279,17 +465,55 @@ const buildFallbackScrap = (url, language = "en") => {
     thumbnail = `https://opengraph.githubassets.com/1/${ghRepo.owner}/${ghRepo.repo}`;
   }
 
+  const combinedParts = [];
+  if (shareTitle) combinedParts.push(shareTitle);
+  if (shareText && shareText !== shareTitle) combinedParts.push(shareText);
+  const combinedShareText = combinedParts.join("\n").trim();
+
+  if (!isYoutube && combinedShareText.length >= 40) {
+    const content = [
+      siteLabel ? `Site: ${siteLabel}` : "",
+      `URL: ${url}`,
+      `Title: ${title}`,
+      "",
+      combinedShareText,
+    ]
+      .filter((line) => line !== "")
+      .join("\n");
+
+    return {
+      title,
+      thumbnail,
+      content,
+      description: shareText || shareTitle || "",
+      skipAi: false,
+      skipReason: "",
+      contentRestricted: true,
+      usedShareText: true,
+      fallbackSiteLabel: siteLabel,
+      hasMeaningfulTitle,
+      isYoutubeVideo: false,
+      useVideoMultimodal: false,
+      lowResVideo: false,
+      contentTypeHint: siteMeta?.contentTypeHint || null,
+    };
+  }
+
   return {
     title,
     thumbnail,
     content: title,
-    description: "",
+    description: shareText || "",
     skipAi: true,
     skipReason: translate(language, "service.contentRestrictedSkip"),
+    contentRestricted: true,
+    usedShareText: false,
+    fallbackSiteLabel: siteLabel,
+    hasMeaningfulTitle,
     isYoutubeVideo: isYoutube,
     useVideoMultimodal: false,
     lowResVideo: false,
-    contentTypeHint: isYoutube ? "video" : null
+    contentTypeHint: isYoutube ? "video" : siteMeta?.contentTypeHint || null,
   };
 };
 
@@ -403,10 +627,13 @@ export const fetchYoutubeTranscript = async (videoId, language = "en") => {
 /**
  * URL에서 메타데이터(제목, 썸네일) 및 본문 텍스트를 추출합니다.
  * @param {string} url - 스크랩할 대상 URL
- * @param {{ checkDuration?: boolean, language?: string }} [options]
- * @returns {Promise<{title: string, thumbnail: string, content: string, description: string, skipAi: boolean, skipReason: string, isYoutubeVideo: boolean, useVideoMultimodal: boolean, lowResVideo: boolean, contentTypeHint: string|null}>}
+ * @param {{ checkDuration?: boolean, language?: string, shareContext?: { title?: string, text?: string } | null }} [options]
+ * @returns {Promise<{title: string, thumbnail: string, content: string, description: string, skipAi: boolean, skipReason: string, contentRestricted?: boolean, usedShareText?: boolean, fallbackSiteLabel?: string, hasMeaningfulTitle?: boolean, isYoutubeVideo: boolean, useVideoMultimodal: boolean, lowResVideo: boolean, contentTypeHint: string|null}>}
  */
-export const scrapeUrl = async (url, { checkDuration = true, language = "en" } = {}) => {
+export const scrapeUrl = async (
+  url,
+  { checkDuration = true, language = "en", shareContext = null } = {}
+) => {
   let parsedUrl;
   try {
     parsedUrl = new URL(url);
@@ -493,14 +720,18 @@ export const scrapeUrl = async (url, { checkDuration = true, language = "en" } =
         };
       } catch (ytErr) {
         console.warn("[scrapeUrl] YouTube oEmbed failed, falling back to basic info:", ytErr.message);
-        return buildFallbackScrap(url, language);
+        return buildFallbackScrap(url, language, shareContext);
       }
     }
 
     // 1단계 B: GitHub 저장소 루트 / 브랜치 트리 전용 추출기
     const githubRepo = parseGithubRepoUrl(url);
     if (githubRepo) {
-      return await scrapeGithubUrl(url, githubRepo, language);
+      const ghResult = await scrapeGithubUrl(url, githubRepo, language);
+      if (ghResult.skipAi) {
+        return buildFallbackScrap(url, language, shareContext);
+      }
+      return { ...ghResult, contentRestricted: false };
     }
 
     // 2단계: 자체 Cloudflare Workers 프록시 호출 + DOMParser 파싱
@@ -513,7 +744,9 @@ export const scrapeUrl = async (url, { checkDuration = true, language = "en" } =
       doc.querySelector(`meta[name="${property}"]`)?.getAttribute("content");
 
     const rawMetaTitle = getMeta("og:title") || doc.title?.trim() || "";
-    let title = rawMetaTitle || translate(language, "common.untitled");
+    const shareTitleFallback =
+      typeof shareContext?.title === "string" ? shareContext.title.trim() : "";
+    let title = rawMetaTitle || shareTitleFallback || translate(language, "common.untitled");
     let description = (getMeta("og:description") || getMeta("description") || "").trim();
 
     // Notion publish 페이지는 본문/메타가 SSR되지 않아 "Notion | Where teams..." 마케팅 셸이 잡힌다.
@@ -532,7 +765,7 @@ export const scrapeUrl = async (url, { checkDuration = true, language = "en" } =
 
     // 빈 셸이거나 복원 불가능한 Notion 마케팅 셸이면 4단계 최소 정보 폴백으로 전환
     if ((!rawMetaTitle && !description && !bodyText) || (NOTION_SHELL_TITLE_REGEX.test(title) && !notionPageTitle)) {
-      return buildFallbackScrap(url, language);
+      return buildFallbackScrap(url, language, shareContext);
     }
 
     const ogImage = getMeta("og:image");
@@ -562,13 +795,14 @@ export const scrapeUrl = async (url, { checkDuration = true, language = "en" } =
       description,
       skipAi: false,
       skipReason: "",
+      contentRestricted: false,
       isYoutubeVideo: false,
       useVideoMultimodal: false,
       lowResVideo: false,
-      contentTypeHint: null
+      contentTypeHint: getSiteMetadata(url)?.contentTypeHint || null,
     };
   } catch (error) {
     console.warn("[scrapeUrl] All extraction stages failed, using minimal URL fallback:", error);
-    return buildFallbackScrap(url, language);
+    return buildFallbackScrap(url, language, shareContext);
   }
 };

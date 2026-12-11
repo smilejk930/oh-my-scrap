@@ -13,10 +13,11 @@ import {
   ChevronDown,
   Maximize2,
   Minimize2,
+  Image as ImageIcon,
 } from "lucide-react";
 import { format } from "date-fns";
 import { useScraps } from "../context/ScrapContext";
-import { openSafeUrl } from "../services/scraper";
+import { openSafeUrl, sanitizeHttpUrl } from "../services/scraper";
 import { useTranslation } from "../i18n/useTranslation";
 import SmartSummaryView from "./SmartSummaryView";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
@@ -64,7 +65,9 @@ const ScrapDetailPane = ({
 
   const createdAt = scrap.createdAt?.toDate ? scrap.createdAt.toDate() : null;
   const dateStr = createdAt ? format(createdAt, "yyyy.MM.dd") : t("common.justNow");
-  const hostname = getHostname(scrap.url);
+  const hasOriginalUrl = Boolean(sanitizeHttpUrl(scrap.url));
+  const isImageScrap = scrap.sourceType === "image";
+  const hostname = hasOriginalUrl ? getHostname(scrap.url) : "";
   const visibleTags = (scrap.tags || []).filter((tag) => tag && tag.trim());
 
   const handleBodyScroll = (e) => {
@@ -218,22 +221,26 @@ const ScrapDetailPane = ({
                 >
                   <Pencil size={15} />
                 </button>
-                <button
-                  type="button"
-                  className="detail-tool-btn"
-                  onClick={() => setIsReAnalyzeOpen(true)}
-                  title={t("detail.reAnalyzeAiTooltip")}
-                >
-                  <RefreshCw size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="detail-tool-btn"
-                  onClick={handleOpenOriginal}
-                  title={t("common.openOriginal")}
-                >
-                  <ExternalLink size={15} />
-                </button>
+                {hasOriginalUrl && (
+                  <>
+                    <button
+                      type="button"
+                      className="detail-tool-btn"
+                      onClick={() => setIsReAnalyzeOpen(true)}
+                      title={t("detail.reAnalyzeAiTooltip")}
+                    >
+                      <RefreshCw size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="detail-tool-btn"
+                      onClick={handleOpenOriginal}
+                      title={t("common.openOriginal")}
+                    >
+                      <ExternalLink size={15} />
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="detail-tool-btn danger"
@@ -361,25 +368,38 @@ const ScrapDetailPane = ({
                 <>
                   {/* 컴팩트 16:9 가로형 헤더 */}
                   <header className="detail-hero-header">
-                    <button
-                      type="button"
-                      className="detail-hero-thumb-btn"
-                      onClick={handleOpenOriginal}
-                      title={t("common.openOriginal")}
-                      aria-label={t("common.openOriginalNewTab")}
-                    >
-                      <img
-                        src={scrap.thumbnail || "/placeholder.svg"}
-                        alt={scrap.title || "thumbnail"}
-                        className="detail-hero-thumb"
-                        onError={(e) => {
-                          e.target.src = "/placeholder.svg";
-                        }}
-                      />
-                      <span className="detail-hero-thumb-badge" aria-hidden="true">
-                        <ExternalLink size={12} />
-                      </span>
-                    </button>
+                    {hasOriginalUrl ? (
+                      <button
+                        type="button"
+                        className="detail-hero-thumb-btn"
+                        onClick={handleOpenOriginal}
+                        title={t("common.openOriginal")}
+                        aria-label={t("common.openOriginalNewTab")}
+                      >
+                        <img
+                          src={scrap.thumbnail || "/placeholder.svg"}
+                          alt={scrap.title || "thumbnail"}
+                          className={`detail-hero-thumb ${isImageScrap ? "is-screenshot" : ""}`}
+                          onError={(e) => {
+                            e.target.src = "/placeholder.svg";
+                          }}
+                        />
+                        <span className="detail-hero-thumb-badge" aria-hidden="true">
+                          <ExternalLink size={12} />
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="detail-hero-thumb-static">
+                        <img
+                          src={scrap.thumbnail || "/placeholder.svg"}
+                          alt={scrap.title || "thumbnail"}
+                          className={`detail-hero-thumb ${isImageScrap ? "is-screenshot" : ""}`}
+                          onError={(e) => {
+                            e.target.src = "/placeholder.svg";
+                          }}
+                        />
+                      </div>
+                    )}
 
                     <div className="detail-hero-info">
                       <h2 className="detail-hero-title">
@@ -387,7 +407,7 @@ const ScrapDetailPane = ({
                       </h2>
                       <div className="detail-hero-meta">
                         <span>{dateStr}</span>
-                        {hostname && (
+                        {hostname ? (
                           <>
                             <span>·</span>
                             <button
@@ -400,7 +420,15 @@ const ScrapDetailPane = ({
                               <ExternalLink size={11} />
                             </button>
                           </>
-                        )}
+                        ) : isImageScrap ? (
+                          <>
+                            <span>·</span>
+                            <span className="detail-hero-source-badge">
+                              <ImageIcon size={11} aria-hidden="true" />
+                              <span>{t("detail.screenshotSource")}</span>
+                            </span>
+                          </>
+                        ) : null}
                       </div>
                       {visibleTags.length > 0 && (
                         <div className="detail-hero-tags">

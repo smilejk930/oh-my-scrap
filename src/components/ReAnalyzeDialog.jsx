@@ -8,6 +8,7 @@ import {
   applyRequiredTags,
   generateBasicTags,
   extractYoutubeVideoId,
+  sanitizeHttpUrl,
 } from "../services/scraper";
 import {
   analyzeContent,
@@ -39,7 +40,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   }, [analyzing, onClose]);
 
   const handleAnalyze = async () => {
-    if (analyzing) return;
+    if (analyzing || !sanitizeHttpUrl(scrap?.url)) return;
     setAnalyzing(true);
     setErrorMsg("");
     const isYoutubeInput = Boolean(extractYoutubeVideoId(scrap.url));
