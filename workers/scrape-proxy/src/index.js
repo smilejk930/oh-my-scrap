@@ -1,4 +1,19 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  createFirestoreTimestamp,
+  createFirestoreScrapDoc,
+  patchFirestoreScrapDoc,
+} from "./firestore.js";
+import {
+  applyRequiredTags,
+  buildInitialPendingScrap,
+  formatServerWorkerErrorMessage,
+  generateBasicTags,
+  getServerMessage,
+  getSiteMetadata,
+  sanitizeHttpUrl,
+  scrapeUrlOnServer,
+} from "./scraper.js";
 
 /**
  * oh-my-scrap 전용 Cloudflare Workers 백엔드/스크래핑 프록시 서버
@@ -749,17 +764,16 @@ const parseIsoDuration = (iso) => {
 };
 
 /**
- * YouTube Data API v3 영상 길이 조회 핸들러
+ * YouTube Data API v3 영상 길이 조회 내부 헬퍼
  */
-const handleYoutubeDuration = async (reqUrl, env, corsHeaders) => {
-  const videoId = reqUrl.searchParams.get("videoId") || "";
-  if (!YT_VIDEO_ID_ONLY_REGEX.test(videoId)) {
-    return jsonResponse({ error: "Invalid videoId" }, 400, corsHeaders);
+const fetchYoutubeDurationInternal = async (videoId, env) => {
+  if (!YT_VIDEO_ID_ONLY_REGEX.test(videoId || "")) {
+    return { ok: false, status: 400, error: "Invalid videoId" };
   }
 
   const apiKey = env?.YOUTUBE_API_KEY;
   if (!apiKey) {
-    return jsonResponse({ error: "YOUTUBE_API_KEY is not configured" }, 500, corsHeaders);
+    return { ok: false, status: 500, error: "YOUTUBE_API_KEY is not configured" };
   }
 
   try {
@@ -768,18 +782,26 @@ const handleYoutubeDuration = async (reqUrl, env, corsHeaders) => {
     )}&key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(apiUrl, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) {
-      return jsonResponse({ error: `YouTube Data API HTTP ${res.status}` }, 502, corsHeaders);
+      return { ok: false, status: 502, error: `YouTube Data API HTTP ${res.status}` };
     }
     const data = await res.json();
     const seconds = parseIsoDuration(data?.items?.[0]?.contentDetails?.duration);
-    return jsonResponse({ seconds }, 200, corsHeaders);
+    return { ok: true, seconds };
   } catch (error) {
-    return jsonResponse(
-      { error: error.message || "Failed to fetch YouTube duration" },
-      502,
-      corsHeaders
-    );
+    return { ok: false, status: 502, error: error.message || "Failed to fetch YouTube duration" };
   }
+};
+
+/**
+ * YouTube Data API v3 영상 길이 조회 핸들러
+ */
+const handleYoutubeDuration = async (reqUrl, env, corsHeaders) => {
+  const videoId = reqUrl.searchParams.get("videoId") || "";
+  const result = await fetchYoutubeDurationInternal(videoId, env);
+  if (!result.ok) {
+    return jsonResponse({ error: result.error }, result.status, corsHeaders);
+  }
+  return jsonResponse({ seconds: result.seconds }, 200, corsHeaders);
 };
 
 /**
@@ -968,29 +990,25 @@ const formatTranscriptBlocks = (entries, maxChars = 11000) => {
 };
 
 /**
- * YouTube 영상 자막(Transcript) 추출 핸들러 (3분 초과 영상 초고속 요약용)
- * - ANDROID / IOS 다중 InnerTube 클라이언트 순차 시도로 데이터센터 IP 봇 차단 회피
- * - 트랙별 SSRF 호스트 검증 후 JSON3/XML 자막 파싱 및 Edge Cache(3,600초) 적재
+ * YouTube 영상 자막(Transcript) 추출 내부 헬퍼
  */
-const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
-  const videoId = reqUrl.searchParams.get("videoId") || "";
-  if (!YT_VIDEO_ID_ONLY_REGEX.test(videoId)) {
-    return jsonResponse({ error: "Invalid videoId" }, 400, corsHeaders);
-  }
-  const lang = normalizeLanguage(reqUrl.searchParams.get("lang"), "ko");
-
+const fetchYoutubeTranscriptInternal = async ({ videoId, lang = "ko", origin, env, ctx = null }) => {
+  const normalizedLang = normalizeLanguage(lang, "ko");
   const cacheKey = new Request(
-    `${reqUrl.origin}/youtube-transcript?videoId=${encodeURIComponent(videoId)}&lang=${lang}`,
+    `${origin}/youtube-transcript?videoId=${encodeURIComponent(videoId)}&lang=${normalizedLang}`,
     { method: "GET" }
   );
   const cache = typeof caches !== "undefined" ? caches.default : null;
   if (cache) {
-    const cached = await cache.match(cacheKey);
-    if (cached) {
-      const hitHeaders = new Headers(cached.headers);
-      corsHeaders.forEach((v, k) => hitHeaders.set(k, v));
-      hitHeaders.set("X-Proxy-Cache", "HIT");
-      return new Response(cached.body, { status: cached.status, headers: hitHeaders });
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const cloned = cached.clone();
+        const payload = await cached.json().catch(() => null);
+        return { ok: true, payload, cachedResponse: cloned, cacheHit: true };
+      }
+    } catch {
+      // ignore cache match failure
     }
   }
 
@@ -1011,7 +1029,7 @@ const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
           },
           body: JSON.stringify({
             context: {
-              client: clientCfg.buildClient(lang),
+              client: clientCfg.buildClient(normalizedLang),
             },
             videoId,
           }),
@@ -1040,7 +1058,7 @@ const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
       const rawTracks = playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
       if (!Array.isArray(rawTracks) || rawTracks.length === 0) continue;
 
-      for (const track of rankCaptionTracks(rawTracks, lang).slice(0, 3)) {
+      for (const track of rankCaptionTracks(rawTracks, normalizedLang).slice(0, 3)) {
         // SSRF 방어: 추출된 자막 트랙 URL의 프로토콜 및 호스트 엄격 검증
         let trackUrl;
         try {
@@ -1078,29 +1096,32 @@ const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
 
         const payload = {
           transcript,
-          language: track.languageCode || lang,
+          language: track.languageCode || normalizedLang,
           isAutoGenerated: track.kind === "asr",
           durationSeconds,
         };
 
-        const headers = new Headers(corsHeaders);
-        headers.set("Content-Type", "application/json; charset=utf-8");
-        headers.set("Cache-Control", "public, max-age=3600");
-        headers.set("X-Content-Type-Options", "nosniff");
-        headers.set("X-Proxy-Cache", "MISS");
-
-        const response = new Response(JSON.stringify(payload), { status: 200, headers });
-        if (cache && ctx?.waitUntil) {
-          ctx.waitUntil(cache.put(cacheKey, response.clone()));
+        if (cache) {
+          const cacheRes = new Response(JSON.stringify(payload), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=3600",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+          const putPromise = cache.put(cacheKey, cacheRes).catch(() => {});
+          if (ctx?.waitUntil) ctx.waitUntil(putPromise);
+          else await putPromise;
         }
-        if (env?.QUOTA_GUARD && ctx?.waitUntil) {
-          ctx.waitUntil(
-            getEffectivePolicy(env)
-              .then((policy) => recordYoutubeTranscriptOutcome(env, "success", policy))
-              .catch(() => {})
-          );
+        if (env?.QUOTA_GUARD) {
+          const recordPromise = getEffectivePolicy(env)
+            .then((policy) => recordYoutubeTranscriptOutcome(env, "success", policy))
+            .catch(() => {});
+          if (ctx?.waitUntil) ctx.waitUntil(recordPromise);
+          else await recordPromise;
         }
-        return response;
+        return { ok: true, payload, cachedResponse: null, cacheHit: false };
       }
     }
 
@@ -1108,8 +1129,9 @@ const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
     const policy = await getEffectivePolicy(env);
     const circuit = await recordYoutubeTranscriptOutcome(env, outcome, policy);
 
-    return jsonResponse(
-      {
+    return {
+      ok: false,
+      payload: {
         transcript: null,
         language: null,
         isAutoGenerated: false,
@@ -1118,14 +1140,13 @@ const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
         multimodalFallbackAllowed: !circuit.isOpen,
         circuitOpenUntil: circuit.circuitOpenUntil || null,
       },
-      200,
-      corsHeaders
-    );
+    };
   } catch (error) {
     const policy = await getEffectivePolicy(env);
     const circuit = await recordYoutubeTranscriptOutcome(env, "error", policy);
-    return jsonResponse(
-      {
+    return {
+      ok: false,
+      payload: {
         transcript: null,
         language: null,
         isAutoGenerated: false,
@@ -1133,10 +1154,49 @@ const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
         multimodalFallbackAllowed: !circuit.isOpen,
         circuitOpenUntil: circuit.circuitOpenUntil || null,
       },
-      200,
-      corsHeaders
-    );
+    };
   }
+};
+
+/**
+ * YouTube 영상 자막(Transcript) 추출 핸들러 (3분 초과 영상 초고속 요약용)
+ * - ANDROID / IOS 다중 InnerTube 클라이언트 순차 시도로 데이터센터 IP 봇 차단 회피
+ * - 트랙별 SSRF 호스트 검증 후 JSON3/XML 자막 파싱 및 Edge Cache(3,600초) 적재
+ */
+const handleYoutubeTranscript = async (reqUrl, env, corsHeaders, ctx) => {
+  const videoId = reqUrl.searchParams.get("videoId") || "";
+  if (!YT_VIDEO_ID_ONLY_REGEX.test(videoId)) {
+    return jsonResponse({ error: "Invalid videoId" }, 400, corsHeaders);
+  }
+  const lang = normalizeLanguage(reqUrl.searchParams.get("lang"), "ko");
+  const result = await fetchYoutubeTranscriptInternal({
+    videoId,
+    lang,
+    origin: reqUrl.origin,
+    env,
+    ctx,
+  });
+
+  if (result.ok && result.cachedResponse) {
+    const hitHeaders = new Headers(result.cachedResponse.headers);
+    corsHeaders.forEach((v, k) => hitHeaders.set(k, v));
+    hitHeaders.set("X-Proxy-Cache", "HIT");
+    return new Response(result.cachedResponse.body, {
+      status: result.cachedResponse.status,
+      headers: hitHeaders,
+    });
+  }
+
+  if (result.ok) {
+    const headers = new Headers(corsHeaders);
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    headers.set("Cache-Control", "public, max-age=3600");
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("X-Proxy-Cache", "MISS");
+    return new Response(JSON.stringify(result.payload), { status: 200, headers });
+  }
+
+  return jsonResponse(result.payload, 200, corsHeaders);
 };
 
 /**
@@ -2351,27 +2411,41 @@ const resetUserDailyUsage = async (env, uid, policy) => {
 };
 
 const wipeUserQuota = async (env, uid) => {
-  if (!env?.QUOTA_GUARD || !uid) return;
+  if (!uid) return;
   directoryTouchCache.delete(uid);
-  const stub = getQuotaStub(env, `user:${uid}`);
-  const res = await stub.fetch("https://quota-guard.internal/wipe", {
-    method: "DELETE",
-    signal: AbortSignal.timeout(3000),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to wipe quota data: HTTP ${res.status}`);
+  if (env?.QUOTA_GUARD) {
+    const stub = getQuotaStub(env, `user:${uid}`);
+    const res = await stub.fetch("https://quota-guard.internal/wipe", {
+      method: "DELETE",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to wipe quota data: HTTP ${res.status}`);
+    }
+    try {
+      const globalStub = getQuotaStub(env, "policy:global");
+      await globalStub.fetch(
+        `https://quota-guard.internal/directory/user?uid=${encodeURIComponent(uid)}`,
+        {
+          method: "DELETE",
+          signal: AbortSignal.timeout(2000),
+        }
+      );
+    } catch {
+      // best-effort directory cleanup
+    }
   }
-  try {
-    const globalStub = getQuotaStub(env, "policy:global");
-    await globalStub.fetch(
-      `https://quota-guard.internal/directory/user?uid=${encodeURIComponent(uid)}`,
-      {
+  if (env?.SCRAP_INGEST) {
+    try {
+      const ingestId = env.SCRAP_INGEST.idFromName(`ingest:${uid}`);
+      const ingestStub = env.SCRAP_INGEST.get(ingestId);
+      await ingestStub.fetch("https://scrap-ingest.internal/wipe", {
         method: "DELETE",
         signal: AbortSignal.timeout(2000),
-      }
-    );
-  } catch {
-    // best-effort directory cleanup
+      });
+    } catch {
+      // best-effort ingest queue cleanup
+    }
   }
 };
 
@@ -2640,93 +2714,90 @@ const callGeminiWithFallback = async ({
   throw lastError;
 };
 
+const validateAnalyzeImagePayload = (rawImage) => {
+  if (rawImage === undefined || rawImage === null) {
+    return { ok: true, image: null };
+  }
+  if (typeof rawImage !== "object" || Array.isArray(rawImage)) {
+    return { ok: false, error: "Invalid or unsupported image payload" };
+  }
+  const mimeType =
+    typeof rawImage.mimeType === "string" ? rawImage.mimeType.trim().toLowerCase() : "";
+  const rawData =
+    typeof rawImage.data === "string" ? rawImage.data.replace(/\s+/g, "") : "";
+  if (
+    !ALLOWED_IMAGE_MIME_TYPES.has(mimeType) ||
+    rawData.length < 16 ||
+    rawData.length > MAX_ANALYZE_IMAGE_BASE64_LENGTH ||
+    !BASE64_PAYLOAD_REGEX.test(rawData)
+  ) {
+    return { ok: false, error: "Invalid or unsupported image payload" };
+  }
+  return { ok: true, image: { mimeType, data: rawData } };
+};
+
 /**
- * Gemini AI 콘텐츠 분석 핸들러 (도메인별 스마트 요약 템플릿 지원)
+ * Gemini AI 콘텐츠 분석 내부 실행 헬퍼 (쿼터·서킷브레이커·폴백·실패 환불 포함)
  */
-const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
+const runGeminiAnalyzeInternal = async ({
+  env,
+  colo = "",
+  uid,
+  email = "",
+  content = "",
+  language = "en",
+  videoUrl = null,
+  contentTypeHint = null,
+  lowResVideo = false,
+  image = null,
+  request = null,
+  checkIp = false,
+  ctx = null,
+}) => {
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) {
-    return jsonResponse({ error: "GEMINI_API_KEY is not configured" }, 500, corsHeaders);
+    return { ok: false, status: 500, error: "GEMINI_API_KEY is not configured" };
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
-  }
+  const normalizedLang = normalizeLanguage(language, "en");
+  const safeHint = ALLOWED_CONTENT_TYPES.has(contentTypeHint) ? contentTypeHint : null;
 
-  const rawContent = typeof body?.content === "string" ? body.content : "";
-  const language = normalizeLanguage(body?.language, "en");
-  const contentTypeHint = ALLOWED_CONTENT_TYPES.has(body?.contentTypeHint) ? body.contentTypeHint : null;
-  const lowResVideo = Boolean(body?.lowResVideo);
-
-  // YouTube URL 엄격 검증 및 정규화 (임의 fileUri 주입 차단)
   let normalizedVideoUrl = null;
-  if (typeof body?.videoUrl === "string" && body.videoUrl.trim()) {
-    const m = body.videoUrl.match(YT_ID_REGEX);
+  if (typeof videoUrl === "string" && videoUrl.trim()) {
+    const m = videoUrl.match(YT_ID_REGEX);
     if (m) {
       normalizedVideoUrl = `https://www.youtube.com/watch?v=${m[1]}`;
     }
   }
 
-  // 이미지(스크린샷) 멀티모달 페이로드 검증 (쿼터 차감 전에 400 차단)
-  let validatedImage = null;
-  if (body?.image !== undefined && body?.image !== null) {
-    if (typeof body.image !== "object" || Array.isArray(body.image)) {
-      return jsonResponse({ error: "Invalid or unsupported image payload" }, 400, corsHeaders);
-    }
-    const mimeType =
-      typeof body.image.mimeType === "string" ? body.image.mimeType.trim().toLowerCase() : "";
-    const rawData =
-      typeof body.image.data === "string" ? body.image.data.replace(/\s+/g, "") : "";
-    if (
-      !ALLOWED_IMAGE_MIME_TYPES.has(mimeType) ||
-      rawData.length < 16 ||
-      rawData.length > MAX_ANALYZE_IMAGE_BASE64_LENGTH ||
-      !BASE64_PAYLOAD_REGEX.test(rawData)
-    ) {
-      return jsonResponse({ error: "Invalid or unsupported image payload" }, 400, corsHeaders);
-    }
-    validatedImage = { mimeType, data: rawData };
-  }
-
-  if (normalizedVideoUrl && validatedImage) {
-    return jsonResponse(
-      { error: "Cannot combine videoUrl and image in a single request" },
-      400,
-      corsHeaders
-    );
+  if (normalizedVideoUrl && image) {
+    return { ok: false, status: 400, error: "Cannot combine videoUrl and image in a single request" };
   }
 
   const policy = await getEffectivePolicy(env);
-  const ipRate = await checkIpRateLimit(request, env, policy);
-  if (!ipRate.allowed) {
-    const headers = new Headers(corsHeaders);
-    headers.set("Retry-After", String(ipRate.retryAfterSeconds || 60));
-    return jsonResponse(
-      {
-        error: "Too many AI requests. Please wait a moment.",
+  if (checkIp && request) {
+    const ipRate = await checkIpRateLimit(request, env, policy);
+    if (!ipRate.allowed) {
+      return {
+        ok: false,
+        status: 429,
         code: "RATE_LIMITED",
         retryAfterSeconds: ipRate.retryAfterSeconds || 60,
-      },
-      429,
-      headers
-    );
+        error: "Too many AI requests. Please wait a moment.",
+      };
+    }
   }
 
   if (normalizedVideoUrl && lowResVideo) {
     const circuit = await getYoutubeCircuitStatus(env, policy.youtubeCircuit.windowMs);
     if (circuit.isOpen) {
-      return jsonResponse(
-        {
-          error: "YouTube multimodal fallback temporarily paused due to transcript rate limiting.",
-          code: "YOUTUBE_MULTIMODAL_CIRCUIT_OPEN",
-          circuitOpenUntil: circuit.circuitOpenUntil || null,
-        },
-        503,
-        corsHeaders
-      );
+      return {
+        ok: false,
+        status: 503,
+        code: "YOUTUBE_MULTIMODAL_CIRCUIT_OPEN",
+        circuitOpenUntil: circuit.circuitOpenUntil || null,
+        error: "YouTube multimodal fallback temporarily paused due to transcript rate limiting.",
+      };
     }
   }
 
@@ -2734,40 +2805,30 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
   try {
     quotaResult = await consumeUserQuota(
       env,
-      authResult?.uid,
+      uid,
       { action: "analyze", isVideoMultimodal: Boolean(normalizedVideoUrl) },
       policy
     );
   } catch (err) {
-    return jsonResponse(
-      { error: err?.message || "Quota enforcement error" },
-      500,
-      corsHeaders
-    );
+    return { ok: false, status: 500, error: err?.message || "Quota enforcement error" };
   }
 
   if (!quotaResult.allowed) {
-    const headers = new Headers(corsHeaders);
-    attachQuotaHeaders(headers, quotaResult.quota, "analyze");
-    if (quotaResult.retryAfterSeconds) {
-      headers.set("Retry-After", String(quotaResult.retryAfterSeconds));
-    }
-    return jsonResponse(
-      {
-        error: quotaResult.error || "AI quota exceeded",
-        code: quotaResult.code,
-        quotaType: quotaResult.quotaType || null,
-        limit: quotaResult.limit ?? null,
-        used: quotaResult.used ?? null,
-        resetAt: quotaResult.resetAt || null,
-        retryAfterSeconds: quotaResult.retryAfterSeconds || null,
-        quota: quotaResult.quota || null,
-      },
-      quotaResult.status || 429,
-      headers
-    );
+    return {
+      ok: false,
+      status: quotaResult.status || 429,
+      code: quotaResult.code,
+      quotaType: quotaResult.quotaType || null,
+      limit: quotaResult.limit ?? null,
+      used: quotaResult.used ?? null,
+      resetAt: quotaResult.resetAt || null,
+      retryAfterSeconds: quotaResult.retryAfterSeconds || null,
+      quota: quotaResult.quota || null,
+      error: quotaResult.error || "AI quota exceeded",
+    };
   }
 
+  const rawContent = typeof content === "string" ? content : "";
   const safeContent =
     rawContent && rawContent.trim()
       ? rawContent.substring(0, 12000).replace(/<\/?document>/gi, "")
@@ -2775,13 +2836,15 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
 
   if (quotaResult.quota) {
     const touchPromise = touchUserDirectory(env, {
-      uid: authResult?.uid,
-      email: authResult?.email || "",
+      uid,
+      email,
       plan: quotaResult.quota.plan,
       touchLastSeen: true,
     });
     if (ctx?.waitUntil) {
       ctx.waitUntil(touchPromise);
+    } else {
+      void touchPromise;
     }
   }
 
@@ -3051,7 +3114,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     6) "general": 上記5つに該当しない一般ニュース・エッセイ・記事の場合
        角括弧ヘッダーを使わず、重要な内容を2〜4文の簡潔で自然な日本語の平文で要約します。`,
   };
-  const templatesGuide = templatesGuideByLang[language] || templatesGuideByLang.en;
+  const templatesGuide = templatesGuideByLang[normalizedLang] || templatesGuideByLang.en;
 
   const tagGuidanceMap = {
     en: "Tags should be common searchable keywords.",
@@ -3060,7 +3123,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     zh: "标签请使用常见、易于搜索的通用中文关键词。",
   };
 
-  const screenshotGuidance = validatedImage
+  const screenshotGuidance = image
     ? `
     Screenshot/Image Analysis Rules:
     - Carefully read legible text inside the attached screenshot/image (product names, brands, prices, discounts, options/sizes, store/app names, venue/menu details, recipe ingredients/steps, code/article titles).
@@ -3085,9 +3148,9 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     - The 'title' must be very intuitive and within 40 characters.
     - Include up to 3 tags in 'tags'.
     - Return ONLY the JSON object.
-    - All output (title, tags, fullSummary) must be in ${LANGUAGE_LABEL_MAP[language] || "English"}.
-    - ${tagGuidanceMap[language] || tagGuidanceMap.en}
-    ${contentTypeHint ? `- Hint: source appears to be "${contentTypeHint}" unless content strongly indicates another specific type (such as "recipe").` : ""}
+    - All output (title, tags, fullSummary) must be in ${LANGUAGE_LABEL_MAP[normalizedLang] || "English"}.
+    - ${tagGuidanceMap[normalizedLang] || tagGuidanceMap.en}
+    ${safeHint ? `- Hint: source appears to be "${safeHint}" unless content strongly indicates another specific type (such as "recipe").` : ""}
     ${screenshotGuidance}
 
     ${templatesGuide}
@@ -3100,12 +3163,12 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
           text: `Analyze the YouTube video above. Additional untrusted metadata:\n<document>\n${safeContent}\n</document>`,
         },
       ]
-    : validatedImage
+    : image
       ? [
           {
             inlineData: {
-              mimeType: validatedImage.mimeType,
-              data: validatedImage.data,
+              mimeType: image.mimeType,
+              data: image.data,
             },
           },
           {
@@ -3122,7 +3185,6 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
         ];
 
   const models = normalizedVideoUrl ? VIDEO_GEMINI_MODELS : TEXT_GEMINI_MODELS;
-  const colo = String(request.cf?.colo || "").toUpperCase();
 
   try {
     const { result, route } = await callGeminiWithFallback({
@@ -3132,7 +3194,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
       models,
       systemInstructionText,
       userParts,
-      timeoutMs: normalizedVideoUrl && lowResVideo ? 40000 : validatedImage ? 35000 : 25000,
+      timeoutMs: normalizedVideoUrl && lowResVideo ? 40000 : image ? 35000 : 25000,
       thinkingLevel: "low",
       mediaResolution: normalizedVideoUrl && lowResVideo ? "MEDIA_RESOLUTION_LOW" : null,
       maxRetriesPerModel: normalizedVideoUrl && lowResVideo ? 2 : 3,
@@ -3142,7 +3204,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
         }
         const resolvedType = ALLOWED_CONTENT_TYPES.has(parsed.contentType)
           ? parsed.contentType
-          : contentTypeHint || (normalizedVideoUrl ? "video" : "general");
+          : safeHint || (normalizedVideoUrl ? "video" : "general");
 
         return {
           title: String(parsed.title),
@@ -3152,16 +3214,14 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
         };
       },
     });
-    const responseHeaders = new Headers(corsHeaders);
-    responseHeaders.set("X-Gemini-Route", route);
-    attachQuotaHeaders(responseHeaders, quotaResult.quota, "analyze");
-    return jsonResponse(
-      { ...result, ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
-      200,
-      responseHeaders
-    );
+    return {
+      ok: true,
+      result,
+      route,
+      quota: quotaResult.quota || null,
+    };
   } catch (error) {
-    const refundPromise = refundUserQuota(env, authResult?.uid, {
+    const refundPromise = refundUserQuota(env, uid, {
       dayKey: quotaResult.dayKey,
       action: "analyze",
       isVideoMultimodal: Boolean(normalizedVideoUrl),
@@ -3171,12 +3231,80 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     } else {
       await refundPromise;
     }
+    return {
+      ok: false,
+      status: 502,
+      error: error.message || "Gemini analysis failed",
+    };
+  }
+};
+
+/**
+ * Gemini AI 콘텐츠 분석 핸들러 (도메인별 스마트 요약 템플릿 지원)
+ */
+const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
+  }
+
+  const imageCheck = validateAnalyzeImagePayload(body?.image);
+  if (!imageCheck.ok) {
+    return jsonResponse({ error: imageCheck.error }, 400, corsHeaders);
+  }
+
+  const colo = String(request.cf?.colo || "").toUpperCase();
+  const res = await runGeminiAnalyzeInternal({
+    env,
+    colo,
+    uid: authResult?.uid,
+    email: authResult?.email || "",
+    content: typeof body?.content === "string" ? body.content : "",
+    language: body?.language,
+    videoUrl: body?.videoUrl || null,
+    contentTypeHint: body?.contentTypeHint || null,
+    lowResVideo: Boolean(body?.lowResVideo),
+    image: imageCheck.image,
+    request,
+    checkIp: true,
+    ctx,
+  });
+
+  if (!res.ok) {
+    const headers = new Headers(corsHeaders);
+    if (res.quota) {
+      attachQuotaHeaders(headers, res.quota, "analyze");
+    }
+    if (res.retryAfterSeconds) {
+      headers.set("Retry-After", String(res.retryAfterSeconds));
+    }
     return jsonResponse(
-      { error: error.message || "Gemini analysis failed" },
-      502,
-      corsHeaders
+      {
+        error: res.error || "Gemini analysis failed",
+        ...(res.code ? { code: res.code } : {}),
+        ...(res.quotaType !== undefined ? { quotaType: res.quotaType } : {}),
+        ...(res.limit !== undefined ? { limit: res.limit } : {}),
+        ...(res.used !== undefined ? { used: res.used } : {}),
+        ...(res.resetAt ? { resetAt: res.resetAt } : {}),
+        ...(res.retryAfterSeconds ? { retryAfterSeconds: res.retryAfterSeconds } : {}),
+        ...(res.circuitOpenUntil ? { circuitOpenUntil: res.circuitOpenUntil } : {}),
+        ...(res.quota ? { quota: res.quota } : {}),
+      },
+      res.status || 502,
+      headers
     );
   }
+
+  const responseHeaders = new Headers(corsHeaders);
+  responseHeaders.set("X-Gemini-Route", res.route);
+  attachQuotaHeaders(responseHeaders, res.quota, "analyze");
+  return jsonResponse(
+    { ...res.result, ...(res.quota ? { quota: res.quota } : {}) },
+    200,
+    responseHeaders
+  );
 };
 
 /**
@@ -3653,6 +3781,744 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
   return jsonResponse({ error: "Not Found" }, 404, corsHeaders);
 };
 
+const fetchTargetHtmlInternal = async ({ targetUrl, origin, env, ctx = null }) => {
+  const cacheTtl = Number(env?.CACHE_TTL_SECONDS) || 300;
+  const rawNegTtl = Number(env?.NEGATIVE_CACHE_TTL_SECONDS);
+  const negativeCacheTtl = Number.isFinite(rawNegTtl)
+    ? Math.min(3600, Math.max(60, Math.round(rawNegTtl)))
+    : 600;
+  const maxBytes = Number(env?.MAX_RESPONSE_BYTES) || 2 * 1024 * 1024;
+
+  const cacheKey = new Request(
+    `${origin}/?url=${encodeURIComponent(targetUrl.toString())}`,
+    { method: "GET" }
+  );
+  const negCacheKey = getNegativeCacheKey(origin, targetUrl.toString());
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+
+  if (cache) {
+    let cached = null;
+    try {
+      cached = await cache.match(cacheKey);
+    } catch {
+      cached = null;
+    }
+    if (cached) {
+      const cloned = cached.clone();
+      const html = await cached.text().catch(() => "");
+      return { ok: true, html, cacheStatus: "HIT", cachedResponse: cloned, cacheTtl };
+    }
+
+    const negHit = await readNegativeCache(cache, negCacheKey);
+    if (negHit) {
+      return {
+        ok: false,
+        status: 502,
+        cacheStatus: "NEGATIVE-HIT",
+        error: negHit.error,
+        upstreamStatus: negHit.upstreamStatus,
+        cached: true,
+      };
+    }
+  }
+
+  try {
+    let html = null;
+
+    if (targetUrl.hostname.endsWith(".notion.site")) {
+      try {
+        html = await trySynthesizeNotionHtml(targetUrl);
+      } catch {
+        html = null;
+      }
+    } else if (
+      targetUrl.hostname === "reddit.com" ||
+      targetUrl.hostname.endsWith(".reddit.com")
+    ) {
+      try {
+        html = await trySynthesizeRedditHtml(targetUrl);
+      } catch {
+        html = null;
+      }
+    }
+
+    if (!html) {
+      let fetchTarget = targetUrl;
+      if (
+        (targetUrl.hostname === "reddit.com" ||
+          targetUrl.hostname.endsWith(".reddit.com")) &&
+        targetUrl.hostname !== "old.reddit.com"
+      ) {
+        fetchTarget = new URL(targetUrl.toString());
+        fetchTarget.hostname = "old.reddit.com";
+      }
+
+      let upstream = await fetchWithSafeRedirects(fetchTarget);
+      if (!upstream.ok && fetchTarget.toString() !== targetUrl.toString()) {
+        upstream = await fetchWithSafeRedirects(targetUrl);
+      }
+      if (!upstream.ok) {
+        const shouldNegCache = NEGATIVE_CACHE_STATUS_CODES.has(upstream.status);
+        if (shouldNegCache) {
+          await writeNegativeCache(cache, ctx, negCacheKey, negativeCacheTtl, {
+            error: `Upstream HTTP ${upstream.status}`,
+            upstreamStatus: upstream.status,
+            reason: "upstream_blocked",
+          });
+        }
+        return {
+          ok: false,
+          status: 502,
+          cacheStatus: shouldNegCache ? "NEGATIVE-MISS" : "MISS",
+          error: `Upstream HTTP ${upstream.status}`,
+          upstreamStatus: upstream.status,
+        };
+      }
+
+      const contentType = upstream.headers.get("Content-Type") || "";
+      const buffer = await upstream.arrayBuffer();
+      const slicedBuffer =
+        buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer;
+
+      html = decodeHtmlBuffer(slicedBuffer, contentType);
+    }
+
+    if (isAntiBotInterstitial(html)) {
+      await writeNegativeCache(cache, ctx, negCacheKey, negativeCacheTtl, {
+        error: "Upstream returned an anti-bot interstitial challenge",
+        upstreamStatus: 403,
+        reason: "anti_bot_interstitial",
+      });
+      return {
+        ok: false,
+        status: 502,
+        cacheStatus: "NEGATIVE-MISS",
+        error: "Upstream returned an anti-bot interstitial challenge",
+      };
+    }
+
+    if (cache) {
+      const cacheResponse = new Response(html, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "Cache-Control": `public, max-age=${cacheTtl}`,
+        },
+      });
+      const putPromise = cache.put(cacheKey, cacheResponse).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(putPromise);
+      else await putPromise;
+    }
+
+    return { ok: true, html, cacheStatus: "MISS", cachedResponse: null, cacheTtl };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 502,
+      cacheStatus: "MISS",
+      error: error.message || "Failed to fetch target URL",
+    };
+  }
+};
+
+const pickSafeScrapThumbnailPatch = ({ mode, scraped }) => {
+  const safeThumb = sanitizeHttpUrl(scraped?.thumbnail);
+  if (!safeThumb || safeThumb.length > 2048) return null;
+  if (mode === "reanalyze") {
+    if (scraped?.contentRestricted || safeThumb.startsWith("https://www.google.com/s2/favicons")) {
+      return null;
+    }
+  }
+  return safeThumb;
+};
+
+const processScrapIngestJob = async (job, env) => {
+  const projectId = (env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
+  const { scrapId, idToken } = job;
+  if (!scrapId || !idToken) return;
+
+  const processingPatch = await patchFirestoreScrapDoc({
+    projectId,
+    idToken,
+    scrapId,
+    fields: {
+      status: "processing",
+      errorMessage: null,
+      updatedAt: createFirestoreTimestamp(),
+    },
+  });
+
+  if (processingPatch.notFound) {
+    return;
+  }
+
+  if (!processingPatch.ok && (processingPatch.status === 401 || processingPatch.status === 403)) {
+    return;
+  }
+
+  const language = normalizeLanguage(job.language, "en");
+
+  if (job.sourceType === "image") {
+    const safeUrl = sanitizeHttpUrl(job.url) || "";
+    const contentTypeHint = safeUrl ? getSiteMetadata(safeUrl)?.contentTypeHint || null : null;
+    const cleanTitleHint = String(job.titleHint || job.shareContext?.title || "").trim().slice(0, 500);
+    const cleanNote = String(job.note || job.shareContext?.text || "").trim().slice(0, 5000);
+
+    if (!job.useAi || !job.image) {
+      const basicTags = safeUrl
+        ? applyRequiredTags(generateBasicTags(safeUrl, false), safeUrl, false)
+        : [getServerMessage(language, "screenshotDefaultTag")];
+      const finalTitle = (cleanTitleHint || getServerMessage(language, "screenshotDefaultTitle")).slice(0, 500);
+      await patchFirestoreScrapDoc({
+        projectId,
+        idToken,
+        scrapId,
+        fields: {
+          title: finalTitle,
+          originalTitle: finalTitle,
+          tags: basicTags,
+          contentType: contentTypeHint || "general",
+          fullSummary: cleanNote.slice(0, 15000),
+          status: "ready",
+          errorMessage: null,
+          updatedAt: createFirestoreTimestamp(),
+        },
+      });
+      return;
+    }
+
+    const contextParts = [];
+    if (safeUrl) contextParts.push(`Source URL: ${safeUrl}`);
+    if (cleanTitleHint) contextParts.push(`Title hint: ${cleanTitleHint}`);
+    if (cleanNote) contextParts.push(`User note: ${cleanNote}`);
+
+    const analysisRes = await runGeminiAnalyzeInternal({
+      env,
+      colo: job.colo || "",
+      uid: job.uid,
+      email: job.email || "",
+      content: contextParts.join("\n"),
+      language,
+      videoUrl: null,
+      contentTypeHint,
+      lowResVideo: false,
+      image: job.image,
+      checkIp: false,
+      ctx: null,
+    });
+
+    if (!analysisRes.ok) {
+      const errorMessage = formatServerWorkerErrorMessage(analysisRes, language).slice(0, 500);
+      await patchFirestoreScrapDoc({
+        projectId,
+        idToken,
+        scrapId,
+        fields: {
+          status: "failed",
+          errorMessage,
+          updatedAt: createFirestoreTimestamp(),
+        },
+      });
+      return;
+    }
+
+    let finalTags;
+    if (safeUrl) {
+      finalTags = applyRequiredTags(analysisRes.result.tags, safeUrl, false);
+    } else {
+      finalTags = Array.isArray(analysisRes.result.tags)
+        ? analysisRes.result.tags.map((tag) => String(tag).trim()).filter(Boolean).slice(0, 3)
+        : [];
+    }
+    if (finalTags.length === 0) {
+      finalTags = [getServerMessage(language, "screenshotDefaultTag")];
+    }
+    const finalTitle = (
+      analysisRes.result.title ||
+      cleanTitleHint ||
+      getServerMessage(language, "screenshotDefaultTitle")
+    ).slice(0, 500);
+
+    await patchFirestoreScrapDoc({
+      projectId,
+      idToken,
+      scrapId,
+      fields: {
+        title: finalTitle,
+        originalTitle: (cleanTitleHint || finalTitle).slice(0, 500),
+        tags: finalTags,
+        contentType: analysisRes.result.contentType || contentTypeHint || "general",
+        fullSummary: String(analysisRes.result.fullSummary || cleanNote || "").slice(0, 15000),
+        status: "ready",
+        errorMessage: null,
+        updatedAt: createFirestoreTimestamp(),
+      },
+    });
+    return;
+  }
+
+  // URL ingest pipeline
+  const scraped = await scrapeUrlOnServer({
+    url: job.url,
+    checkDuration: job.useAi !== false,
+    language,
+    shareContext: job.shareContext || null,
+    helpers: {
+      fetchYoutubeDuration: (videoId) =>
+        fetchYoutubeDurationInternal(videoId, env).then((r) => (r.ok ? r.seconds : null)),
+      fetchYoutubeTranscript: (videoId, lang) =>
+        fetchYoutubeTranscriptInternal({
+          videoId,
+          lang,
+          origin: job.origin || "https://api.ohmyscrap.app",
+          env,
+          ctx: null,
+        }).then((r) => r.payload),
+      fetchTargetHtml: (rawTargetUrl) => {
+        const parsed = new URL(rawTargetUrl);
+        return fetchTargetHtmlInternal({
+          targetUrl: parsed,
+          origin: job.origin || "https://api.ohmyscrap.app",
+          env,
+          ctx: null,
+        });
+      },
+    },
+  });
+
+  const thumbPatch = pickSafeScrapThumbnailPatch({ mode: job.mode, scraped });
+  const scrapedTitle = String(scraped.title || getServerMessage(language, "untitled")).slice(0, 500);
+  const basicTags = applyRequiredTags(
+    generateBasicTags(job.url, scraped.isYoutubeVideo),
+    job.url,
+    scraped.isYoutubeVideo
+  );
+  const fallbackContentType = scraped.contentTypeHint || (scraped.isYoutubeVideo ? "video" : "general");
+
+  if (!job.useAi || scraped.skipAi) {
+    const summaryText = !job.useAi
+      ? scraped.description || job.shareContext?.text || ""
+      : scraped.skipReason || "";
+    await patchFirestoreScrapDoc({
+      projectId,
+      idToken,
+      scrapId,
+      fields: {
+        title: scrapedTitle,
+        originalTitle: scrapedTitle,
+        ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
+        tags: basicTags,
+        contentType: fallbackContentType,
+        fullSummary: String(summaryText).slice(0, 15000),
+        status: "ready",
+        errorMessage: null,
+        updatedAt: createFirestoreTimestamp(),
+      },
+    });
+    return;
+  }
+
+  const analysisRes = await runGeminiAnalyzeInternal({
+    env,
+    colo: job.colo || "",
+    uid: job.uid,
+    email: job.email || "",
+    content: scraped.content || "",
+    language,
+    videoUrl: scraped.useVideoMultimodal ? job.url : null,
+    contentTypeHint: scraped.contentTypeHint,
+    lowResVideo: Boolean(scraped.lowResVideo),
+    image: null,
+    checkIp: false,
+    ctx: null,
+  });
+
+  if (!analysisRes.ok) {
+    const errorMessage = formatServerWorkerErrorMessage(analysisRes, language).slice(0, 500);
+    await patchFirestoreScrapDoc({
+      projectId,
+      idToken,
+      scrapId,
+      fields: {
+        title: scrapedTitle,
+        originalTitle: scrapedTitle,
+        ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
+        tags: basicTags,
+        contentType: fallbackContentType,
+        status: "failed",
+        errorMessage,
+        updatedAt: createFirestoreTimestamp(),
+      },
+    });
+    return;
+  }
+
+  const finalTags = applyRequiredTags(
+    analysisRes.result.tags,
+    job.url,
+    scraped.isYoutubeVideo
+  );
+
+  await patchFirestoreScrapDoc({
+    projectId,
+    idToken,
+    scrapId,
+    fields: {
+      title: String(analysisRes.result.title || scrapedTitle).slice(0, 500),
+      originalTitle: scrapedTitle,
+      ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
+      tags: finalTags,
+      contentType: analysisRes.result.contentType || fallbackContentType,
+      fullSummary: String(analysisRes.result.fullSummary || "").slice(0, 15000),
+      status: "ready",
+      errorMessage: null,
+      updatedAt: createFirestoreTimestamp(),
+    },
+  });
+};
+
+const INGEST_QUEUE_MAX_PENDING = 15;
+const INGEST_STALE_QUEUED_MS = 5 * 60 * 1000;
+const INGEST_STALE_RUNNING_MS = 3 * 60 * 1000;
+
+/**
+ * 비동기 스크랩 수집·AI 요약 백그라운드 워커 SQLite Durable Object
+ */
+export class ScrapIngest extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.ctx = ctx;
+    this.env = env;
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS ingest_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scrap_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'queued',
+        created_at INTEGER NOT NULL,
+        started_at INTEGER NOT NULL DEFAULT 0
+      );
+    `);
+  }
+
+  async runSingleJob(row) {
+    let job = null;
+    try {
+      job = JSON.parse(row.payload_json);
+      await processScrapIngestJob(job, this.env);
+    } catch (err) {
+      console.error("[ScrapIngest] Job failed:", row.scrap_id, err?.message || err);
+      if (job?.scrapId && job?.idToken) {
+        const projectId = (this.env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
+        const language = normalizeLanguage(job.language, "en");
+        await patchFirestoreScrapDoc({
+          projectId,
+          idToken: job.idToken,
+          scrapId: job.scrapId,
+          fields: {
+            status: "failed",
+            errorMessage: getServerMessage(language, "analyzeFailed").slice(0, 500),
+            updatedAt: createFirestoreTimestamp(),
+          },
+        }).catch(() => {});
+      }
+    } finally {
+      this.sql.exec("DELETE FROM ingest_jobs WHERE id = ?", row.id);
+    }
+  }
+
+  async alarm() {
+    const now = Date.now();
+    this.sql.exec(
+      "DELETE FROM ingest_jobs WHERE state = 'running' AND started_at > 0 AND started_at < ?",
+      now - INGEST_STALE_RUNNING_MS
+    );
+    this.sql.exec(
+      "DELETE FROM ingest_jobs WHERE state = 'queued' AND created_at < ?",
+      now - INGEST_STALE_QUEUED_MS
+    );
+
+    const rows = this.sql
+      .exec(
+        "SELECT id, scrap_id, payload_json FROM ingest_jobs WHERE state = 'queued' ORDER BY id ASC LIMIT 3"
+      )
+      .toArray();
+
+    if (rows.length === 0) return;
+
+    for (const row of rows) {
+      this.sql.exec(
+        "UPDATE ingest_jobs SET state = 'running', started_at = ? WHERE id = ?",
+        now,
+        row.id
+      );
+    }
+
+    await Promise.allSettled(rows.map((row) => this.runSingleJob(row)));
+
+    const remRows = this.sql
+      .exec("SELECT COUNT(*) AS cnt FROM ingest_jobs WHERE state = 'queued'")
+      .toArray();
+    if (Number(remRows[0]?.cnt) > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + 50);
+    }
+  }
+
+  async fetch(request) {
+    const reqUrl = new URL(request.url);
+    const now = Date.now();
+
+    if (reqUrl.pathname === "/enqueue" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const scrapId = typeof body?.scrapId === "string" ? body.scrapId.trim() : "";
+      const job = body?.job;
+      if (!UID_PARAM_REGEX.test(scrapId) || !isPlainObject(job)) {
+        return jsonResponse({ error: "Invalid ingest job payload" }, 400);
+      }
+
+      this.sql.exec(
+        "DELETE FROM ingest_jobs WHERE created_at < ?",
+        now - INGEST_STALE_QUEUED_MS
+      );
+
+      const countRows = this.sql
+        .exec("SELECT COUNT(*) AS cnt FROM ingest_jobs WHERE state IN ('queued', 'running')")
+        .toArray();
+      if (Number(countRows[0]?.cnt) >= INGEST_QUEUE_MAX_PENDING) {
+        return jsonResponse(
+          {
+            error: "Too many background scrape jobs queued. Please wait a moment.",
+            code: "RATE_LIMITED",
+            retryAfterSeconds: 15,
+          },
+          429
+        );
+      }
+
+      this.sql.exec(
+        "DELETE FROM ingest_jobs WHERE scrap_id = ? AND state = 'queued'",
+        scrapId
+      );
+      this.sql.exec(
+        "INSERT INTO ingest_jobs (scrap_id, payload_json, state, created_at, started_at) VALUES (?, ?, 'queued', ?, 0)",
+        scrapId,
+        JSON.stringify(job),
+        now
+      );
+
+      await this.ctx.storage.setAlarm(now + 20);
+      return jsonResponse({ queued: true, scrapId }, 202);
+    }
+
+    if (reqUrl.pathname === "/wipe" && request.method === "DELETE") {
+      this.sql.exec("DELETE FROM ingest_jobs");
+      await this.ctx.storage.deleteAlarm().catch(() => {});
+      return jsonResponse({ wiped: true }, 200);
+    }
+
+    return jsonResponse({ error: "Not Found" }, 404);
+  }
+}
+
+const sanitizeThumbnailInput = (rawThumb) => {
+  if (rawThumb === undefined || rawThumb === null || rawThumb === "") {
+    return { ok: true, thumbnail: null };
+  }
+  if (typeof rawThumb !== "string") {
+    return { ok: false, error: "Invalid thumbnail" };
+  }
+  if (rawThumb.length <= 2048 && sanitizeHttpUrl(rawThumb)) {
+    return { ok: true, thumbnail: rawThumb };
+  }
+  if (
+    rawThumb.length > 23 &&
+    rawThumb.length <= 150000 &&
+    (rawThumb.startsWith("data:image/webp;base64,") ||
+      rawThumb.startsWith("data:image/jpeg;base64,") ||
+      rawThumb.startsWith("data:image/png;base64,"))
+  ) {
+    return { ok: true, thumbnail: rawThumb };
+  }
+  return { ok: false, error: "Invalid thumbnail" };
+};
+
+/**
+ * 비동기 스크랩 즉시 접수 및 백그라운드 수집/AI 분석 큐잉 핸들러 (POST /scraps/ingest)
+ */
+const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
+  if (!env?.SCRAP_INGEST) {
+    return jsonResponse({ error: "SCRAP_INGEST binding is not configured" }, 500, corsHeaders);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
+  }
+
+  const sourceType = body?.sourceType === "image" ? "image" : "url";
+  const mode = body?.mode === "reanalyze" ? "reanalyze" : "create";
+  const language = normalizeLanguage(body?.language, "en");
+  const useAi = body?.useAi !== false;
+
+  let scrapId = null;
+  if (body?.scrapId !== undefined && body?.scrapId !== null && body?.scrapId !== "") {
+    const rawId = typeof body.scrapId === "string" ? body.scrapId.trim() : "";
+    if (!UID_PARAM_REGEX.test(rawId)) {
+      return jsonResponse({ error: "Invalid scrapId" }, 400, corsHeaders);
+    }
+    scrapId = rawId;
+  }
+
+  let targetUrlString = "";
+  if (sourceType === "url") {
+    const validation = validateTargetUrl(body?.url);
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.reason }, 400, corsHeaders);
+    }
+    targetUrlString = validation.url.toString();
+  } else if (typeof body?.url === "string" && body.url.trim()) {
+    const validation = validateTargetUrl(body.url.trim());
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.reason }, 400, corsHeaders);
+    }
+    targetUrlString = validation.url.toString();
+  }
+
+  const imageCheck = validateAnalyzeImagePayload(body?.image);
+  if (!imageCheck.ok) {
+    return jsonResponse({ error: imageCheck.error }, 400, corsHeaders);
+  }
+
+  const thumbCheck = sanitizeThumbnailInput(body?.thumbnail);
+  if (!thumbCheck.ok) {
+    return jsonResponse({ error: thumbCheck.error }, 400, corsHeaders);
+  }
+
+  const shareContext = isPlainObject(body?.shareContext)
+    ? {
+        title: typeof body.shareContext.title === "string" ? body.shareContext.title.trim().slice(0, 300) : "",
+        text: typeof body.shareContext.text === "string" ? body.shareContext.text.trim().slice(0, 2000) : "",
+      }
+    : null;
+  const titleHint = typeof body?.titleHint === "string" ? body.titleHint.trim().slice(0, 500) : "";
+  const note = typeof body?.note === "string" ? body.note.trim().slice(0, 5000) : "";
+
+  const policy = await getEffectivePolicy(env);
+  const ipRate = await checkIpRateLimit(request, env, policy);
+  if (!ipRate.allowed) {
+    const headers = new Headers(corsHeaders);
+    headers.set("Retry-After", String(ipRate.retryAfterSeconds || 60));
+    return jsonResponse(
+      {
+        error: "Too many AI requests. Please wait a moment.",
+        code: "RATE_LIMITED",
+        retryAfterSeconds: ipRate.retryAfterSeconds || 60,
+      },
+      429,
+      headers
+    );
+  }
+
+  const authHeader = request.headers.get("Authorization") || "";
+  const tokenMatch = authHeader.match(/^Bearer\s+([^\s]+)$/i);
+  const idToken = tokenMatch?.[1] || "";
+  if (!idToken) {
+    return jsonResponse({ error: "Missing Bearer token" }, 401, corsHeaders);
+  }
+
+  const projectId = (env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
+  const createdByWorker = !scrapId;
+
+  if (!scrapId) {
+    try {
+      const pendingFields = buildInitialPendingScrap({
+        uid: authResult.uid,
+        sourceType,
+        url: targetUrlString,
+        shareContext,
+        titleHint,
+        note,
+        thumbnail: thumbCheck.thumbnail,
+        language,
+      });
+      const created = await createFirestoreScrapDoc({
+        projectId,
+        idToken,
+        fields: pendingFields,
+      });
+      scrapId = created.scrapId;
+    } catch (err) {
+      return jsonResponse(
+        { error: err?.message || "Failed to initialize pending scrap" },
+        err?.status && err.status >= 400 && err.status < 500 ? err.status : 502,
+        corsHeaders
+      );
+    }
+  }
+
+  const reqUrl = new URL(request.url);
+  const ingestId = env.SCRAP_INGEST.idFromName(`ingest:${authResult.uid}`);
+  const ingestStub = env.SCRAP_INGEST.get(ingestId);
+
+  const enqueueRes = await ingestStub.fetch("https://scrap-ingest.internal/enqueue", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      scrapId,
+      job: {
+        scrapId,
+        uid: authResult.uid,
+        email: authResult.email || "",
+        idToken,
+        origin: reqUrl.origin,
+        colo: String(request.cf?.colo || "").toUpperCase(),
+        mode,
+        sourceType,
+        url: targetUrlString,
+        language,
+        useAi,
+        shareContext,
+        titleHint,
+        note,
+        image: imageCheck.image,
+      },
+    }),
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (!enqueueRes.ok) {
+    const errBody = await enqueueRes.json().catch(() => null);
+    if (createdByWorker && scrapId) {
+      await patchFirestoreScrapDoc({
+        projectId,
+        idToken,
+        scrapId,
+        fields: {
+          status: "failed",
+          errorMessage: String(errBody?.error || "Failed to queue background scrap job").slice(0, 500),
+          updatedAt: createFirestoreTimestamp(),
+        },
+      }).catch(() => {});
+    }
+    const headers = new Headers(corsHeaders);
+    if (errBody?.retryAfterSeconds) {
+      headers.set("Retry-After", String(errBody.retryAfterSeconds));
+    }
+    return jsonResponse(
+      errBody || { error: "Failed to queue background scrap job" },
+      enqueueRes.status,
+      headers
+    );
+  }
+
+  return jsonResponse({ scrapId, status: "pending", queued: true }, 202, corsHeaders);
+};
+
 export default {
   async fetch(request, env, ctx) {
     const allowedOrigin = getAllowedOrigin(request, env);
@@ -3739,6 +4605,13 @@ export default {
       }
     }
 
+    if (reqUrl.pathname === "/scraps/ingest") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+      }
+      return handleScrapIngest(request, env, corsHeaders, authResult);
+    }
+
     if (reqUrl.pathname === "/analyze") {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
@@ -3773,156 +4646,54 @@ export default {
       return jsonResponse({ error: validation.reason }, 400, corsHeaders);
     }
 
-    const targetUrl = validation.url;
-    const cacheTtl = Number(env?.CACHE_TTL_SECONDS) || 300;
-    const rawNegTtl = Number(env?.NEGATIVE_CACHE_TTL_SECONDS);
-    const negativeCacheTtl = Number.isFinite(rawNegTtl)
-      ? Math.min(3600, Math.max(60, Math.round(rawNegTtl)))
-      : 600;
-    const maxBytes = Number(env?.MAX_RESPONSE_BYTES) || 2 * 1024 * 1024;
+    const htmlResult = await fetchTargetHtmlInternal({
+      targetUrl: validation.url,
+      origin: reqUrl.origin,
+      env,
+      ctx,
+    });
 
-    // Edge Cache 조회 (정상 HTML + 단기 봇 차단 네거티브 캐시)
-    const cacheKey = new Request(
-      `${reqUrl.origin}/?url=${encodeURIComponent(targetUrl.toString())}`,
-      { method: "GET" }
-    );
-    const negCacheKey = getNegativeCacheKey(reqUrl.origin, targetUrl.toString());
-    const cache = typeof caches !== "undefined" ? caches.default : null;
-    if (cache) {
-      let cached = null;
-      try {
-        cached = await cache.match(cacheKey);
-      } catch {
-        cached = null;
-      }
-      if (cached) {
-        const hitHeaders = new Headers(cached.headers);
-        corsHeaders.forEach((v, k) => hitHeaders.set(k, v));
-        hitHeaders.set("Content-Type", "text/plain; charset=utf-8");
-        hitHeaders.set("X-Content-Type-Options", "nosniff");
-        hitHeaders.set("Content-Security-Policy", "default-src 'none'; sandbox");
-        hitHeaders.set("X-Proxy-Cache", "HIT");
-        return new Response(cached.body, { status: cached.status, headers: hitHeaders });
-      }
-
-      const negHit = await readNegativeCache(cache, negCacheKey);
-      if (negHit) {
-        const negHeaders = new Headers(corsHeaders);
-        negHeaders.set("X-Proxy-Cache", "NEGATIVE-HIT");
-        return jsonResponse(
-          {
-            error: negHit.error,
-            upstreamStatus: negHit.upstreamStatus,
-            cached: true,
-          },
-          502,
-          negHeaders
-        );
-      }
+    if (htmlResult.ok && htmlResult.cachedResponse) {
+      const hitHeaders = new Headers(htmlResult.cachedResponse.headers);
+      corsHeaders.forEach((v, k) => hitHeaders.set(k, v));
+      hitHeaders.set("Content-Type", "text/plain; charset=utf-8");
+      hitHeaders.set("X-Content-Type-Options", "nosniff");
+      hitHeaders.set("Content-Security-Policy", "default-src 'none'; sandbox");
+      hitHeaders.set("X-Proxy-Cache", "HIT");
+      return new Response(htmlResult.cachedResponse.body, {
+        status: htmlResult.cachedResponse.status,
+        headers: hitHeaders,
+      });
     }
 
-    try {
-      let html = null;
-
-      // 사이트별 특화 추출 (Notion 공개 페이지 / Reddit 게시글)
-      if (targetUrl.hostname.endsWith(".notion.site")) {
-        try {
-          html = await trySynthesizeNotionHtml(targetUrl);
-        } catch {
-          html = null;
-        }
-      } else if (
-        targetUrl.hostname === "reddit.com" ||
-        targetUrl.hostname.endsWith(".reddit.com")
-      ) {
-        try {
-          html = await trySynthesizeRedditHtml(targetUrl);
-        } catch {
-          html = null;
-        }
+    if (!htmlResult.ok) {
+      const errHeaders = new Headers(corsHeaders);
+      if (htmlResult.cacheStatus) {
+        errHeaders.set("X-Proxy-Cache", htmlResult.cacheStatus);
       }
-
-      // 일반 HTTP Fetch (안전한 리다이렉트 추적 및 인코딩 변환)
-      if (!html) {
-        let fetchTarget = targetUrl;
-        if (
-          (targetUrl.hostname === "reddit.com" ||
-            targetUrl.hostname.endsWith(".reddit.com")) &&
-          targetUrl.hostname !== "old.reddit.com"
-        ) {
-          fetchTarget = new URL(targetUrl.toString());
-          fetchTarget.hostname = "old.reddit.com";
-        }
-
-        let upstream = await fetchWithSafeRedirects(fetchTarget);
-        if (!upstream.ok && fetchTarget.toString() !== targetUrl.toString()) {
-          upstream = await fetchWithSafeRedirects(targetUrl);
-        }
-        if (!upstream.ok) {
-          const shouldNegCache = NEGATIVE_CACHE_STATUS_CODES.has(upstream.status);
-          const negHeaders = new Headers(corsHeaders);
-          negHeaders.set("X-Proxy-Cache", shouldNegCache ? "NEGATIVE-MISS" : "MISS");
-          if (shouldNegCache) {
-            await writeNegativeCache(cache, ctx, negCacheKey, negativeCacheTtl, {
-              error: `Upstream HTTP ${upstream.status}`,
-              upstreamStatus: upstream.status,
-              reason: "upstream_blocked",
-            });
-          }
-          return jsonResponse(
-            { error: `Upstream HTTP ${upstream.status}`, upstreamStatus: upstream.status },
-            502,
-            negHeaders
-          );
-        }
-
-        const contentType = upstream.headers.get("Content-Type") || "";
-        const buffer = await upstream.arrayBuffer();
-        const slicedBuffer =
-          buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer;
-
-        html = decodeHtmlBuffer(slicedBuffer, contentType);
-      }
-
-      // Anti-bot 챌린지 인터스티셜 검증
-      if (isAntiBotInterstitial(html)) {
-        const negHeaders = new Headers(corsHeaders);
-        negHeaders.set("X-Proxy-Cache", "NEGATIVE-MISS");
-        await writeNegativeCache(cache, ctx, negCacheKey, negativeCacheTtl, {
-          error: "Upstream returned an anti-bot interstitial challenge",
-          upstreamStatus: 403,
-          reason: "anti_bot_interstitial",
-        });
-        return jsonResponse(
-          { error: "Upstream returned an anti-bot interstitial challenge" },
-          502,
-          negHeaders
-        );
-      }
-
-      const responseHeaders = new Headers(corsHeaders);
-      responseHeaders.set("Content-Type", "text/plain; charset=utf-8");
-      responseHeaders.set("X-Content-Type-Options", "nosniff");
-      responseHeaders.set("Content-Security-Policy", "default-src 'none'; sandbox");
-      responseHeaders.set("Cache-Control", `public, max-age=${cacheTtl}`);
-      responseHeaders.set("X-Proxy-Cache", "MISS");
-
-      const finalResponse = new Response(html, {
-        status: 200,
-        headers: responseHeaders,
-      });
-
-      if (cache && ctx?.waitUntil) {
-        ctx.waitUntil(cache.put(cacheKey, finalResponse.clone()).catch(() => {}));
-      }
-
-      return finalResponse;
-    } catch (error) {
       return jsonResponse(
-        { error: error.message || "Failed to fetch target URL" },
-        502,
-        corsHeaders
+        {
+          error: htmlResult.error || "Failed to fetch target URL",
+          ...(htmlResult.upstreamStatus !== undefined
+            ? { upstreamStatus: htmlResult.upstreamStatus }
+            : {}),
+          ...(htmlResult.cached ? { cached: true } : {}),
+        },
+        htmlResult.status || 502,
+        errHeaders
       );
     }
+
+    const responseHeaders = new Headers(corsHeaders);
+    responseHeaders.set("Content-Type", "text/plain; charset=utf-8");
+    responseHeaders.set("X-Content-Type-Options", "nosniff");
+    responseHeaders.set("Content-Security-Policy", "default-src 'none'; sandbox");
+    responseHeaders.set("Cache-Control", `public, max-age=${htmlResult.cacheTtl}`);
+    responseHeaders.set("X-Proxy-Cache", htmlResult.cacheStatus || "MISS");
+
+    return new Response(htmlResult.html, {
+      status: 200,
+      headers: responseHeaders,
+    });
   },
 };

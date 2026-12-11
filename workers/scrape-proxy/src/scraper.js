@@ -1,0 +1,983 @@
+import { createFirestoreTimestamp } from "./firestore.js";
+
+const YT_ID_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
+const YOUTUBE_AI_MAX_SECONDS = 180;
+const YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS = 1200;
+const NOTION_PAGE_ID_REGEX = /-?[0-9a-f]{32}$/i;
+const NOTION_SHELL_TITLE_REGEX = /^Notion\s*\|/i;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const GENERIC_PATH_SEGMENTS = new Set([
+  "product", "products", "goods", "item", "items", "catalog", "detail", "details",
+  "view", "index", "main", "home", "p", "dp", "vp", "app", "mobile", "m", "web",
+  "share", "post", "posts", "reel", "reels", "status", "watch", "book", "books",
+  "shop", "store",
+]);
+
+const QUERY_HINT_KEYS = [
+  "query", "q", "keyword", "search", "searchkeyword", "k", "title", "name", "itemname", "goodsname",
+];
+
+const GITHUB_RESERVED_SEGMENTS = new Set([
+  "orgs", "topics", "trending", "settings", "search", "explore",
+  "marketplace", "sponsors", "notifications", "login", "signup",
+  "features", "pricing", "about", "collections", "events",
+  "codespaces", "pulls", "issues",
+]);
+
+export const KNOWN_SITE_RULES = [
+  { host: "search.shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "smartstore.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "brand.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
+  { host: "map.naver.com", tag: "Place", label: "Naver Map", contentTypeHint: "place" },
+  { host: "place.map.kakao.com", tag: "Place", label: "KakaoMap", contentTypeHint: "place" },
+  { host: "oliveyoung.co.kr", tag: "OliveYoung", label: "OliveYoung", contentTypeHint: "product" },
+  { host: "musinsa.com", tag: "Musinsa", label: "Musinsa", contentTypeHint: "product" },
+  { host: "coupang.com", tag: "Coupang", label: "Coupang", contentTypeHint: "product" },
+  { host: "daangn.com", tag: "Karrot", label: "Karrot", contentTypeHint: "product" },
+  { host: "29cm.co.kr", tag: "29CM", label: "29CM", contentTypeHint: "product" },
+  { host: "kream.co.kr", tag: "KREAM", label: "KREAM", contentTypeHint: "product" },
+  { host: "amazon.co.jp", tag: "Amazon", label: "Amazon", contentTypeHint: "product" },
+  { host: "amazon.com", tag: "Amazon", label: "Amazon", contentTypeHint: "product" },
+  { host: "amzn.to", tag: "Amazon", label: "Amazon", contentTypeHint: "product" },
+  { host: "threads.net", tag: "Threads", label: "Threads", contentTypeHint: null },
+  { host: "threads.com", tag: "Threads", label: "Threads", contentTypeHint: null },
+  { host: "instagram.com", tag: "Instagram", label: "Instagram", contentTypeHint: null },
+  { host: "github.com", tag: "GitHub", label: "GitHub", contentTypeHint: "tech" },
+  { host: "medium.com", tag: "Medium", label: "Medium", contentTypeHint: null },
+  { host: "twitter.com", tag: "Twitter", label: "Twitter", contentTypeHint: null },
+  { host: "x.com", tag: "X", label: "X", contentTypeHint: null },
+  { host: "reddit.com", tag: "Reddit", label: "Reddit", contentTypeHint: null },
+  { host: "linkedin.com", tag: "LinkedIn", label: "LinkedIn", contentTypeHint: null },
+  { host: "notion.so", tag: "Notion", label: "Notion", contentTypeHint: null },
+  { host: "velog.io", tag: "Velog", label: "Velog", contentTypeHint: "tech" },
+  { host: "tistory.com", tag: "Tistory", label: "Tistory", contentTypeHint: null },
+  { host: "naver.com", tag: "Naver", label: "Naver", contentTypeHint: null },
+];
+
+export const FORCED_SITE_TAGS = {
+  "news.hada.io": "GeekNews",
+};
+
+const SERVER_MESSAGES = {
+  en: {
+    untitled: "Untitled",
+    fallbackSiteTitle: "{{site}} Link",
+    screenshotDefaultTitle: "Screenshot Scrap",
+    screenshotDefaultTag: "Screenshot",
+    channelPrefix: "Channel: {{name}}",
+    contentRestrictedSkip:
+      "This page restricts automated content access. Please open the original link directly or edit the note.",
+    youtubeCircuitOpenSkip:
+      "YouTube caption extraction is temporarily throttled. Video was saved with basic info—please retry shortly.",
+    longVideoNoCaptionsSkip:
+      "No captions available for long video ({{min}}m {{sec}}s). Saved basic link info.",
+    dailyAnalyzeExceeded:
+      "Daily AI analysis limit ({{limit}}) reached. Resets at {{resetTime}}.",
+    dailyVideoExceeded:
+      "Daily YouTube video AI limit ({{limit}}) reached. Resets at {{resetTime}}.",
+    rateLimited:
+      "Too many AI requests. Please retry in about {{seconds}}s.",
+    planRequired:
+      "Pro plan is required to run AI analysis right now.",
+    youtubeCircuitOpen:
+      "YouTube multimodal analysis is temporarily paused due to upstream limits. Please retry later.",
+    analyzeFailed:
+      "AI analysis failed. Please try again.",
+  },
+  ko: {
+    untitled: "제목 없음",
+    fallbackSiteTitle: "{{site}} 링크",
+    screenshotDefaultTitle: "스크린샷 스크랩",
+    screenshotDefaultTag: "스크린샷",
+    channelPrefix: "채널: {{name}}",
+    contentRestrictedSkip:
+      "이 페이지는 자동화된 본문 접근이 제한되어 있습니다. 원문 링크를 직접 열거나 메모를 편집해 보세요.",
+    youtubeCircuitOpenSkip:
+      "YouTube 자막 요청 제한이 일시 감지되어 기본 정보로 저장되었습니다. 잠시 후 다시 분석해 주세요.",
+    longVideoNoCaptionsSkip:
+      "자막이 없는 장시간 영상({{min}}분 {{sec}}초)이라 기본 정보로 저장했습니다.",
+    dailyAnalyzeExceeded:
+      "오늘의 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
+    dailyVideoExceeded:
+      "오늘의 YouTube 영상 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
+    rateLimited:
+      "요청이 너무 많습니다. 약 {{seconds}}초 후 다시 시도해 주세요.",
+    planRequired:
+      "현재 AI 분석 기능을 이용하려면 Pro 플랜이 필요합니다.",
+    youtubeCircuitOpen:
+      "YouTube 자막 추출이 일시 제한되어 영상 직접 분석이 중단되었습니다. 잠시 후 다시 시도해 주세요.",
+    analyzeFailed:
+      "AI 분석에 실패했습니다. 다시 시도해 주세요.",
+  },
+  ja: {
+    untitled: "無題",
+    fallbackSiteTitle: "{{site}} リンク",
+    screenshotDefaultTitle: "スクリーンショット",
+    screenshotDefaultTag: "スクショ",
+    channelPrefix: "チャンネル: {{name}}",
+    contentRestrictedSkip:
+      "このページは自動での本文取得が制限されています。元のリンクを直接開くか、メモを編集してください。",
+    youtubeCircuitOpenSkip:
+      "YouTubeの字幕取得制限が一時的に検知されたため、基本情報のみ保存しました。しばらくしてから再分析してください。",
+    longVideoNoCaptionsSkip:
+      "字幕がない長尺動画（{{min}}分{{sec}}秒）のため、基本情報として保存しました。",
+    dailyAnalyzeExceeded:
+      "本日のAI分析上限（{{limit}}回）に達しました。{{resetTime}}にリセットされます。",
+    dailyVideoExceeded:
+      "本日のYouTube動画AI分析上限（{{limit}}回）に達しました。{{resetTime}}にリセットされます。",
+    rateLimited:
+      "リクエストが集中しています。約{{seconds}}秒後に再試行してください。",
+    planRequired:
+      "現在AI分析を利用するにはProプランが必要です。",
+    youtubeCircuitOpen:
+      "YouTubeの取得制限により動画AI分析を一時停止しています。しばらくしてから再試行してください。",
+    analyzeFailed:
+      "AI分析に失敗しました。もう一度お試しください。",
+  },
+  zh: {
+    untitled: "无标题",
+    fallbackSiteTitle: "{{site}} 链接",
+    screenshotDefaultTitle: "截图保存",
+    screenshotDefaultTag: "截图",
+    channelPrefix: "频道: {{name}}",
+    contentRestrictedSkip:
+      "该页面限制自动获取正文内容。请直接打开原链接查看或编辑备注。",
+    youtubeCircuitOpenSkip:
+      "检测到 YouTube 字幕请求暂时受限，已先保存基础信息，请稍后重试分析。",
+    longVideoNoCaptionsSkip:
+      "长视频（{{min}}分{{sec}}秒）无可用字幕，已保存基础信息。",
+    dailyAnalyzeExceeded:
+      "今日 AI 分析额度（{{limit}}次）已用完，将于 {{resetTime}} 重置。",
+    dailyVideoExceeded:
+      "今日 YouTube 视频 AI 额度（{{limit}}次）已用完，将于 {{resetTime}} 重置。",
+    rateLimited:
+      "请求过于频繁，请在约 {{seconds}} 秒后重试。",
+    planRequired:
+      "当前需要 Pro 套餐才能使用 AI 分析功能。",
+    youtubeCircuitOpen:
+      "YouTube 视频分析因上游限制暂时暂停，请稍后重试。",
+    analyzeFailed:
+      "AI 分析失败，请重试。",
+  },
+};
+
+const getMessage = (language, key, vars = {}) => {
+  const dict = SERVER_MESSAGES[language] || SERVER_MESSAGES.en;
+  let template = dict[key] || SERVER_MESSAGES.en[key] || key;
+  for (const [varKey, varVal] of Object.entries(vars)) {
+    template = template.replaceAll(`{{${varKey}}}`, String(varVal ?? ""));
+  }
+  return template;
+};
+
+export const getServerMessage = getMessage;
+
+export const formatServerWorkerErrorMessage = (errResult, language = "en") => {
+  const code = errResult?.code || "";
+  const resetAt = errResult?.resetAt ? String(errResult.resetAt).slice(11, 16) + " UTC" : "00:00 UTC";
+  if (code === "DAILY_LIMIT_EXCEEDED") {
+    const key = errResult.quotaType === "video_multimodal" ? "dailyVideoExceeded" : "dailyAnalyzeExceeded";
+    return getMessage(language, key, { limit: errResult.limit ?? 0, resetTime: resetAt });
+  }
+  if (code === "RATE_LIMITED") {
+    return getMessage(language, "rateLimited", { seconds: errResult.retryAfterSeconds || 60 });
+  }
+  if (code === "PLAN_REQUIRED") {
+    return getMessage(language, "planRequired");
+  }
+  if (code === "YOUTUBE_MULTIMODAL_CIRCUIT_OPEN") {
+    return getMessage(language, "youtubeCircuitOpen");
+  }
+  return errResult?.error || getMessage(language, "analyzeFailed");
+};
+
+export const sanitizeHttpUrl = (rawUrl, baseUrl = undefined) => {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const parsed = baseUrl ? new URL(rawUrl, baseUrl) : new URL(rawUrl);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+export const extractYoutubeVideoId = (url) => {
+  if (!url || typeof url !== "string") return null;
+  const match = url.match(YT_ID_REGEX);
+  return match ? match[1] : null;
+};
+
+export const getSiteMetadata = (url) => {
+  try {
+    const parsed = new URL(url);
+    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    for (const rule of KNOWN_SITE_RULES) {
+      if (hostname === rule.host || hostname.endsWith(`.${rule.host}`)) {
+        if (hostname === "search.shopping.naver.com" && parsed.pathname.startsWith("/book/")) {
+          return { ...rule, label: "Naver Book" };
+        }
+        return { tag: rule.tag, label: rule.label, contentTypeHint: rule.contentTypeHint };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+export const getForcedSiteTag = (url) => {
+  try {
+    return FORCED_SITE_TAGS[new URL(url).hostname.replace(/^www\./, "")] || null;
+  } catch {
+    return null;
+  }
+};
+
+export const applyRequiredTags = (tags = [], url, isYoutubeVideo = false) => {
+  const result = [];
+  const seen = new Set();
+  const pushUnique = (tag) => {
+    const clean = typeof tag === "string" ? tag.trim() : "";
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(clean);
+  };
+
+  const forcedTag = getForcedSiteTag(url);
+  if (forcedTag) pushUnique(forcedTag);
+  if (isYoutubeVideo) pushUnique("YouTube");
+  for (const tag of Array.isArray(tags) ? tags : []) {
+    pushUnique(tag);
+  }
+  return result.slice(0, 3);
+};
+
+export const generateBasicTags = (url, isYoutubeVideo = false) => {
+  if (isYoutubeVideo) return ["YouTube", "Video"];
+  const forced = getForcedSiteTag(url);
+  if (forced) return [forced];
+  const siteMeta = getSiteMetadata(url);
+  if (siteMeta?.tag) return [siteMeta.tag];
+  try {
+    const hostname = new URL(url).hostname.replace(/^www\./, "");
+    const parts = hostname.split(".");
+    const meaningless = new Set(["blog", "www", "app", "m", "news", "shop"]);
+    const fallbackIdx = parts.length >= 2 ? parts.length - 2 : 0;
+    const domainPart = meaningless.has(parts[0]) ? (parts[1] ?? parts[0]) : parts[fallbackIdx];
+    return [domainPart.charAt(0).toUpperCase() + domainPart.slice(1)];
+  } catch {
+    return ["Web"];
+  }
+};
+
+export const getGoogleFaviconUrl = (url) => {
+  try {
+    const hostname = new URL(url).hostname;
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=128`;
+  } catch {
+    return null;
+  }
+};
+
+const extractNotionPageTitle = (url) => {
+  try {
+    const u = new URL(url);
+    if (!u.hostname.endsWith(".notion.site")) return null;
+    const segment = u.pathname.split("/").filter(Boolean).pop() || "";
+    const withoutId = segment.replace(NOTION_PAGE_ID_REGEX, "");
+    if (!withoutId) return null;
+    return decodeURIComponent(withoutId).replace(/-/g, " ").trim() || null;
+  } catch {
+    return null;
+  }
+};
+
+const extractGithubOwnerRepo = (url) => {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "");
+    if (host !== "github.com") return null;
+    const segments = u.pathname.split("/").filter(Boolean);
+    if (segments.length < 2) return null;
+    const [owner, rawRepo] = segments;
+    if (GITHUB_RESERVED_SEGMENTS.has(owner.toLowerCase())) return null;
+    const repo = rawRepo.replace(/\.git$/i, "");
+    if (!owner || !repo) return null;
+    return { owner, repo };
+  } catch {
+    return null;
+  }
+};
+
+const parseGithubRepoUrl = (url) => {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "");
+    if (host !== "github.com") return null;
+    const match = u.pathname.match(/^\/([^/]+)\/([^/]+?)(?:\.git)?(?:\/(?:tree\/[^/]+)?)?\/?$/);
+    if (!match) return null;
+    const [, owner, repo] = match;
+    if (GITHUB_RESERVED_SEGMENTS.has(owner.toLowerCase())) return null;
+    return { owner, repo };
+  } catch {
+    return null;
+  }
+};
+
+const isMeaninglessPathSegment = (segment) => {
+  const clean = typeof segment === "string" ? segment.trim() : "";
+  if (!clean || clean.length < 2) return true;
+  if (/^\d+$/.test(clean)) return true;
+  if (/^[0-9a-f]{16,}$/i.test(clean) || UUID_REGEX.test(clean)) return true;
+  if (GENERIC_PATH_SEGMENTS.has(clean.toLowerCase())) return true;
+  return false;
+};
+
+const extractQueryTitleHint = (urlObj) => {
+  try {
+    const paramMap = new Map();
+    for (const [key, val] of urlObj.searchParams.entries()) {
+      const lower = key.toLowerCase();
+      if (!paramMap.has(lower) && val) {
+        paramMap.set(lower, val);
+      }
+    }
+    for (const key of QUERY_HINT_KEYS) {
+      const raw = paramMap.get(key);
+      if (!raw) continue;
+      const cleaned = raw.replace(/\s+/g, " ").trim();
+      if (
+        cleaned.length >= 2 &&
+        !/^\d+$/.test(cleaned) &&
+        !/^https?:\/\//i.test(cleaned)
+      ) {
+        return cleaned.slice(0, 120);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const findMeaningfulPathSegment = (urlObj) => {
+  try {
+    const segments = urlObj.pathname.split("/").filter(Boolean);
+    for (let i = segments.length - 1; i >= 0; i -= 1) {
+      let decoded = segments[i];
+      try {
+        decoded = decodeURIComponent(segments[i]);
+      } catch {
+        // keep original on malformed percent-encoding
+      }
+      const cleaned = decoded
+        .replace(/\.(?:html?|php|aspx?|jsp)$/i, "")
+        .replace(/[-_]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!isMeaninglessPathSegment(cleaned)) {
+        return cleaned.slice(0, 120);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+export const decodeHtmlEntities = (text = "") =>
+  String(text)
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#0?39;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const cp = Number(dec);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    });
+
+/**
+ * Parses HTML metadata and readable body text using Cloudflare Workers' streaming HTMLRewriter
+ * (with a regex fallback for non-Workers test environments).
+ */
+export const parseHtmlWithRewriter = async (html, targetUrl) => {
+  if (typeof globalThis.HTMLRewriter !== "function") {
+    const rawTitleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const ogTitleMatch = html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/i);
+    const ogDescMatch = html.match(/<meta[^>]+(?:property|name)=["'](?:og:)?description["'][^>]+content=["']([^"']*)["']/i);
+    const ogImgMatch = html.match(/<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']*)["']/i);
+    const stripped = html
+      .replace(/<(script|style|noscript|template|svg)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<[^>]+>/g, " ");
+    return {
+      metaTitle: decodeHtmlEntities((ogTitleMatch?.[1] || "").trim()),
+      docTitle: decodeHtmlEntities((rawTitleMatch?.[1] || "").trim()),
+      description: decodeHtmlEntities((ogDescMatch?.[1] || "").trim()),
+      ogImage: sanitizeHttpUrl(decodeHtmlEntities(ogImgMatch?.[1] || ""), targetUrl),
+      iconHref: null,
+      bodyText: decodeHtmlEntities(stripped).replace(/\s+/g, " ").trim().slice(0, 15000),
+    };
+  }
+
+  let ogTitle = "";
+  let twitterTitle = "";
+  let docTitle = "";
+  let ogDesc = "";
+  let metaDesc = "";
+  let twitterDesc = "";
+  let ogImageRaw = "";
+  let twitterImageRaw = "";
+  let appleIconRaw = "";
+  let pngIconRaw = "";
+  let genericIconRaw = "";
+  const preferredChunks = [];
+  let preferredLength = 0;
+  const fallbackChunks = [];
+  let fallbackLength = 0;
+
+  let inTitle = false;
+  let ignoredDepth = 0;
+  let captureDepth = 0;
+
+  const pushPreferred = (text) => {
+    if (!text || preferredLength >= 15000) return;
+    preferredChunks.push(text);
+    preferredLength += text.length;
+  };
+
+  const pushFallback = (text) => {
+    if (!text || fallbackLength >= 15000) return;
+    fallbackChunks.push(text);
+    fallbackLength += text.length;
+  };
+
+  const rewriter = new globalThis.HTMLRewriter()
+    .on("meta", {
+      element(el) {
+        const prop = (el.getAttribute("property") || el.getAttribute("name") || "").toLowerCase();
+        const content = el.getAttribute("content") || "";
+        if (!prop || !content) return;
+        if (prop === "og:title" && !ogTitle) ogTitle = content;
+        else if (prop === "twitter:title" && !twitterTitle) twitterTitle = content;
+        else if (prop === "og:description" && !ogDesc) ogDesc = content;
+        else if (prop === "description" && !metaDesc) metaDesc = content;
+        else if (prop === "twitter:description" && !twitterDesc) twitterDesc = content;
+        else if (prop === "og:image" && !ogImageRaw) ogImageRaw = content;
+        else if (prop === "twitter:image" && !twitterImageRaw) twitterImageRaw = content;
+      },
+    })
+    .on("link", {
+      element(el) {
+        const rel = (el.getAttribute("rel") || "").toLowerCase();
+        const href = el.getAttribute("href") || "";
+        if (!rel || !href) return;
+        if (rel.includes("apple-touch-icon") && !appleIconRaw) {
+          appleIconRaw = href;
+        } else if (rel.includes("icon") && (el.getAttribute("type") || "").toLowerCase() === "image/png" && !pngIconRaw) {
+          pngIconRaw = href;
+        } else if (rel.includes("icon") && !genericIconRaw) {
+          genericIconRaw = href;
+        }
+      },
+    })
+    .on("title", {
+      element(el) {
+        if (el.selfClosing) return;
+        inTitle = true;
+        el.onEndTag(() => {
+          inTitle = false;
+        });
+      },
+      text(chunk) {
+        if (inTitle && docTitle.length < 500) {
+          docTitle += chunk.text;
+        }
+      },
+    })
+    .on("script, style, noscript, template, svg", {
+      element(el) {
+        if (el.selfClosing) return;
+        ignoredDepth += 1;
+        el.onEndTag(() => {
+          ignoredDepth = Math.max(0, ignoredDepth - 1);
+        });
+      },
+    })
+    .on("p, h1, h2, h3, li, blockquote, article", {
+      element(el) {
+        if (el.selfClosing || ignoredDepth > 0) return;
+        captureDepth += 1;
+        el.onEndTag(() => {
+          captureDepth = Math.max(0, captureDepth - 1);
+          pushPreferred(" ");
+          if (ignoredDepth === 0) {
+            pushFallback(" ");
+          }
+        });
+      },
+    })
+    .on("div, section", {
+      element(el) {
+        if (el.selfClosing) return;
+        el.onEndTag(() => {
+          if (ignoredDepth === 0) {
+            pushFallback(" ");
+          }
+        });
+      },
+    })
+    .on("br", {
+      element() {
+        if (ignoredDepth > 0) return;
+        if (captureDepth > 0) pushPreferred(" ");
+        pushFallback(" ");
+      },
+    })
+    .on("body", {
+      text(chunk) {
+        if (ignoredDepth > 0 || !chunk.text) return;
+        if (captureDepth > 0) {
+          pushPreferred(chunk.text);
+        }
+        pushFallback(chunk.text);
+      },
+    });
+
+  const transformed = rewriter.transform(
+    new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+  );
+  await transformed.text();
+
+  const metaTitle = decodeHtmlEntities((ogTitle || twitterTitle).trim());
+  const cleanDocTitle = decodeHtmlEntities(docTitle.trim());
+  const description = decodeHtmlEntities((ogDesc || metaDesc || twitterDesc).trim());
+  const ogImage = sanitizeHttpUrl(decodeHtmlEntities((ogImageRaw || twitterImageRaw).trim()), targetUrl);
+  const iconHref =
+    sanitizeHttpUrl(decodeHtmlEntities((appleIconRaw || pngIconRaw || genericIconRaw).trim()), targetUrl) ||
+    null;
+  const preferredText = decodeHtmlEntities(preferredChunks.join(""))
+    .replace(/\s+/g, " ")
+    .trim();
+  const fallbackText = decodeHtmlEntities(fallbackChunks.join(""))
+    .replace(/\s+/g, " ")
+    .trim();
+  const bodyText = (preferredText.length >= 40 ? preferredText : fallbackText || preferredText).slice(
+    0,
+    15000
+  );
+
+  return {
+    metaTitle,
+    docTitle: cleanDocTitle,
+    description,
+    ogImage,
+    iconHref,
+    bodyText,
+  };
+};
+
+export const buildFallbackScrapOnServer = (url, language = "en", shareContext = null) => {
+  const isYoutube = url.includes("youtube.com") || url.includes("youtu.be");
+  const ytMatch = url.match(YT_ID_REGEX);
+  const ghRepo = extractGithubOwnerRepo(url);
+  const notionTitle = extractNotionPageTitle(url);
+  const siteMeta = getSiteMetadata(url);
+
+  let hostname = "";
+  let queryHint = null;
+  let meaningfulSegment = null;
+  try {
+    const u = new URL(url);
+    hostname = u.hostname.replace(/^www\./, "");
+    queryHint = extractQueryTitleHint(u);
+    meaningfulSegment = findMeaningfulPathSegment(u);
+  } catch {
+    hostname = "";
+  }
+
+  const siteLabel = siteMeta?.label || hostname || getMessage(language, "untitled");
+  const rawShareTitle =
+    typeof shareContext?.title === "string"
+      ? shareContext.title.replace(/https?:\/\/[^\s<>"']+/gi, "").replace(/\s+/g, " ").trim()
+      : "";
+  const shareTitle =
+    rawShareTitle && !/^\d+$/.test(rawShareTitle) ? rawShareTitle.slice(0, 300) : "";
+  const shareText =
+    typeof shareContext?.text === "string"
+      ? shareContext.text.replace(/https?:\/\/[^\s<>"']+/gi, "").replace(/\s+/g, " ").trim().slice(0, 2000)
+      : "";
+
+  let title = getMessage(language, "fallbackSiteTitle", { site: siteLabel });
+  let hasMeaningfulTitle = false;
+  if (shareTitle) {
+    title = shareTitle;
+    hasMeaningfulTitle = true;
+  } else if (notionTitle) {
+    title = notionTitle;
+    hasMeaningfulTitle = true;
+  } else if (ghRepo) {
+    title = `${ghRepo.owner}/${ghRepo.repo}`;
+    hasMeaningfulTitle = true;
+  } else if (queryHint) {
+    title = queryHint;
+    hasMeaningfulTitle = true;
+  } else if (meaningfulSegment) {
+    title = meaningfulSegment;
+    hasMeaningfulTitle = true;
+  }
+
+  let thumbnail = getGoogleFaviconUrl(url);
+  if (ytMatch?.[1]) {
+    thumbnail = `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+  } else if (ghRepo) {
+    thumbnail = `https://opengraph.githubassets.com/1/${ghRepo.owner}/${ghRepo.repo}`;
+  }
+
+  const combinedParts = [];
+  if (shareTitle) combinedParts.push(shareTitle);
+  if (shareText && shareText !== shareTitle) combinedParts.push(shareText);
+  const combinedShareText = combinedParts.join("\n").trim();
+
+  if (!isYoutube && combinedShareText.length >= 40) {
+    const content = [
+      siteLabel ? `Site: ${siteLabel}` : "",
+      `URL: ${url}`,
+      `Title: ${title}`,
+      "",
+      combinedShareText,
+    ]
+      .filter((line) => line !== "")
+      .join("\n");
+
+    return {
+      title,
+      thumbnail,
+      content,
+      description: shareText || shareTitle || "",
+      skipAi: false,
+      skipReason: "",
+      contentRestricted: true,
+      usedShareText: true,
+      fallbackSiteLabel: siteLabel,
+      hasMeaningfulTitle,
+      isYoutubeVideo: false,
+      useVideoMultimodal: false,
+      lowResVideo: false,
+      contentTypeHint: siteMeta?.contentTypeHint || null,
+    };
+  }
+
+  return {
+    title,
+    thumbnail,
+    content: title,
+    description: shareText || "",
+    skipAi: true,
+    skipReason: getMessage(language, "contentRestrictedSkip"),
+    contentRestricted: true,
+    usedShareText: false,
+    fallbackSiteLabel: siteLabel,
+    hasMeaningfulTitle,
+    isYoutubeVideo: isYoutube,
+    useVideoMultimodal: false,
+    lowResVideo: false,
+    contentTypeHint: isYoutube ? "video" : siteMeta?.contentTypeHint || null,
+  };
+};
+
+export const buildInitialPendingScrap = ({
+  uid,
+  sourceType = "url",
+  url = "",
+  shareContext = null,
+  titleHint = "",
+  note = "",
+  thumbnail = null,
+  language = "en",
+}) => {
+  const nowTs = createFirestoreTimestamp();
+
+  if (sourceType === "image") {
+    const safeUrl = sanitizeHttpUrl(url) || "";
+    const siteMeta = safeUrl ? getSiteMetadata(safeUrl) : null;
+    const cleanTitle = (
+      titleHint ||
+      shareContext?.title ||
+      getMessage(language, "screenshotDefaultTitle")
+    ).slice(0, 500);
+    const cleanNote = String(note || shareContext?.text || "").trim().slice(0, 5000);
+    const baseTags = safeUrl
+      ? generateBasicTags(safeUrl, false)
+      : [getMessage(language, "screenshotDefaultTag")];
+
+    return {
+      userId: uid,
+      sourceType: "image",
+      url: safeUrl,
+      title: cleanTitle,
+      originalTitle: cleanTitle,
+      thumbnail: thumbnail || null,
+      tags: baseTags.slice(0, 10),
+      contentType: siteMeta?.contentTypeHint || "general",
+      fullSummary: "",
+      ...(cleanNote ? { userNote: cleanNote } : {}),
+      isPinned: false,
+      isRead: false,
+      status: "pending",
+      errorMessage: null,
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    };
+  }
+
+  const fallback = buildFallbackScrapOnServer(url, language, shareContext);
+  const initialTitle = (titleHint || fallback.title || getMessage(language, "untitled")).slice(0, 500);
+  const cleanNote = String(note || shareContext?.text || "").trim().slice(0, 5000);
+  const baseTags = applyRequiredTags(
+    generateBasicTags(url, fallback.isYoutubeVideo),
+    url,
+    fallback.isYoutubeVideo
+  );
+
+  return {
+    userId: uid,
+    sourceType: "url",
+    url,
+    title: initialTitle,
+    originalTitle: initialTitle,
+    thumbnail: thumbnail || fallback.thumbnail || null,
+    tags: baseTags,
+    contentType: fallback.contentTypeHint || (fallback.isYoutubeVideo ? "video" : "general"),
+    fullSummary: "",
+    ...(cleanNote ? { userNote: cleanNote } : {}),
+    isPinned: false,
+    isRead: false,
+    status: "pending",
+    errorMessage: null,
+    createdAt: nowTs,
+    updatedAt: nowTs,
+  };
+};
+
+const scrapeGithubOnServer = async (url, { owner, repo }, language = "en", shareContext = null) => {
+  const apiUrl = `https://api.github.com/repos/${owner}/${repo}`;
+  const rawReadmeUrl = `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/README.md`;
+
+  const [apiResult, readmeResult] = await Promise.allSettled([
+    (async () => {
+      const res = await fetch(apiUrl, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": "OhMyScrap/1.0",
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
+      return res.json();
+    })(),
+    (async () => {
+      const res = await fetch(rawReadmeUrl, {
+        headers: { "User-Agent": "OhMyScrap/1.0" },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) throw new Error(`GitHub Raw README HTTP ${res.status}`);
+      const text = await res.text();
+      return text.substring(0, 10000);
+    })(),
+  ]);
+
+  const repoData = apiResult.status === "fulfilled" ? apiResult.value : null;
+  const readmeText = readmeResult.status === "fulfilled" ? readmeResult.value : "";
+
+  if (!repoData && !readmeText.trim()) {
+    return buildFallbackScrapOnServer(url, language, shareContext);
+  }
+
+  const title = repoData?.full_name || `${owner}/${repo}`;
+  const description = repoData?.description || "";
+  const topicsText =
+    Array.isArray(repoData?.topics) && repoData.topics.length > 0
+      ? `Topics: ${repoData.topics.join(", ")}`
+      : "";
+  const content =
+    [title, description, topicsText, readmeText]
+      .map((s) => (s || "").trim())
+      .filter(Boolean)
+      .join("\n\n") || title;
+
+  return {
+    title,
+    thumbnail: `https://opengraph.githubassets.com/1/${owner}/${repo}`,
+    content,
+    description,
+    skipAi: false,
+    skipReason: "",
+    contentRestricted: false,
+    isYoutubeVideo: false,
+    useVideoMultimodal: false,
+    lowResVideo: false,
+    contentTypeHint: "tech",
+  };
+};
+
+export const scrapeUrlOnServer = async ({
+  url,
+  checkDuration = true,
+  language = "en",
+  shareContext = null,
+  helpers,
+}) => {
+  const isYoutube = url.includes("youtube.com") || url.includes("youtu.be");
+
+  // 1A: YouTube
+  if (isYoutube) {
+    try {
+      const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
+      const response = await fetch(oembedUrl, { signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw new Error(`YouTube oEmbed failed: HTTP ${response.status}`);
+      const data = await response.json();
+      const ytTitle = data.title || getMessage(language, "untitled");
+      const ytChannel = data.author_name || "";
+      const videoId = extractYoutubeVideoId(url);
+
+      let skipAi = false;
+      let skipReason = "";
+      let useVideoMultimodal = true;
+      let lowResVideo = false;
+      let content = `Title: ${ytTitle}\nChannel: ${ytChannel}`;
+
+      if (checkDuration && videoId) {
+        const seconds = await helpers.fetchYoutubeDuration(videoId);
+        if (seconds !== null && seconds > YOUTUBE_AI_MAX_SECONDS) {
+          const mm = Math.floor(seconds / 60);
+          const ss = seconds % 60;
+          const transcriptResult = await helpers.fetchYoutubeTranscript(videoId, language);
+          if (
+            typeof transcriptResult?.transcript === "string" &&
+            transcriptResult.transcript.trim().length >= 30
+          ) {
+            useVideoMultimodal = false;
+            lowResVideo = false;
+            content = [
+              `Title: ${ytTitle}`,
+              ytChannel ? `Channel: ${ytChannel}` : "",
+              `Duration: ${mm}:${String(ss).padStart(2, "0")}`,
+              "",
+              "[YouTube Video Transcript]",
+              transcriptResult.transcript,
+            ]
+              .filter((line) => line !== "")
+              .join("\n");
+          } else if (transcriptResult?.multimodalFallbackAllowed === false) {
+            skipAi = true;
+            useVideoMultimodal = false;
+            lowResVideo = false;
+            skipReason = getMessage(language, "youtubeCircuitOpenSkip");
+          } else if (seconds <= YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS) {
+            skipAi = false;
+            useVideoMultimodal = true;
+            lowResVideo = true;
+          } else {
+            skipAi = true;
+            useVideoMultimodal = false;
+            lowResVideo = false;
+            skipReason = getMessage(language, "longVideoNoCaptionsSkip", { min: mm, sec: ss });
+          }
+        }
+      }
+
+      return {
+        title: ytTitle,
+        thumbnail: data.thumbnail_url || getGoogleFaviconUrl(url),
+        content,
+        description: ytChannel ? getMessage(language, "channelPrefix", { name: ytChannel }) : "",
+        skipAi,
+        skipReason,
+        contentRestricted: false,
+        isYoutubeVideo: true,
+        useVideoMultimodal,
+        lowResVideo,
+        contentTypeHint: "video",
+      };
+    } catch {
+      return buildFallbackScrapOnServer(url, language, shareContext);
+    }
+  }
+
+  // 1B: GitHub repository root / branch tree
+  const githubRepo = parseGithubRepoUrl(url);
+  if (githubRepo) {
+    const ghResult = await scrapeGithubOnServer(url, githubRepo, language, shareContext);
+    if (ghResult.skipAi) {
+      return buildFallbackScrapOnServer(url, language, shareContext);
+    }
+    return ghResult;
+  }
+
+  // 2: Worker HTML fetch + HTMLRewriter parse
+  try {
+    const htmlResult = await helpers.fetchTargetHtml(url);
+    if (!htmlResult?.ok || !htmlResult.html) {
+      return buildFallbackScrapOnServer(url, language, shareContext);
+    }
+
+    const parsed = await parseHtmlWithRewriter(htmlResult.html, url);
+    const rawMetaTitle = parsed.metaTitle || parsed.docTitle || "";
+    const shareTitleFallback =
+      typeof shareContext?.title === "string" ? shareContext.title.trim() : "";
+    let title = rawMetaTitle || shareTitleFallback || getMessage(language, "untitled");
+    let description = parsed.description || "";
+
+    const notionPageTitle = extractNotionPageTitle(url);
+    if (notionPageTitle && NOTION_SHELL_TITLE_REGEX.test(title)) {
+      title = notionPageTitle;
+      description = "";
+    }
+
+    if (
+      (!rawMetaTitle && !description && !parsed.bodyText) ||
+      (NOTION_SHELL_TITLE_REGEX.test(title) && !notionPageTitle)
+    ) {
+      return buildFallbackScrapOnServer(url, language, shareContext);
+    }
+
+    const thumbnail = parsed.ogImage || parsed.iconHref || getGoogleFaviconUrl(url);
+    const content =
+      [title, description, parsed.bodyText]
+        .map((s) => (s || "").trim())
+        .filter(Boolean)
+        .filter((s, i, arr) => arr.indexOf(s) === i)
+        .join("\n\n") || title;
+
+    const siteMeta = getSiteMetadata(url);
+
+    return {
+      title,
+      thumbnail,
+      content,
+      description,
+      skipAi: false,
+      skipReason: "",
+      contentRestricted: false,
+      isYoutubeVideo: false,
+      useVideoMultimodal: false,
+      lowResVideo: false,
+      contentTypeHint: siteMeta?.contentTypeHint || null,
+    };
+  } catch {
+    return buildFallbackScrapOnServer(url, language, shareContext);
+  }
+};

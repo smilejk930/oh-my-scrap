@@ -43,7 +43,8 @@ YT_CIRCUIT_COOLDOWN_MS = "900000"
 [durable_objects]
 bindings = [
   { name = "GEMINI_RELAY", class_name = "GeminiRelay" },
-  { name = "QUOTA_GUARD", class_name = "QuotaGuard" }
+  { name = "QUOTA_GUARD", class_name = "QuotaGuard" },
+  { name = "SCRAP_INGEST", class_name = "ScrapIngest" }
 ]
 
 [[migrations]]
@@ -53,3 +54,7 @@ new_sqlite_classes = ["GeminiRelay"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["QuotaGuard"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["ScrapIngest"]
