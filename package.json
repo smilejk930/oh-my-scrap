@@ -10,7 +10,14 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "sync-branches": "node scripts/sync-branches.mjs",
-    "sync-branches:dry": "node scripts/sync-branches.mjs --dry-run"
+    "sync-branches:dry": "node scripts/sync-branches.mjs --dry-run",
+    "deploy": "node scripts/deploy.mjs",
+    "deploy:dry": "node scripts/deploy.mjs --dry-run",
+    "deploy:all": "node scripts/deploy.mjs --all",
+    "deploy:hosting": "node scripts/deploy.mjs --hosting",
+    "deploy:firestore": "node scripts/deploy.mjs --firestore",
+    "deploy:workers": "node scripts/deploy.mjs --workers",
+    "deploy:preview": "node scripts/deploy.mjs --preview"
   },
   "dependencies": {
     "date-fns": "^4.1.0",

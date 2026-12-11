@@ -43,6 +43,11 @@
 - 프로덕션 빌드: `npm run build` (`dist/` 생성)
 - 빌드 프리뷰: `npm run preview`
 
+### 통합 운영 배포 스크립트 (권장)
+- `npm run deploy:dry`: 마지막 배포 이후 변경된 타겟(Workers / Hosting / Firestore Rules·Indexes) 분석 및 예정 명령 미리보기
+- `npm run deploy`: 변경 타겟 자동 감지 후 사전 검증·확인 프롬프트를 거쳐 Workers → `/health` → Firebase 순으로 배포 (자세한 옵션 및 단축 명령은 [scripts/README.md](./scripts/README.md) 참고)
+- `npm run deploy:all`: 전체 대상(Workers + Hosting + Firestore) 배포
+
 ### Cloudflare Workers (`workers/scrape-proxy`)
 - 로컬 실행: `cd workers/scrape-proxy ; npm run dev` (로컬 시크릿은 `workers/scrape-proxy/.dev.vars` 사용)
 - 배포: `cd workers/scrape-proxy ; npm run deploy`

@@ -1,6 +1,66 @@
 # scripts
 
-로컬 개발·Git 워크트리 운영을 돕는 유틸리티 스크립트 디렉터리입니다.
+로컬 개발·Git 워크트리 운영·운영 배포를 돕는 유틸리티 스크립트 디렉터리입니다.
+
+## `deploy.mjs`
+
+Cloudflare Workers(`workers/scrape-proxy`)와 Firebase(Hosting, Firestore Rules/Indexes)의 사전 검증 및 프로덕션·프리뷰 배포를 자동화합니다. AI 호출 없이 로컬 터미널에서 바로 실행할 수 있습니다.
+
+### 기본 사용법
+
+```powershell
+# 마지막 배포 이후 변경된 대상 미리보기 (원격 배포 없음)
+npm run deploy:dry
+
+# 변경분 자동 감지 후 사전 검증 및 확인을 거쳐 배포
+npm run deploy
+
+# 전체 대상 즉시 프로덕션 배포 (확인 프롬프트 생략)
+node scripts/deploy.mjs --all -f
+```
+
+### npm 단축 명령 (`package.json`)
+
+| 명령 | 설명 |
+| --- | --- |
+| `npm run deploy` | 마지막 배포 이후 변경된 대상만 자동 감지해 배포 |
+| `npm run deploy:dry` | 변경 대상 분석 및 실행 예정 명령만 미리보기 |
+| `npm run deploy:all` | Workers + Firebase Hosting + Firestore 전체 배포 |
+| `npm run deploy:hosting` | Firebase Hosting 만 배포 |
+| `npm run deploy:firestore` | Firestore Rules + Indexes 배포 |
+| `npm run deploy:workers` | Cloudflare Workers 만 배포 |
+| `npm run deploy:preview` | Firebase Hosting 프리뷰 채널(`preview`) 배포 |
+
+> PowerShell에서는 `npm run deploy -- --hosting` 대신 `node scripts/deploy.mjs --hosting`처럼 `node`로 직접 실행하는 편이 안전합니다.
+
+### 주요 옵션
+
+| 옵션 | 설명 |
+| --- | --- |
+| `--all` | Workers + Firebase Hosting + Firestore(Rules & Indexes) 전체 선택 |
+| `--firebase` | Firebase Hosting + Firestore(Rules & Indexes) 선택 |
+| `--hosting` | Firebase Hosting 만 선택 |
+| `--firestore` | Firestore Rules + Indexes 선택 |
+| `--rules` / `--indexes` | Firestore Rules 또는 Indexes 만 개별 선택 |
+| `--workers` | Cloudflare Workers(`workers/scrape-proxy`) 만 선택 |
+| `--preview [채널명]` | Firebase Hosting 프리뷰 채널 배포 (기본 채널: `preview`) |
+| `--expires <기간>` | 프리뷰 채널 만료 기간 (기본: `7d`, 예: `24h`, `7d`) |
+| `-f`, `-y`, `--yes` | 대화형 승인 프롬프트 생략 |
+| `-n`, `--dry-run` | 빌드·원격 배포 없이 변경 분석과 예정 명령만 출력 |
+| `--check` | 사전 검증(`lint`, `build`, `wrangler deploy --dry-run`)만 실행하고 종료 |
+| `--allow-branch` | `main` 외 브랜치에서도 프로덕션 배포 허용 |
+| `--allow-dirty` | 커밋되지 않은 변경사항이 있어도 프로덕션 배포 허용 |
+| `--no-health-check` | Workers 배포 후 `/health` 헬스체크 생략 |
+| `--mark-deployed` | 실제 배포 없이 현재 `HEAD` 커밋을 배포 기준 상태로 기록 |
+
+### 자동 감지·안전장치·실행 순서
+
+1. **타겟별 변경 자동 감지 (`.firebase/deploy-state.json`)**: `workers`, `hosting`, `firestoreRules`, `firestoreIndexes`별로 마지막 성공 배포 커밋을 `.firebase/deploy-state.json`(Git 무시 대상)에 기록하고, 이후 변경된 대상만 자동으로 선택합니다. (기존 수동 배포 직후라면 `node scripts/deploy.mjs --mark-deployed`로 현재 `HEAD`를 기준 커밋으로 맞출 수 있습니다.)
+2. **브랜치·작업 트리 보호**: 프로덕션 배포 시 `main` 브랜치가 아니거나 커밋되지 않은 변경사항이 있으면 경고를 띄우며, `-f`/`-y` 비대화형 모드에서는 `--allow-branch` / `--allow-dirty` 없이는 중단합니다.
+3. **사전 검증 우선**: 원격 배포를 시작하기 전에 Hosting은 `npm run lint` → `npm run build`, Workers는 `npx wrangler deploy --dry-run`을 먼저 통과해야 진행합니다.
+4. **의존성 순서 준수**: Workers 변경이 포함된 경우 `Workers 배포` → `https://api.ohmyscrap.app/health` 헬스체크(최대 3회) 통과 후에만 `Firebase` 배포를 실행합니다.
+
+---
 
 ## `sync-branches.mjs`
 
