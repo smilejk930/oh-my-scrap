@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
+import { inspectPackageDependencies, formatDependencyIssues } from './deps-utils.mjs'
 
 const USE_COLOR = process.stdout.isTTY && !process.env.NO_COLOR
 const color = {
@@ -60,6 +61,7 @@ ${color.bold('실행 제어 및 안전장치:')}
   -f, -y, --yes         확인 프롬프트 없이 즉시 배포 진행
   -n, --dry-run         실제 빌드/배포 없이 대상 분석 및 실행 예정 명령만 출력
   --check               사전 검증(lint, build, wrangler dry-run)만 실행하고 종료
+  --no-install          의존성 누락·불일치 감지 시 자동 npm install 대신 오류로 중단
   --allow-branch        main 외 브랜치에서도 프로덕션 배포 허용
   --allow-dirty         커밋되지 않은 변경사항이 있어도 배포 허용
   --no-health-check     Workers 배포 후 /health 엔드포인트 확인 생략
@@ -93,6 +95,7 @@ function parseArgs(argv) {
     yes: false,
     dryRun: false,
     check: false,
+    noInstall: false,
     allowBranch: false,
     allowDirty: false,
     noHealthCheck: false,
@@ -118,6 +121,9 @@ function parseArgs(argv) {
         break
       case '--check':
         options.check = true
+        break
+      case '--no-install':
+        options.noInstall = true
         break
       case '--allow-branch':
         options.allowBranch = true
@@ -512,16 +518,71 @@ function validatePrerequisites(repoRoot, selected, options) {
       missing.push('.env 파일이 프로젝트 루트에 없습니다 (VITE_FIREBASE_* / VITE_SCRAPE_PROXY_URL 필요).')
     }
   }
-  if (selected.workers) {
-    const workerModules = path.join(repoRoot, 'workers', 'scrape-proxy', 'node_modules')
-    if (!fs.existsSync(workerModules)) {
-      missing.push(
-        'workers/scrape-proxy/node_modules 가 없습니다. `cd workers/scrape-proxy ; npm install` 을 먼저 실행하세요.'
-      )
-    }
-  }
   if (missing.length > 0) {
     throw new Error(`사전 요구사항 미충족:\n  - ${missing.join('\n  - ')}`)
+  }
+}
+
+function ensureDeployDependencies(repoRoot, workerDir, selected, options) {
+  const targets = []
+  if (selected.hosting || options.preview) {
+    targets.push({ dir: repoRoot, label: '프론트엔드(루트)' })
+  }
+  if (selected.workers) {
+    targets.push({ dir: workerDir, label: 'Cloudflare Workers(workers/scrape-proxy)' })
+  }
+
+  for (const target of targets) {
+    const report = inspectPackageDependencies(target.dir)
+    if (report.ok) continue
+
+    const issueText = formatDependencyIssues(report)
+    if (options.dryRun) {
+      console.log(color.yellow(`  ! ${target.label} 의존성 불일치 감지: ${issueText}`))
+      if (options.noInstall) {
+        console.log(color.yellow('  ! --no-install 지정으로 실제 실행 시 여기서 중단됩니다.'))
+      } else {
+        runShellCommand('npm install', {
+          cwd: target.dir,
+          label: `${target.label} 의존성 동기화`,
+          dryRun: true,
+        })
+      }
+      continue
+    }
+
+    if (options.noInstall) {
+      console.error(color.red(`✖ ${target.label} 의존성 불일치 감지: ${issueText}`))
+      console.error(
+        color.dim(`  (${target.dir}) 에서 \`npm install\` 을 실행하거나 --no-install 옵션을 제거하세요.`)
+      )
+      process.exit(1)
+    }
+
+    console.log(
+      color.yellow(`  ! ${target.label} 의존성 불일치 감지 (${issueText}) — npm install 자동 실행`)
+    )
+    const installRes = runShellCommand('npm install', {
+      cwd: target.dir,
+      label: `${target.label} 의존성 동기화 (npm install)`,
+      dryRun: false,
+    })
+    if (!installRes.ok) {
+      console.error(color.red(`✖ ${target.label} 의존성 설치에 실패해 배포를 중단합니다.`))
+      process.exit(installRes.status || 1)
+    }
+
+    const postReport = inspectPackageDependencies(target.dir)
+    if (!postReport.ok) {
+      console.error(
+        color.red(
+          `✖ ${target.label} 의존성 설치 후에도 불일치가 남아 있습니다: ${formatDependencyIssues(postReport)}`
+        )
+      )
+      process.exit(1)
+    }
+
+    console.log(color.green(`  ✔ ${target.label} 의존성 동기화 완료`))
   }
 }
 
@@ -795,6 +856,7 @@ async function main() {
 
   // 1단계: 사전 검증 (원격 변경 전 모든 로컬 검증 수행)
   console.log(color.bold('1. 사전 검증'))
+  ensureDeployDependencies(repoRoot, workerDir, selected, options)
   if (selected.hosting || options.preview) {
     const lintRes = runShellCommand('npm run lint', {
       cwd: repoRoot,

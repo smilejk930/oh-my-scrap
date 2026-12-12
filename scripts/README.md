@@ -47,7 +47,7 @@ node scripts/dev.mjs --with-worker --port 5173
 ### 자동 복구 및 참고 사항
 
 1. **링크된 워크트리 환경 파일 복구**: `.env`(및 `--with-worker` 시 `workers/scrape-proxy/.dev.vars`)가 없으면 메인 워크트리에서 자동 복사합니다.
-2. **의존성 자동 설치**: 루트 `node_modules/vite`(및 `--with-worker` 시 `workers/scrape-proxy/node_modules/wrangler`)가 없으면 자동으로 `npm install`을 실행합니다.
+2. **의존성 자동 동기화**: 루트(`node_modules/vite` 및 `package.json`·`package-lock.json` 대비 누락·버전 불일치 패키지)와 `--with-worker` 시 `workers/scrape-proxy` 의존성을 점검하고, 불일치 시 자동으로 `npm install`을 실행합니다(`--no-install` 시 중단).
 3. **로컬 Worker 자동 연결**: `--with-worker` 실행 시 `.env` 파일을 수정하지 않고 Vite 자식 프로세스의 환경 변수로 `VITE_SCRAPE_PROXY_URL=http://localhost:<workerPort>`를 주입합니다.
 4. **포트/CORS 안내**: `workers/scrape-proxy/wrangler.toml`의 `ALLOWED_ORIGINS`는 기본적으로 `5173`·`4173` 포트를 허용하므로, 다른 포트로 띄우거나 `5173`이 이미 점유된 경우 경고를 출력합니다.
 
@@ -99,6 +99,7 @@ node scripts/deploy.mjs --all -f
 | `-f`, `-y`, `--yes` | 대화형 승인 프롬프트 생략 |
 | `-n`, `--dry-run` | 빌드·원격 배포 없이 변경 분석과 예정 명령만 출력 |
 | `--check` | 사전 검증(`lint`, `build`, `wrangler deploy --dry-run`)만 실행하고 종료 |
+| `--no-install` | 의존성 누락·버전 불일치 감지 시 자동 `npm install` 대신 오류로 중단 |
 | `--allow-branch` | `main` 외 브랜치에서도 프로덕션 배포 허용 |
 | `--allow-dirty` | 커밋되지 않은 변경사항이 있어도 프로덕션 배포 허용 |
 | `--no-health-check` | Workers 배포 후 `/health` 헬스체크 생략 |
@@ -108,7 +109,7 @@ node scripts/deploy.mjs --all -f
 
 1. **타겟별 변경 자동 감지 (`.firebase/deploy-state.json`)**: `workers`, `hosting`, `firestoreRules`, `firestoreIndexes`별로 마지막 성공 배포 커밋을 `.firebase/deploy-state.json`(Git 무시 대상)에 기록하고, 이후 변경된 대상만 자동으로 선택합니다. (기존 수동 배포 직후라면 `node scripts/deploy.mjs --mark-deployed`로 현재 `HEAD`를 기준 커밋으로 맞출 수 있습니다.)
 2. **브랜치·작업 트리 보호**: 프로덕션 배포 시 `main` 브랜치가 아니거나 커밋되지 않은 변경사항이 있으면 경고를 띄우며, `-f`/`-y` 비대화형 모드에서는 `--allow-branch` / `--allow-dirty` 없이는 중단합니다.
-3. **사전 검증 우선**: 원격 배포를 시작하기 전에 Hosting은 `npm run lint` → `npm run build`, Workers는 `npx wrangler deploy --dry-run`을 먼저 통과해야 진행합니다.
+3. **사전 검증 우선**: 원격 배포를 시작하기 전에 배포 대상(루트/`workers/scrape-proxy`)의 `package.json`·`package-lock.json` 대비 의존성 누락·버전 불일치를 먼저 점검해 자동 동기화(`--no-install` 시 오류 중단)한 뒤, Hosting은 `npm run lint` → `npm run build`, Workers는 `npx wrangler deploy --dry-run`을 통과해야 진행합니다.
 4. **의존성 순서 준수**: Workers 변경이 포함된 경우 `Workers 배포` → `https://api.ohmyscrap.app/health` 헬스체크(최대 3회) 통과 후에만 `Firebase` 배포를 실행합니다.
 
 ---
@@ -157,6 +158,7 @@ node scripts/sync-branches.mjs --down-only --no-pull
 | `--only-worktrees` | 워크트리에 체크아웃된 브랜치만 대상에 포함 |
 | `--autostash` | 하향 fast-forward / `--down-only` 시 변경사항 임시 `stash` 후 복원 |
 | `--no-abort` | 충돌 발생 시 `merge`/`rebase`를 자동 중단하지 않고 유지 |
+| `--install` | 동기화 후 의존성 불일치가 감지된 워크트리에서 `npm install` 자동 실행 |
 | `-y`, `-f`, `--yes` | 실행 전 확인 프롬프트(`Y/n`) 생략 |
 | `-n`, `--dry-run` | 실제 변경 없이 실행 계획 및 예정 내역만 출력 |
 
@@ -166,3 +168,14 @@ node scripts/sync-branches.mjs --down-only --no-pull
 - **실행 전 계획 확인 프롬프트**: `main` 병합이나 원격 `push`가 예정된 경우 계획을 출력하고 `Y/n` 확인을 거칩니다 (`-y`/`-f`로 생략, 비대화형 환경에서는 `-y` 필수).
 - **특수·작업 중 워크트리 보호**: `detached HEAD`, `locked`, `prunable` 워크트리와 진행 중인 merge/rebase가 있는 워크트리는 건너뜁니다.
 - **충돌 시 자동 원복 및 푸시 차단**: 통합 중 충돌이 발생하면 해당 워크트리를 `--abort`로 원복해 `main` 오염을 막고, `--push`도 자동으로 건너뛴 뒤 오류 코드(`1`)로 종료합니다.
+- **워크트리 의존성 동기화 감지**: 동기화 종료 후 각 워크트리의 루트 및 `workers/scrape-proxy`에서 `package.json`·`package-lock.json` 대비 누락·버전 불일치 패키지를 자동 점검해 안내합니다(`--install` 지정 시 자동 `npm install` 실행).
+
+---
+
+## `deps-utils.mjs`
+
+`dev.mjs`·`deploy.mjs`·`sync-branches.mjs`가 공통으로 사용하는 의존성 점검 유틸리티입니다.
+
+- `inspectPackageDependencies(targetDir)`: 대상 디렉터리의 `package.json`(`dependencies`/`devDependencies`)과 `package-lock.json`을 기준으로 `node_modules` 내 직접 의존성 누락 및 버전 불일치를 검사합니다.
+- `formatDependencyIssues(report)`: 점검 결과를 콘솔 출력용 요약 문자열로 변환합니다.
+- `inspectWorktreeDependencies(worktreePath)`: 워크트리 루트와 `workers/scrape-proxy`의 의존성 상태를 일괄 점검합니다.

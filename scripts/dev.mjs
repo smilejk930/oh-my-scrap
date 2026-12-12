@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inspectPackageDependencies, formatDependencyIssues } from './deps-utils.mjs'
 
 const USE_COLOR = process.stdout.isTTY && !process.env.NO_COLOR
 const color = {
@@ -217,22 +218,26 @@ function ensureEnvFile({ repoRoot, mainRoot, relPath, description, noCopyEnv, dr
 function ensureDependencies({ targetDir, label, packageCheckPath, binRelPath, noInstall, dryRun }) {
   const pkgPath = path.join(targetDir, packageCheckPath)
   const binPath = path.join(targetDir, binRelPath)
-  if (fs.existsSync(pkgPath) && fs.existsSync(binPath)) {
-    return { status: 'present', binPath }
+  const depReport = inspectPackageDependencies(targetDir)
+  if (fs.existsSync(pkgPath) && fs.existsSync(binPath) && depReport.ok) {
+    return { status: 'present', binPath, detail: '' }
   }
+
+  const reason = !depReport.ok ? formatDependencyIssues(depReport) : '실행 파일 누락'
 
   if (noInstall) {
     throw new Error(
-      `${label} 의존성이 설치되어 있지 않습니다. (${targetDir} 에서 \`npm install\` 을 먼저 실행하거나 --no-install 옵션을 제거하세요.)`
+      `${label} 의존성 불일치 (${reason}). (${targetDir} 에서 \`npm install\` 을 먼저 실행하거나 --no-install 옵션을 제거하세요.)`
     )
   }
 
   if (dryRun) {
+    console.log(color.yellow(`⚠ ${label} 의존성 불일치 감지 (${reason})`))
     console.log(color.dim(`  [DRY-RUN] (${targetDir}) $ npm install`))
-    return { status: 'would_install', binPath }
+    return { status: 'would_install', binPath, detail: reason }
   }
 
-  console.log(color.cyan(`▸ ${label} 의존성 누락 감지 — npm install 실행 중...`))
+  console.log(color.cyan(`▸ ${label} 의존성 불일치 감지 (${reason}) — npm install 실행 중...`))
   const result = spawnSync('npm', ['install'], {
     cwd: targetDir,
     stdio: 'inherit',
@@ -247,8 +252,14 @@ function ensureDependencies({ targetDir, label, packageCheckPath, binRelPath, no
   if (!fs.existsSync(binPath)) {
     throw new Error(`${label} npm install 후에도 실행 파일을 찾을 수 없습니다: ${binPath}`)
   }
+  const postReport = inspectPackageDependencies(targetDir)
+  if (!postReport.ok) {
+    throw new Error(
+      `${label} npm install 후에도 의존성 불일치가 남아 있습니다: ${formatDependencyIssues(postReport)}`
+    )
+  }
   console.log(color.green(`✓ ${label} 의존성 설치 완료`))
-  return { status: 'installed', binPath }
+  return { status: 'installed', binPath, detail: reason }
 }
 
 function probeTcpHost(host, port) {
@@ -588,9 +599,13 @@ async function main() {
     for (const item of envResults) {
       console.log(`  - ${item.relPath}: ${item.status}`)
     }
-    console.log(`  - 프론트엔드 의존성: ${viteDep.status}`)
+    console.log(
+      `  - 프론트엔드 의존성: ${viteDep.status}${viteDep.detail ? ` (${viteDep.detail})` : ''}`
+    )
     if (workerDep) {
-      console.log(`  - Worker 의존성    : ${workerDep.status}`)
+      console.log(
+        `  - Worker 의존성    : ${workerDep.status}${workerDep.detail ? ` (${workerDep.detail})` : ''}`
+      )
     }
     console.log(`  - 포트 ${options.port} 상태   : ${vitePortInUse ? '사용 중' : '사용 가능'}`)
     if (options.withWorker) {

@@ -16,9 +16,15 @@
  *   npm run sync-branches
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline/promises'
+import {
+  inspectPackageDependencies,
+  inspectWorktreeDependencies,
+  formatDependencyIssues,
+} from './deps-utils.mjs'
 
 const USE_COLOR = process.stdout.isTTY && !process.env.NO_COLOR
 const color = {
@@ -69,6 +75,7 @@ ${color.bold('옵션:')}
   --autostash            하향 fast-forward / --down-only 시 변경사항 임시 stash 후 복원
                          (주의: 미커밋 변경이 있는 작업 브랜치는 WIP 보호로 main 병합 제외)
   --no-abort             충돌 발생 시 merge/rebase를 자동 중단하지 않고 유지
+  --install              동기화 후 의존성 불일치가 감지된 워크트리에서 npm install 자동 실행
   -y, -f, --yes          실행 전 확인 프롬프트 생략
   -n, --dry-run          실제 변경 없이 적용 예정 내역만 미리보기
   -h, --help             도움말 출력
@@ -111,6 +118,7 @@ function parseArgs(argv) {
     only: new Set(),
     exclude: new Set(),
     noAbort: false,
+    install: false,
     yes: false,
     dryRun: false,
     help: false,
@@ -158,6 +166,9 @@ function parseArgs(argv) {
         break
       case '--no-abort':
         options.noAbort = true
+        break
+      case '--install':
+        options.install = true
         break
       case '--rebase':
         options.strategy = 'rebase'
@@ -1133,6 +1144,97 @@ function printSkippedSpecialWorktrees(skippedSpecialWorktrees, mainRoot) {
   }
 }
 
+/**
+ * 기준·대상 브랜치의 워크트리를 순회하며 package.json/package-lock.json 대비 의존성 불일치를 점검합니다.
+ */
+function checkAndSyncWorktreeDependencies({
+  baseWt,
+  targetBranches,
+  worktreeByBranch,
+  mainRoot,
+  options,
+}) {
+  const seenPaths = new Set()
+  const worktreesToCheck = []
+  const addWorktree = (wt) => {
+    if (!wt || wt.bare || wt.prunable || !wt.path || !fs.existsSync(wt.path)) return
+    const norm = process.platform === 'win32' ? wt.path.toLowerCase() : wt.path
+    if (seenPaths.has(norm)) return
+    seenPaths.add(norm)
+    worktreesToCheck.push(wt)
+  }
+
+  addWorktree(baseWt)
+  for (const branch of targetBranches) {
+    addWorktree(worktreeByBranch.get(branch))
+  }
+
+  const issues = []
+  for (const wt of worktreesToCheck) {
+    const checks = inspectWorktreeDependencies(wt.path)
+    for (const item of checks) {
+      if (!item.report.ok) {
+        issues.push({ wt, ...item })
+      }
+    }
+  }
+
+  if (issues.length === 0) {
+    return { issueCount: 0, installErrors: 0 }
+  }
+
+  console.log('')
+  console.log(color.bold('[의존성 동기화 필요]'))
+
+  let installErrors = 0
+  for (const issue of issues) {
+    const loc = formatLocation(issue.dir, mainRoot)
+    const branchName = issue.wt.branch || '(detached)'
+    const detail = formatDependencyIssues(issue.report)
+    console.log(`  ${color.yellow('! 주의')}  ${color.bold(branchName)}  ${color.dim(loc)}  ${detail}`)
+
+    if (options.install) {
+      if (options.dryRun) {
+        console.log(color.dim(`    [DRY-RUN] (${loc}) $ npm install`))
+      } else {
+        console.log(color.cyan(`    ▸ npm install 실행 중 (${loc})...`))
+        const res = spawnSync('npm', ['install'], {
+          cwd: issue.dir,
+          stdio: 'inherit',
+          shell: true,
+        })
+        if (res.error || res.status !== 0) {
+          installErrors += 1
+          const errDetail = res.error ? res.error.message : `종료 코드 ${res.status}`
+          console.log(color.red(`    ✖ 의존성 설치 실패 (${loc}): ${errDetail}`))
+        } else {
+          const post = inspectPackageDependencies(issue.dir)
+          if (!post.ok) {
+            installErrors += 1
+            console.log(
+              color.red(
+                `    ✖ 의존성 설치 후에도 불일치 남음 (${loc}): ${formatDependencyIssues(post)}`,
+              ),
+            )
+          } else {
+            console.log(color.green(`    ✔ 의존성 설치 완료 (${loc})`))
+          }
+        }
+      }
+    }
+  }
+
+  if (!options.install) {
+    console.log(
+      color.dim(
+        '  안내: 해당 워크트리에서 `npm install` 을 실행하거나 `node scripts/sync-branches.mjs --install` 옵션을 사용하세요.',
+      ),
+    )
+  }
+
+  return { issueCount: issues.length, installErrors }
+}
+
 function countStatuses(rows) {
   return rows.reduce((acc, r) => {
     acc[r.status] = (acc[r.status] || 0) + 1
@@ -1271,21 +1373,29 @@ async function main() {
     }
 
     printSkippedSpecialWorktrees(skippedSpecialWorktrees, mainRoot)
+    const depRes = checkAndSyncWorktreeDependencies({
+      baseWt,
+      targetBranches,
+      worktreeByBranch,
+      mainRoot,
+      options,
+    })
 
     console.log('')
+    const totalErrorCount = (counts.error || 0) + (pushError ? 1 : 0) + depRes.installErrors
     const summaryParts = [
       counts.updated && color.green(`갱신 ${counts.updated}`),
       counts['dry-run'] && color.cyan(`예정 ${counts['dry-run']}`),
       counts['up-to-date'] && color.dim(`최신 ${counts['up-to-date']}`),
       counts.skipped && color.yellow(`건너뜀 ${counts.skipped}`),
       counts.conflict && color.red(`충돌 ${counts.conflict}`),
-      (counts.error || pushError) && color.red(`오류 ${(counts.error || 0) + (pushError ? 1 : 0)}`),
+      totalErrorCount > 0 && color.red(`오류 ${totalErrorCount}`),
     ].filter(Boolean)
 
     console.log(`${color.bold('요약:')} ${summaryParts.join(' / ') || '대상 없음'}`)
     console.log('')
 
-    if (hasFailure || pushError) {
+    if (hasFailure || pushError || depRes.installErrors > 0) {
       process.exit(1)
     }
     return
@@ -1310,6 +1420,13 @@ async function main() {
 
   if (options.dryRun) {
     printSkippedSpecialWorktrees(skippedSpecialWorktrees, mainRoot)
+    checkAndSyncWorktreeDependencies({
+      baseWt,
+      targetBranches,
+      worktreeByBranch,
+      mainRoot,
+      options,
+    })
 
     const p1Counts = countStatuses(phase1Rows)
     const p2Counts = countStatuses(phase2Rows)
@@ -1375,22 +1492,30 @@ async function main() {
   }
 
   printSkippedSpecialWorktrees(skippedSpecialWorktrees, mainRoot)
+  const depRes = checkAndSyncWorktreeDependencies({
+    baseWt,
+    targetBranches,
+    worktreeByBranch,
+    mainRoot,
+    options,
+  })
 
   console.log('')
+  const totalErrorWithDeps = totalErrors + (pushError ? 1 : 0) + depRes.installErrors
   const summaryParts = [
     p1Counts.integrated && color.green(`통합 ${p1Counts.integrated}`),
     p2Counts.updated && color.green(`현행화 ${p2Counts.updated}`),
     p2Counts['up-to-date'] && color.dim(`최신 ${p2Counts['up-to-date']}`),
     totalSkipped && color.yellow(`건너뜀 ${totalSkipped}`),
     totalConflicts && color.red(`충돌 ${totalConflicts}`),
-    (totalErrors + (pushError ? 1 : 0)) > 0 && color.red(`오류 ${totalErrors + (pushError ? 1 : 0)}`),
+    totalErrorWithDeps > 0 && color.red(`오류 ${totalErrorWithDeps}`),
     pushed && color.green(`${base} 푸시 완료`),
   ].filter(Boolean)
 
   console.log(`${color.bold('요약:')} ${summaryParts.join(' / ') || '대상 없음'}`)
   console.log('')
 
-  if (hasFailure || pushError) {
+  if (hasFailure || pushError || depRes.installErrors > 0) {
     process.exit(1)
   }
 }
