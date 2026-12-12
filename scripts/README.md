@@ -115,39 +115,54 @@ node scripts/deploy.mjs --all -f
 
 ## `sync-branches.mjs`
 
-현재 브랜치(또는 `--from`으로 지정한 기준 브랜치)의 변경사항을 모든 로컬 브랜치 및 연결된 Git 워크트리에 일괄 반영합니다.
+기준 브랜치(기본: `main`)를 허브로 삼아 로컬 브랜치와 Git 워크트리를 **4단계 양방향 수렴 동기화**합니다.
+
+1. **기준 브랜치 최신화**: `main` 워크트리에서 `git pull --ff-only` 실행 (`--no-pull`로 생략 가능)
+2. **작업 브랜치 순차 통합**: `ahead > 0`인 작업 브랜치마다 `브랜치 ← main` (`merge` 또는 `--rebase`) 후 `main ← 브랜치` (`fast-forward` 기본, `--no-ff` 선택 가능) 순차 병합
+3. **최종 전 브랜치 현행화**: 통합이 끝난 최종 `main` 커밋으로 앞서 병합된 브랜치와 대기 브랜치(`ahead === 0`)를 모두 `fast-forward` 맞춤
+4. **원격 푸시 (선택)**: `--push` 옵션 지정 시 충돌·오류가 없을 때만 `main`을 업스트림으로 `git push`
+
+> 기존처럼 `main → 나머지 브랜치`로 내리기만 하려면 `--down-only` 옵션을 사용합니다.
 
 ### 기본 사용법
 
 ```powershell
-# 변경 전 미리보기 (권장)
+# 통합·현행화 계획 미리보기 (권장)
 npm run sync-branches:dry
 
-# 현재 브랜치를 기준으로 모든 브랜치/워크트리 현행화 (기본 전략: merge)
+# main 기준 pull → 순차 양방향 통합 → 최종 전 브랜치 현행화 (실행 전 Y/n 확인)
 npm run sync-branches
 
 # 옵션을 함께 전달할 때는 node로 직접 실행 (PowerShell은 npm의 -- 구분자를 소비하므로 권장)
-node scripts/sync-branches.mjs --from main --rebase
-node scripts/sync-branches.mjs --fetch --pull --autostash
+node scripts/sync-branches.mjs -y --push
+node scripts/sync-branches.mjs --only feat-a,feat-b --rebase -y
+node scripts/sync-branches.mjs --no-ff --push
+node scripts/sync-branches.mjs --down-only --no-pull
 ```
 
 ### 주요 옵션
 
 | 옵션 | 설명 |
 | --- | --- |
-| `--from <브랜치>` | 기준 브랜치 지정 (기본값: 현재 체크아웃된 브랜치) |
-| `--strategy <merge\|rebase\|ff-only>` | 동기화 전략 (기본값: `merge`, fast-forward 가능 시 자동 fast-forward) |
+| `--base <브랜치>` / `--from <브랜치>` | 허브 기준 브랜치 지정 (기본값: `main` → `master` → 현재 브랜치) |
+| `--strategy <merge\|rebase\|ff-only>` | 작업 브랜치에 기준 반영 방식 (기본값: `merge`) |
 | `--rebase` / `--ff-only` | `--strategy` 단축 옵션 |
+| `--no-ff` | `main ← 브랜치` 병합 시 fast-forward 대신 머지 커밋(`--no-ff`) 생성 |
+| `--down-only` | 기준 → 작업 브랜치 단방향 동기화만 수행 (`main`으로 병합 안 함) |
 | `--fetch` | 동기화 전 `git fetch --all --prune` 실행 |
-| `--pull` | 기준 브랜치에 업스트림이 있고 변경사항이 없으면 `git pull --ff-only` 선행 |
-| `--autostash` | 커밋되지 않은 변경사항이 있는 워크트리에서 임시 `stash` 후 복원 |
-| `--only-worktrees` | 워크트리에 체크아웃된 브랜치만 대상에 포함 |
+| `--pull` / `--no-pull` | 기준 브랜치 `git pull --ff-only` 선행 여부 (기본값: 활성화) |
+| `--push` | 모든 통합이 성공한 뒤 기준 브랜치를 업스트림으로 `git push` |
+| `--only <a,b,...>` | 지정한 브랜치만 대상에 포함 (쉼표 구분) |
 | `--exclude <a,b,...>` | 특정 브랜치 제외 (쉼표 구분) |
+| `--only-worktrees` | 워크트리에 체크아웃된 브랜치만 대상에 포함 |
+| `--autostash` | 하향 fast-forward / `--down-only` 시 변경사항 임시 `stash` 후 복원 |
 | `--no-abort` | 충돌 발생 시 `merge`/`rebase`를 자동 중단하지 않고 유지 |
-| `-n`, `--dry-run` | 실제 변경 없이 적용 예정 내역만 출력 |
+| `-y`, `-f`, `--yes` | 실행 전 확인 프롬프트(`Y/n`) 생략 |
+| `-n`, `--dry-run` | 실제 변경 없이 실행 계획 및 예정 내역만 출력 |
 
 ### 안전장치
 
-- **특수 워크트리 자동 제외**: `detached HEAD`, `locked`, `prunable` 상태의 워크트리(예: `.orca-preparing/...`)는 건너뜁니다.
-- **작업 중 변경사항 보호**: 커밋되지 않은 tracked 변경사항이나 진행 중인 merge/rebase가 있는 워크트리는 기본적으로 건너뜁니다(`--autostash`로 자동 보관 가능).
-- **충돌 시 자동 원복**: 동기화 중 충돌이 발생하면 해당 워크트리를 `--abort`로 원복한 뒤 최종 요약에 보고합니다.
+- **WIP 보호 (미커밋 브랜치 `main` 병합 차단)**: 커밋되지 않은 tracked 변경사항이 있는 작업 브랜치는 `--autostash` 사용 여부와 무관하게 1단계 `main` 통합에서 자동 제외됩니다.
+- **실행 전 계획 확인 프롬프트**: `main` 병합이나 원격 `push`가 예정된 경우 계획을 출력하고 `Y/n` 확인을 거칩니다 (`-y`/`-f`로 생략, 비대화형 환경에서는 `-y` 필수).
+- **특수·작업 중 워크트리 보호**: `detached HEAD`, `locked`, `prunable` 워크트리와 진행 중인 merge/rebase가 있는 워크트리는 건너뜁니다.
+- **충돌 시 자동 원복 및 푸시 차단**: 통합 중 충돌이 발생하면 해당 워크트리를 `--abort`로 원복해 `main` 오염을 막고, `--push`도 자동으로 건너뛴 뒤 오류 코드(`1`)로 종료합니다.
