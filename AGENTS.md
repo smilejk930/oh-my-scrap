@@ -25,7 +25,7 @@
   - [src/i18n/README.md](./src/i18n/README.md) — 영·일·한·중(`en`, `ja`, `ko`, `zh`) 번역 사전 및 `useTranslation` 훅
   - [src/services/README.md](./src/services/README.md) — 클라이언트 스크래퍼(`scraper.js`) 및 Worker AI 호출(`gemini.js`)
 - [workers/scrape-proxy/README.md](./workers/scrape-proxy/README.md) — Cloudflare Workers 엔드포인트, 보안·SSRF·인코딩·AI 모델 폴백 정책
-- `.agents/skills/firebase-deploy/SKILL.md` — Firebase 배포 사전 검증 및 승인 절차
+- `.agents/skills/deploy/SKILL.md` — 통합 운영 배포(`npm run deploy` / `scripts/deploy.mjs`) 사전 검증 및 승인 절차
 
 ### 주의할 파일/디렉터리
 - `src/App.css`, `src/assets/*`(`hero.png`, `react.svg`, `vite.svg`)는 미사용 Vite 스캐폴드 파일입니다.
@@ -45,6 +45,7 @@
 - 빌드 프리뷰: `npm run preview`
 
 ### 통합 운영 배포 스크립트 (권장)
+- `.agents/skills/deploy/SKILL.md` 절차를 따릅니다.
 - `npm run deploy:dry`: 마지막 배포 이후 변경된 타겟(Workers / Hosting / Firestore Rules·Indexes) 분석 및 예정 명령 미리보기
 - `npm run deploy`: 변경 타겟 자동 감지 후 사전 검증·확인 프롬프트를 거쳐 Workers → `/health` → Firebase 순으로 배포 (자세한 옵션 및 단축 명령은 [scripts/README.md](./scripts/README.md) 참고)
 - `npm run deploy:all`: 전체 대상(Workers + Hosting + Firestore) 배포
@@ -56,7 +57,7 @@
 - 시크릿 등록: `cd workers/scrape-proxy ; npx wrangler secret put GEMINI_API_KEY` / `YOUTUBE_API_KEY`
 
 ### Firebase 배포
-- `.agents/skills/firebase-deploy/SKILL.md` 절차를 따릅니다.
+- 수동 배포보다 `.agents/skills/deploy/SKILL.md` (`npm run deploy`) 사용을 권장합니다.
 - Hosting 변경이 포함된 경우 배포 전 반드시 `npm run lint ; npm run build` 통과를 확인합니다.
 - 변경 범위에 맞는 타겟만 배포합니다:
   - 웹 앱 코드만 변경: `npx firebase-tools deploy --only hosting`
