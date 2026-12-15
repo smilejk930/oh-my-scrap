@@ -43,7 +43,7 @@
 - `GET /admin/users/:uid` / `PUT /admin/users/:uid/plan` / `POST /admin/users/:uid/reset-usage`: (관리자 인증 필요) 특정 Firebase UID의 플랜·금일 사용량 상세 조회, `free`/`pro` 플랜 변경, 금일 AI 사용량·분당 제한 초기화
 - `POST /analyze`: (인증 필요) `{ content, language, videoUrl, contentTypeHint, lowResVideo, image? }` 분석 결과 및 최신 쿼터 반환 (`{ title, tags, contentType, fullSummary, quota? }`, `X-Gemini-Route`, `X-Quota-*`; 한도/속도 초과 시 `429`/`403`)
 - `POST /ask`: (인증 필요) `{ question, language, scraps, scope?, spaceName? }` 기반 보관함/공간 질의응답(항목별 요약 1,000자·메모 300자·총 38,000자 예산, `<space_scope>` 분리) 및 최신 쿼터 반환 (`{ answer, matchedIds, followUpSuggestions, quota? }`, `X-Gemini-Route`, `X-Quota-*`)
-- `POST /scrap-chat`: (인증 필요) `{ scrap, message, actionChipId?, history?, language }` 기반 단일 스크랩 상세 심층 대화 및 노트 삽입 스니펫(`noteSnippet`) 반환 (`{ answer, noteSnippet, followUpSuggestions, quota? }`, `ask` 쿼터 사용 및 `scrap_chat` 메트릭 기록)
+- `POST /scrap-chat`: (인증 필요) `{ scrap, message, actionChipId?, history?, language }` 기반 단일 스크랩 상세 심층 대화 및 노트 삽입 스니펫(`noteSnippet`: 서두 인사를 제외한 GFM 마크다운 표·체크리스트·목록 보존, 최대 1,500자 줄 경계·표 안전 절단 및 표 누락 시 `answer` 폴백) 반환 (`{ answer, noteSnippet, followUpSuggestions, quota? }`, `ask` 쿼터 사용 및 `scrap_chat` 메트릭 기록)
 - `POST /spaces/classify`: (인증 필요) `{ spaces, scraps, language }` 기반 미분류 스크랩(최대 40건) 기존 공간 배정 및 새 공간(최대 3개) 제안 반환 (`{ assignments, newSpaceSuggestions, quota? }`)
 - `POST /spaces/synthesize`: (인증 필요) `{ space, presetType, customInstruction?, scraps, language }` 기반 5종 프리셋 2차 가공 인사이트 생성(최대 30건·45,000자 비례 패킹, `ask` 쿼터 사용·실패 시 환불 및 `space_synthesize` 메트릭 기록)
 - `POST /telemetry/events`: (인증 필요 + 격리 `ip-tel:` 60 RPM IP 제한) `{ events }` 화이트리스트(`ALLOWED_CLIENT_METRIC_EVENTS`, 1~20건) 클라이언트 전환/재사용 비콘 수신 (`202 Accepted`)

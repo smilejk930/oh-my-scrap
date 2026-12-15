@@ -1,8 +1,10 @@
 import { SPACE_COLOR_KEYS, SPACE_ICON_KEYS } from "./spaceMeta.js";
+import { truncateMarkdownSafely } from "./markdown.js";
 
 export const SHARE_ID_REGEX = /^[A-Za-z0-9_-]{16,64}$/;
 export const MAX_SHARED_ITEMS = 50;
 export const MAX_SHARED_ARTIFACTS = 5;
+export const MAX_SHARED_NOTE_LENGTH = 1500;
 export const CLONE_STORAGE_KEY = "oms_pending_clone_share_id";
 
 const BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -153,7 +155,7 @@ export const buildSharedSpaceSnapshot = ({
       typeof scrap.fullSummary === "string" ? scrap.fullSummary.trim().slice(0, 2000) : "";
     const cleanNote =
       allowNotes && typeof scrap.userNote === "string"
-        ? scrap.userNote.trim().slice(0, 500)
+        ? truncateMarkdownSafely(scrap.userNote, MAX_SHARED_NOTE_LENGTH)
         : "";
 
     return {

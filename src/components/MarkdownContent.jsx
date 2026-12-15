@@ -39,6 +39,24 @@ const VARIANT_CLASSES = {
     list: "md-list",
     p: "md-p",
   },
+  note: {
+    root: "md-content is-note",
+    h2: "md-h2",
+    h3: "md-h3",
+    h4: "md-h4",
+    hr: "md-divider",
+    codeBlock: "md-code-block",
+    inlineCode: "md-inline-code",
+    quote: "md-quote",
+    tableWrap: "md-table-wrap",
+    table: "md-table",
+    checklist: "md-checklist",
+    checklistItem: "md-checklist-item",
+    checkIcon: "md-check-icon",
+    checkText: "md-check-text",
+    list: "md-list",
+    p: "md-p",
+  },
 };
 
 /**

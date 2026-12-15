@@ -341,3 +341,122 @@ export const tokenizeInlineMarkdown = (text) => {
 
   return tokens;
 };
+
+const stripInlineToPlainText = (text) =>
+  tokenizeInlineMarkdown(text)
+    .map((tok) => (tok.type === "br" ? " " : tok.text || ""))
+    .join("");
+
+/**
+ * 마크다운 문법(표 파이프, 구분선, 체크리스트, 인라인 서식 등)을 제거한 순수 평문 문자열을 반환합니다.
+ */
+export const stripMarkdownToPlainText = (markdown) => {
+  if (typeof markdown !== "string" || !markdown.trim()) return "";
+
+  const blocks = parseMarkdownBlocks(markdown);
+  const parts = [];
+
+  for (const block of blocks) {
+    if (block.type === "hr") {
+      continue;
+    }
+
+    if (block.type === "table") {
+      const headerLine = block.headers
+        .map((h) => stripInlineToPlainText(h).trim())
+        .filter(Boolean)
+        .join(" · ");
+      if (headerLine) {
+        parts.push(headerLine);
+      }
+
+      for (const row of block.rows) {
+        const cells = row
+          .map((cell) => stripInlineToPlainText(cell).trim())
+          .filter(Boolean);
+        if (cells.length > 0) {
+          parts.push(cells.join(cells.length === 2 ? ": " : " · "));
+        }
+      }
+      continue;
+    }
+
+    if (block.type === "checklist") {
+      for (const item of block.items) {
+        const text = stripInlineToPlainText(item.text).trim();
+        if (text) parts.push(text);
+      }
+      continue;
+    }
+
+    if (block.type === "ul" || block.type === "ol") {
+      for (const item of block.items) {
+        const text = stripInlineToPlainText(item).trim();
+        if (text) parts.push(text);
+      }
+      continue;
+    }
+
+    if (block.type === "code") {
+      const codeText = String(block.text || "").trim();
+      if (codeText) parts.push(codeText);
+      continue;
+    }
+
+    const text = stripInlineToPlainText(block.text).trim();
+    if (text) {
+      parts.push(text);
+    }
+  }
+
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+};
+
+/**
+ * 마크다운 블록(특히 GFM 표와 코드 펜스)이 중간에 깨지지 않도록 줄 경계 기준으로 안전하게 자릅니다.
+ */
+export const truncateMarkdownSafely = (markdown, maxLength) => {
+  const text = String(markdown ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!text || !Number.isFinite(maxLength) || maxLength <= 0) return "";
+  if (text.length <= maxLength) return text;
+
+  let candidate = text.slice(0, maxLength);
+  const lastNewline = candidate.lastIndexOf("\n");
+  if (lastNewline >= Math.floor(maxLength * 0.4)) {
+    candidate = candidate.slice(0, lastNewline).trimEnd();
+  }
+
+  let lines = candidate.split("\n");
+
+  let fenceCount = 0;
+  let lastFenceIdx = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (FENCE_RE.test(lines[i].trim())) {
+      fenceCount += 1;
+      lastFenceIdx = i;
+    }
+  }
+  if (fenceCount % 2 === 1 && lastFenceIdx >= 0) {
+    if (lines.slice(0, lastFenceIdx).some((l) => l.trim())) {
+      lines = lines.slice(0, lastFenceIdx);
+    }
+  }
+
+  while (lines.length > 0 && !lines[lines.length - 1].trim()) {
+    lines.pop();
+  }
+
+  if (lines.length > 0 && isTableSeparatorLine(lines[lines.length - 1])) {
+    lines.pop();
+    if (lines.length > 0 && isTableRowCandidate(lines[lines.length - 1])) {
+      lines.pop();
+    }
+  }
+
+  while (lines.length > 0 && !lines[lines.length - 1].trim()) {
+    lines.pop();
+  }
+
+  const result = lines.join("\n").trim();
+  return result ? result.slice(0, maxLength) : text.slice(0, maxLength).trimEnd();
+};

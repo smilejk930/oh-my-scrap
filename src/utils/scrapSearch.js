@@ -1,3 +1,5 @@
+import { stripMarkdownToPlainText } from "./markdown.js";
+
 const WHITESPACE_OR_ZW_GLOBAL_RE = /[\s\u200B-\u200D\uFEFF]+/g;
 const WHITESPACE_OR_ZW_CHAR_RE = /[\s\u200B-\u200D\uFEFF]/;
 
@@ -283,6 +285,11 @@ export const parseSearchQuery = (rawQuery) => {
   };
 };
 
+const getPlainUserNote = (rawNote) => {
+  if (typeof rawNote !== "string" || !rawNote.trim()) return "";
+  return stripMarkdownToPlainText(rawNote) || rawNote;
+};
+
 const buildFieldIndex = (rawText) => {
   const norm = normalizeSearchText(typeof rawText === "string" ? rawText : "");
   return {
@@ -309,7 +316,7 @@ export const buildScrapSearchEntry = (scrap) => {
     title: buildFieldIndex(scrap?.title),
     originalTitle: buildFieldIndex(scrap?.originalTitle),
     tags,
-    userNote: buildFieldIndex(scrap?.userNote),
+    userNote: buildFieldIndex(getPlainUserNote(scrap?.userNote)),
     fullSummary: buildFieldIndex(scrap?.fullSummary),
     url: buildFieldIndex(getSearchableUrlText(scrap?.url)),
   };
@@ -727,7 +734,7 @@ export const extractMatchSnippet = (scrap, parsedQuery) => {
 
   const candidates = [
     { field: "originalTitle", raw: scrap.originalTitle },
-    { field: "userNote", raw: scrap.userNote },
+    { field: "userNote", raw: getPlainUserNote(scrap.userNote) },
     { field: "fullSummary", raw: scrap.fullSummary },
     { field: "url", raw: getSearchableUrlText(scrap.url) },
   ];

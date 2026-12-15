@@ -19,6 +19,7 @@ import { getOrderedLanguageOptions } from "../i18n/translations";
 import { getSpaceColorTheme } from "../utils/spaceMeta";
 import SpaceIcon from "./SpaceIcon";
 import SpaceArtifactView from "./SpaceArtifactView";
+import MarkdownContent from "./MarkdownContent";
 
 const CONTENT_TYPE_LABEL_KEYS = {
   recipe: "summary.typeRecipe",
@@ -397,11 +398,16 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                         {item.userNote && (
                           <div className="public-space-curator-note">
                             <StickyNote size={13} aria-hidden="true" style={{ flexShrink: 0, marginTop: "2px" }} />
-                            <div>
+                            <div className="public-space-curator-note-body">
                               <div className="public-space-note-label">
                                 {t("publicSpace.curatorNoteLabel")}
                               </div>
-                              <p>{item.userNote}</p>
+                              <MarkdownContent
+                                content={item.userNote}
+                                variant="note"
+                                preserveLineBreaks
+                                className="public-space-curator-note-content"
+                              />
                             </div>
                           </div>
                         )}

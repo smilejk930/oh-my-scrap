@@ -179,11 +179,16 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
   const handleSaveToNote = async (msg) => {
     if (!msg || msg.savedToNote || savingMessageId || !scrap?.id) return;
     const targetScrapId = scrap.id;
-    const snippet = (msg.noteSnippet || msg.text || "").trim();
+    const rawSnippet = typeof msg.noteSnippet === "string" ? msg.noteSnippet.trim() : "";
+    const rawAnswer = typeof msg.text === "string" ? msg.text.trim() : "";
+    const snippet =
+      hasMarkdownTable(rawAnswer) && !hasMarkdownTable(rawSnippet)
+        ? rawAnswer
+        : rawSnippet || rawAnswer;
     if (!snippet) return;
 
     const existing = (scrap.userNote || "").trim();
-    const merged = existing ? `${existing}\n\n---\n${snippet}` : snippet;
+    const merged = existing ? `${existing}\n\n---\n\n${snippet}` : snippet;
 
     if (merged.length > MAX_USER_NOTE_LENGTH) {
       toast.error(t("chat.noteLimitExceeded"));

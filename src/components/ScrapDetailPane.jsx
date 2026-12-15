@@ -29,11 +29,13 @@ import {
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
+import { hasMarkdownTable } from "../utils/markdown";
 import { trackEvent } from "../services/telemetry";
 import { useTranslation } from "../i18n/useTranslation";
 import SmartSummaryView from "./SmartSummaryView";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import ScrapChatPanel from "./ScrapChatPanel";
+import MarkdownContent from "./MarkdownContent";
 import SpaceAssignPopover from "./SpaceAssignPopover";
 
 const getHostname = (url) => {
@@ -248,6 +250,15 @@ const ScrapDetailPane = ({
 
   const handleRequestEditNoteFromChat = (mergedDraft) => {
     setNoteDraft(mergedDraft);
+    setIsEditingNote(true);
+  };
+
+  const noteHasTable = Boolean(scrap.userNote) && hasMarkdownTable(scrap.userNote);
+
+  const handleNoteBodyClick = (e) => {
+    if (e.target?.closest?.(".md-table-wrap, pre, button, a")) return;
+    if (typeof window !== "undefined" && window.getSelection?.()?.toString().trim()) return;
+    setNoteDraft(scrap.userNote || "");
     setIsEditingNote(true);
   };
 
@@ -583,7 +594,7 @@ const ScrapDetailPane = ({
                   <div className="detail-content-stack">
                     <SmartSummaryView scrap={scrap} />
 
-                    <div className="user-note-box">
+                    <div className={`user-note-box ${noteHasTable ? "has-table" : ""}`}>
                       <div className="user-note-header">
                         <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
                           <StickyNote size={13} />
@@ -616,7 +627,7 @@ const ScrapDetailPane = ({
                                 handleSaveNote();
                               }
                             }}
-                            rows={3}
+                            rows={Math.min(12, Math.max(3, (noteDraft.match(/\n/g)?.length || 0) + 2))}
                             maxLength={5000}
                             autoFocus
                           />
@@ -640,15 +651,16 @@ const ScrapDetailPane = ({
                           </div>
                         </div>
                       ) : scrap.userNote ? (
-                        <p
-                          className="user-note-text"
-                          onClick={() => {
-                            setNoteDraft(scrap.userNote || "");
-                            setIsEditingNote(true);
-                          }}
+                        <div
+                          className="user-note-text user-note-markdown"
+                          onClick={handleNoteBodyClick}
                         >
-                          {scrap.userNote}
-                        </p>
+                          <MarkdownContent
+                            content={scrap.userNote}
+                            variant="note"
+                            preserveLineBreaks
+                          />
+                        </div>
                       ) : (
                         <p
                           className="user-note-placeholder"

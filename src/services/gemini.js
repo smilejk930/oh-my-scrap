@@ -1,6 +1,7 @@
 import { getProxyBaseUrl, getAuthHeaders, fetchWithTimeout } from "./scraper";
 import { normalizeLanguage, translate } from "../i18n/translations";
 import { selectAdaptiveAskContext } from "../utils/ragRetriever";
+import { truncateMarkdownSafely } from "../utils/markdown";
 
 const ANALYZE_TIMEOUT_MS = 80000;
 const IMAGE_ANALYZE_TIMEOUT_MS = 85000;
@@ -356,7 +357,7 @@ export const chatWithScrap = async ({
     noteSnippet:
       typeof data.noteSnippet === "string" && data.noteSnippet.trim()
         ? data.noteSnippet.trim()
-        : data.answer.slice(0, 600),
+        : truncateMarkdownSafely(data.answer, 1500),
     followUpSuggestions: Array.isArray(data.followUpSuggestions)
       ? data.followUpSuggestions
       : [],
