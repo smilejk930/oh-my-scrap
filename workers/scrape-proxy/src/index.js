@@ -894,9 +894,37 @@ export class GeminiRelay extends DurableObject {
 
 const ALLOWED_SERVICE_MODES = new Set(["free_open", "freemium", "paid_only"]);
 const ALLOWED_PLANS = new Set(["free", "pro"]);
+const ALLOWED_THINKING_LEVELS = new Set(["low", "medium", "high", "xhigh"]);
+const DEFAULT_THINKING_LEVEL = "low";
+const THINKING_TIMEOUT_BONUS_MS = { low: 0, medium: 10000, high: 25000, xhigh: 35000 };
+const MAX_GEMINI_TIMEOUT_MS = 85000;
 const UID_PARAM_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
 const POLICY_CACHE_TTL_MS = 60 * 1000;
 const DIRECTORY_TOUCH_TTL_MS = 5 * 60 * 1000;
+
+const normalizeThinkingLevel = (rawValue, fallback = DEFAULT_THINKING_LEVEL) => {
+  if (typeof rawValue !== "string") return fallback;
+  const normalized = rawValue.trim().toLowerCase();
+  return ALLOWED_THINKING_LEVELS.has(normalized) ? normalized : fallback;
+};
+
+const resolveModelThinkingLevel = (modelName, requestedLevel) => {
+  if (typeof requestedLevel !== "string" || !requestedLevel.trim()) return null;
+  const normalized = requestedLevel.trim().toLowerCase();
+  if (!ALLOWED_THINKING_LEVELS.has(normalized)) return null;
+  if (modelName.startsWith("gemini-4-")) {
+    return normalized;
+  }
+  if (modelName.startsWith("gemini-3.")) {
+    return normalized === "xhigh" ? "high" : normalized;
+  }
+  return null;
+};
+
+const resolveGeminiTimeoutMs = (baseTimeoutMs, thinkingLevel) => {
+  const level = normalizeThinkingLevel(thinkingLevel, DEFAULT_THINKING_LEVEL);
+  return Math.min(MAX_GEMINI_TIMEOUT_MS, baseTimeoutMs + (THINKING_TIMEOUT_BONUS_MS[level] ?? 0));
+};
 
 let policyCache = {
   policy: null,
@@ -920,7 +948,7 @@ const parseRatio = (val, fallback) => {
 
 const isPlainObject = (val) => Boolean(val && typeof val === "object" && !Array.isArray(val));
 
-const validatePolicyPayload = (input) => {
+const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LEVEL) => {
   if (!isPlainObject(input)) {
     return { ok: false, field: null, error: "Policy payload must be an object." };
   }
@@ -931,6 +959,20 @@ const validatePolicyPayload = (input) => {
       field: "serviceMode",
       error: "serviceMode must be one of free_open, freemium, paid_only.",
     };
+  }
+
+  let thinkingLevel = normalizeThinkingLevel(defaultThinkingLevel, DEFAULT_THINKING_LEVEL);
+  if (input.thinkingLevel !== undefined && input.thinkingLevel !== null) {
+    const rawThinkingLevel =
+      typeof input.thinkingLevel === "string" ? input.thinkingLevel.trim().toLowerCase() : "";
+    if (!ALLOWED_THINKING_LEVELS.has(rawThinkingLevel)) {
+      return {
+        ok: false,
+        field: "thinkingLevel",
+        error: "thinkingLevel must be one of low, medium, high, xhigh.",
+      };
+    }
+    thinkingLevel = rawThinkingLevel;
   }
 
   const checkInt = (val, min, max, field) => {
@@ -978,6 +1020,7 @@ const validatePolicyPayload = (input) => {
     ok: true,
     policy: {
       serviceMode,
+      thinkingLevel,
       free: {
         analyze: input.free.analyze,
         ask: input.free.ask,
@@ -999,6 +1042,7 @@ const buildDefaultPolicyFromEnv = (env) => {
   const rawMode = typeof env?.AI_SERVICE_MODE === "string" ? env.AI_SERVICE_MODE.trim() : "";
   return {
     serviceMode: ALLOWED_SERVICE_MODES.has(rawMode) ? rawMode : "free_open",
+    thinkingLevel: normalizeThinkingLevel(env?.AI_THINKING_LEVEL, DEFAULT_THINKING_LEVEL),
     free: {
       analyze: parsePositiveInt(env?.FREE_DAILY_ANALYZE_LIMIT, 20, 0, 10000),
       ask: parsePositiveInt(env?.FREE_DAILY_ASK_LIMIT, 20, 0, 10000),
@@ -1021,6 +1065,7 @@ const mergePolicyOverride = (basePolicy, overrideObj) => {
     serviceMode: ALLOWED_SERVICE_MODES.has(overrideObj.serviceMode)
       ? overrideObj.serviceMode
       : basePolicy.serviceMode,
+    thinkingLevel: normalizeThinkingLevel(overrideObj.thinkingLevel, basePolicy.thinkingLevel),
     free: { ...basePolicy.free },
     pro: { ...basePolicy.pro },
     rpm: parsePositiveInt(overrideObj.rpm, basePolicy.rpm, 1, 1000),
@@ -2148,11 +2193,13 @@ const callGeminiWithFallback = async ({
 
   for (const modelName of models) {
     let useMediaResolution = Boolean(mediaResolution);
+    const resolvedThinkingLevel = resolveModelThinkingLevel(modelName, thinkingLevel);
+    let useThinkingConfig = Boolean(resolvedThinkingLevel);
 
     for (let attempt = 1; attempt <= maxRetriesPerModel; attempt++) {
       const generationConfig = { responseMimeType: "application/json" };
-      if (modelName.startsWith("gemini-4-") && thinkingLevel) {
-        generationConfig.thinkingConfig = { thinkingLevel };
+      if (useThinkingConfig && resolvedThinkingLevel) {
+        generationConfig.thinkingConfig = { thinkingLevel: resolvedThinkingLevel };
       }
       if (useMediaResolution && mediaResolution) {
         generationConfig.mediaResolution = mediaResolution;
@@ -2239,6 +2286,14 @@ const callGeminiWithFallback = async ({
           /mediaResolution|media_resolution/i.test(error.message || "")
         ) {
           useMediaResolution = false;
+          continue;
+        }
+        if (
+          status === 400 &&
+          useThinkingConfig &&
+          /thinkingConfig|thinking_config|thinkingLevel|thinking_level/i.test(error.message || "")
+        ) {
+          useThinkingConfig = false;
           continue;
         }
         if (status === 429 || error.message?.includes("429")) {
@@ -2720,6 +2775,8 @@ const runGeminiAnalyzeInternal = async ({
         ];
 
   const models = normalizedVideoUrl ? VIDEO_GEMINI_MODELS : TEXT_GEMINI_MODELS;
+  const activeThinkingLevel = normalizeThinkingLevel(policy?.thinkingLevel, DEFAULT_THINKING_LEVEL);
+  const baseTimeoutMs = normalizedVideoUrl && lowResVideo ? 40000 : image ? 35000 : 25000;
 
   try {
     const { result, route } = await callGeminiWithFallback({
@@ -2729,8 +2786,8 @@ const runGeminiAnalyzeInternal = async ({
       models,
       systemInstructionText,
       userParts,
-      timeoutMs: normalizedVideoUrl && lowResVideo ? 40000 : image ? 35000 : 25000,
-      thinkingLevel: "low",
+      timeoutMs: resolveGeminiTimeoutMs(baseTimeoutMs, activeThinkingLevel),
+      thinkingLevel: activeThinkingLevel,
       mediaResolution: normalizedVideoUrl && lowResVideo ? "MEDIA_RESOLUTION_LOW" : null,
       maxRetriesPerModel: normalizedVideoUrl && lowResVideo ? 2 : 3,
       validateParsed: (parsed) => {
@@ -3011,6 +3068,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
   ];
 
   const colo = String(request.cf?.colo || "").toUpperCase();
+  const activeThinkingLevel = normalizeThinkingLevel(policy?.thinkingLevel, DEFAULT_THINKING_LEVEL);
 
   try {
     const { result, route } = await callGeminiWithFallback({
@@ -3020,8 +3078,8 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
       models: TEXT_GEMINI_MODELS,
       systemInstructionText,
       userParts,
-      timeoutMs: 25000,
-      thinkingLevel: "low",
+      timeoutMs: resolveGeminiTimeoutMs(25000, activeThinkingLevel),
+      thinkingLevel: activeThinkingLevel,
       validateParsed: (parsed) => {
         if (typeof parsed?.answer !== "string" || !parsed.answer.trim()) {
           return null;
@@ -3098,7 +3156,8 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
         return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
       }
 
-      const validation = validatePolicyPayload(body);
+      const defaultPolicy = buildDefaultPolicyFromEnv(env);
+      const validation = validatePolicyPayload(body, defaultPolicy.thinkingLevel);
       if (!validation.ok) {
         return jsonResponse(
           { error: validation.error, code: "INVALID_POLICY", field: validation.field },
@@ -3108,7 +3167,6 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
       }
 
       try {
-        const defaultPolicy = buildDefaultPolicyFromEnv(env);
         let saved = { override: validation.policy, updatedAt: new Date().toISOString(), updatedBy: authResult.email || null };
         if (env?.QUOTA_GUARD) {
           const stub = getQuotaStub(env, "policy:global");

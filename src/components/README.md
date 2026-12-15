@@ -16,7 +16,7 @@ URL 스크랩의 비동기 즉시 저장(중복 감지·공유 컨텍스트 보�
 - `[QuickToolsModal.jsx:QuickToolsModal]` — 언어 설정(English/한국어/中文/日本語, `getOrderedLanguageOptions`로 선택 언어 최우선 배치·앱 UI 및 AI 기본 언어 연동), PWA 설치/모바일 Share Sheet 안내, 드래그·복사용 데스크톱 북마클릿, 이용약관·개인정보처리방침·수집 봇 정책 진입 링크를 제공하는 모달(`{ onClose, deferredPrompt, onInstallPwa, onOpenLegal }`)입니다.
 - `[UserAvatar.jsx:UserAvatar]` — 사용자 프로필 사진(`photoDataUrl`) 또는 이니셜 SVG 아바타를 렌더링하는 공용 컴포넌트(`{ displayName, email, photoDataUrl, size, className }`)입니다.
 - `[ProfileModal.jsx:ProfileModal]` — 프로필 사진 업로드(클릭·드래그 앤 드롭, 256×256 압축 미리보기)·제거 및 표시 이름(최대 50자) 수정, 연동된 Google 계정 표시·로그아웃, 일일 AI 사용량 현황 카드(`paid_only` 차단 안내 포함), `isAdmin` 계정에 한한 `/admin` 관리자 정책 콘솔 진입 버튼, 이용약관·개인정보처리방침·수집 봇 정책 링크, 인앱 계정 영구 탈퇴(재인증·스토어 구독 해지 안내·체크박스 확인)를 제공하는 모달(`{ onClose, onOpenLegal, onOpenAdmin }`)입니다.
-- `[AdminPage.jsx:AdminPage]` — `/admin` 경로 전용 관리자 콘솔 페이지(`{ onBack }`)로 `ADMIN_EMAILS` 검증 실패 시 `403` 접근 제한 안내를 표시하고, 정책·한도 탭(`serviceMode`, Free/Pro 일일 한도, 분당 RPM, 도메인 수집 차단 목록 `blockedDomains` 조회·저장·기본값 복원)과 사용자 플랜 탭(이메일/UID 검색, 직접 UID 조회, `free`/`pro` 전환, 금일 사용량 초기화)을 제공합니다.
+- `[AdminPage.jsx:AdminPage]` — `/admin` 경로 전용 관리자 콘솔 페이지(`{ onBack }`)로 `ADMIN_EMAILS` 검증 실패 시 `403` 접근 제한 안내를 표시하고, 정책·한도 탭(`serviceMode`, Gemini AI 추론 깊이 `thinkingLevel`, Free/Pro 일일 한도, 분당 RPM, 도메인 수집 차단 목록 `blockedDomains` 조회·저장·기본값 복원)과 사용자 플랜 탭(이메일/UID 검색, 직접 UID 조회, `free`/`pro` 전환, 금일 사용량 초기화)을 제공합니다.
 - `[LegalModal.jsx:LegalPage]` / `[LegalModal.jsx:LegalModal]` — 로그인 전 공개 경로(`/terms`, `/privacy`, `/bot`)용 독립 페이지(`LegalPage`)와 앱 내부 모달(`LegalModal`)로 4개 국어 이용약관·개인정보처리방침(Google Gemini AI 데이터 전송 및 원문 비보관 고지 포함)·수집 봇 정책(`OhMyScrapBot` `robots.txt` 예시 포함)을 렌더링합니다.
 
 ## Invariants

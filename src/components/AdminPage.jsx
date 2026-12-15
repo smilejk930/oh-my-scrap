@@ -16,6 +16,7 @@ import {
   X,
   Sparkles,
   Gauge,
+  Brain,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "../i18n/useTranslation";
@@ -24,6 +25,7 @@ import { formatResetTimeLocal } from "../services/gemini";
 import {
   ADMIN_POLICY_BOUNDS,
   ADMIN_SERVICE_MODES,
+  ADMIN_THINKING_LEVELS,
   fetchAdminPolicy,
   fetchAdminUserDetail,
   fetchAdminUsers,
@@ -61,6 +63,9 @@ const formatDateTimeLocal = (isoString, language = "en") => {
 
 const policyToDraft = (policy) => ({
   serviceMode: policy?.serviceMode || "free_open",
+  thinkingLevel: ADMIN_THINKING_LEVELS.includes(policy?.thinkingLevel)
+    ? policy.thinkingLevel
+    : "low",
   freeAnalyze: String(policy?.free?.analyze ?? 20),
   freeAsk: String(policy?.free?.ask ?? 20),
   freeVideo: String(policy?.free?.videoMultimodal ?? 5),
@@ -88,6 +93,11 @@ const validateDraft = (draft) => {
     ? draft.serviceMode
     : null;
   if (!serviceMode) errors.serviceMode = true;
+
+  const thinkingLevel = ADMIN_THINKING_LEVELS.includes(draft.thinkingLevel)
+    ? draft.thinkingLevel
+    : null;
+  if (!thinkingLevel) errors.thinkingLevel = true;
 
   const { dailyLimit, rpm: rpmBounds, ipRpm: ipRpmBounds } = ADMIN_POLICY_BOUNDS;
 
@@ -129,6 +139,7 @@ const validateDraft = (draft) => {
     payload: isValid
       ? {
           serviceMode,
+          thinkingLevel,
           free: {
             analyze: freeAnalyze,
             ask: freeAsk,
@@ -734,6 +745,78 @@ const AdminPage = ({ onBack }) => {
                     <div className="admin-inline-warning" role="note">
                       <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: "1px" }} />
                       <span>{t("admin.paidOnlyWarning")}</span>
+                    </div>
+                  )}
+                </section>
+
+                {/* AI Thinking Level Card */}
+                <section className="admin-card">
+                  <div className="admin-card-head">
+                    <h2>
+                      <Brain size={16} aria-hidden="true" style={{ marginRight: "7px", verticalAlign: "-2px" }} />
+                      {t("admin.thinkingLevelTitle")}
+                    </h2>
+                    <p>{t("admin.thinkingLevelDesc")}</p>
+                  </div>
+
+                  <div
+                    className="admin-thinking-grid"
+                    role="radiogroup"
+                    aria-label={t("admin.thinkingLevelTitle")}
+                  >
+                    {[
+                      {
+                        id: "low",
+                        title: t("admin.thinkingLow"),
+                        desc: t("admin.thinkingLowDesc"),
+                      },
+                      {
+                        id: "medium",
+                        title: t("admin.thinkingMedium"),
+                        desc: t("admin.thinkingMediumDesc"),
+                      },
+                      {
+                        id: "high",
+                        title: t("admin.thinkingHigh"),
+                        desc: t("admin.thinkingHighDesc"),
+                      },
+                      {
+                        id: "xhigh",
+                        title: t("admin.thinkingXhigh"),
+                        desc: t("admin.thinkingXhighDesc"),
+                      },
+                    ].map((levelOption) => {
+                      const isSelected = draft.thinkingLevel === levelOption.id;
+                      const isDefaultLevel = (defaultPolicy?.thinkingLevel || "low") === levelOption.id;
+                      return (
+                        <button
+                          key={levelOption.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          className={`admin-mode-card ${isSelected ? "is-selected" : ""}`}
+                          onClick={() => handleFieldChange("thinkingLevel", levelOption.id)}
+                        >
+                          <div className="admin-mode-card-top">
+                            <span className="admin-mode-title">{levelOption.title}</span>
+                            {isDefaultLevel && (
+                              <span className="admin-mode-default-badge">
+                                {t("admin.defaultValue", { value: levelOption.id })}
+                              </span>
+                            )}
+                          </div>
+                          <p className="admin-mode-desc">{levelOption.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p className="admin-field-default">{t("admin.thinkingModelNote")}</p>
+
+                  {(draft.thinkingLevel === "high" || draft.thinkingLevel === "xhigh") && (
+                    <div className="admin-inline-warning" role="note">
+                      <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: "1px" }} />
+                      <span>{t("admin.thinkingHighWarning")}</span>
                     </div>
                   )}
                 </section>

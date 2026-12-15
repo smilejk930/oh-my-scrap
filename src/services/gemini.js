@@ -6,11 +6,11 @@ import {
   getSearchableUrlText,
 } from "../utils/scrapSearch";
 
-const ANALYZE_TIMEOUT_MS = 60000;
-const IMAGE_ANALYZE_TIMEOUT_MS = 65000;
+const ANALYZE_TIMEOUT_MS = 80000;
+const IMAGE_ANALYZE_TIMEOUT_MS = 85000;
 const VIDEO_ANALYZE_TIMEOUT_MS = 90000;
 const INGEST_TIMEOUT_MS = 15000;
-const ASK_TIMEOUT_MS = 35000;
+const ASK_TIMEOUT_MS = 75000;
 const QUOTA_TIMEOUT_MS = 5000;
 
 export const QUOTA_ERROR_CODES = new Set([

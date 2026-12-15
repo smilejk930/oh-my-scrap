@@ -4604,6 +4604,12 @@ input:focus {
   gap: 12px;
 }
 
+.admin-thinking-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
 .admin-mode-card {
   display: flex;
   flex-direction: column;
@@ -5149,6 +5155,12 @@ input:focus {
   gap: 8px;
 }
 
+@media (max-width: 900px) {
+  .admin-thinking-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 768px) {
   .admin-mode-grid,
   .admin-tier-grid,
@@ -5164,6 +5176,7 @@ input:focus {
 }
 
 @media (max-width: 480px) {
+  .admin-thinking-grid,
   .admin-metrics-strip {
     grid-template-columns: 1fr;
   }
