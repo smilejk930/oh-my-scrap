@@ -47,6 +47,7 @@ export const TRANSLATIONS = {
     "common.openOriginalNewTab": "Open original page in new tab",
     "common.viewOriginal": "View Original",
     "common.errorPrefix": "Error: {{message}}",
+    "common.loading": "Loading...",
 
     "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "Shared link ready — sign in to save",
@@ -743,6 +744,7 @@ export const TRANSLATIONS = {
     "common.openOriginalNewTab": "新しいタブで元のページを開く",
     "common.viewOriginal": "原文を見る",
     "common.errorPrefix": "エラー: {{message}}",
+    "common.loading": "読み込み中...",
 
     "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "共有リンクの準備完了 — ログインして保存",
@@ -1440,6 +1442,7 @@ export const TRANSLATIONS = {
     "common.openOriginalNewTab": "새 탭에서 원문 페이지 열기",
     "common.viewOriginal": "원문 보기",
     "common.errorPrefix": "오류: {{message}}",
+    "common.loading": "불러오는 중...",
 
     "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "공유된 링크 준비됨 — 로그인하여 저장하세요",
@@ -2138,6 +2141,7 @@ export const TRANSLATIONS = {
     "common.openOriginalNewTab": "在新标签页打开原网页",
     "common.viewOriginal": "查看原文",
     "common.errorPrefix": "错误：{{message}}",
+    "common.loading": "加载中...",
 
     "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "分享链接已就绪 — 登录后即可保存",

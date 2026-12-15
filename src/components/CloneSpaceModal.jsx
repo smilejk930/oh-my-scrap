@@ -6,6 +6,8 @@ import { useSpaces } from "../context/SpaceContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { getSharedSpace } from "../services/sharedSpaces";
+import { normalizeUrlForDedup } from "../services/scraper";
+import { sanitizeSnapshotHttpUrl } from "../utils/sharedSpaceSnapshot";
 import { MAX_SPACES, getSpaceColorTheme } from "../utils/spaceMeta";
 import SpaceIcon from "./SpaceIcon";
 
@@ -53,20 +55,26 @@ const CloneSpaceModal = ({ shareId, preloadedSpace = null, onClose, onCloned }) 
   const loading = !preloadedSpace && Boolean(shareId) && fetchedState?.shareId !== shareId;
 
   const stats = useMemo(() => {
-    const items = Array.isArray(sharedSpace?.items) ? sharedSpace.items : [];
+    const items = Array.isArray(sharedSpace?.items) ? sharedSpace.items.slice(0, 50) : [];
     const artifacts = Array.isArray(sharedSpace?.artifacts) ? sharedSpace.artifacts : [];
+    const seenNormUrls = new Set();
     let newCount = 0;
     let duplicateCount = 0;
     for (const item of items) {
-      if (!item?.url) continue;
-      if (findDuplicateScrap?.(item.url)) {
+      if (!item || typeof item !== "object") continue;
+      const safeUrl = sanitizeSnapshotHttpUrl(item.url, 2048);
+      if (!safeUrl) continue;
+      const normUrl = normalizeUrlForDedup(safeUrl) || safeUrl;
+      if (seenNormUrls.has(normUrl)) continue;
+      seenNormUrls.add(normUrl);
+      if (findDuplicateScrap?.(safeUrl)) {
         duplicateCount += 1;
       } else {
         newCount += 1;
       }
     }
     return {
-      totalItems: items.length,
+      totalItems: newCount + duplicateCount,
       artifactCount: artifacts.length,
       newCount,
       duplicateCount,

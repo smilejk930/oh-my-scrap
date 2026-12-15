@@ -150,7 +150,7 @@ export const SpaceProvider = ({ children }) => {
   );
 
   const createSpace = useCallback(
-    async ({ name, description = "", icon = "folder", color = "teal", autoClassify = true }) => {
+    async ({ name, description = "", icon = "folder", color = "teal", autoClassify = true, sortOrder = null }) => {
       if (!uid) {
         throw new Error("User must be signed in to create a space");
       }
@@ -171,8 +171,10 @@ export const SpaceProvider = ({ children }) => {
         typeof description === "string" ? description.trim().slice(0, 300) : "";
       const safeIcon = ALLOWED_ICONS.has(icon) ? icon : "folder";
       const safeColor = ALLOWED_COLORS.has(color) ? color : "teal";
-      const nextSortOrder =
-        spaces.reduce((max, s) => Math.max(max, Number(s?.sortOrder) || 0), 0) + 1;
+      const computedSortOrder =
+        Number.isFinite(Number(sortOrder)) && sortOrder !== null
+          ? Math.max(0, Number(sortOrder))
+          : spaces.reduce((max, s) => Math.max(max, Number(s?.sortOrder) || 0), 0) + 1;
 
       const docRef = await addDoc(collection(db, "spaces"), {
         userId: uid,
@@ -182,7 +184,7 @@ export const SpaceProvider = ({ children }) => {
         color: safeColor,
         autoClassify: Boolean(autoClassify),
         shareId: null,
-        sortOrder: Math.min(1000000, nextSortOrder),
+        sortOrder: Math.min(1000000, computedSortOrder),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

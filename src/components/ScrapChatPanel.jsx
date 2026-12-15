@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MessageSquare,
   Sparkles,
@@ -52,7 +52,15 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [savingMessageId, setSavingMessageId] = useState(null);
+  const isMountedRef = useRef(true);
   const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const { isProcessing } = getScrapStatusFlags(scrap);
   const hasChatContext = Boolean(scrap?.fullSummary?.trim() || scrap?.userNote?.trim());
@@ -61,16 +69,15 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
   const chips = useMemo(() => getScrapChatChips(scrap, t), [scrap, t]);
   const hasDynamicChips = Boolean(chips[0]?.isDynamic);
 
-  const updateMessages = useCallback(
-    (updater) => {
-      setMessages((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
-        setScrapChatMessages(scrap?.id, next);
-        return next;
-      });
-    },
-    [scrap?.id]
-  );
+  const appendMessageForScrap = useCallback((targetScrapId, newMsg) => {
+    if (!targetScrapId) return;
+    const current = getScrapChatMessages(targetScrapId);
+    const next = [...current, newMsg];
+    setScrapChatMessages(targetScrapId, next);
+    if (isMountedRef.current) {
+      setMessages(next);
+    }
+  }, []);
 
   const scrollToLatest = useCallback(() => {
     requestAnimationFrame(() => {
@@ -83,6 +90,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
       const clean = typeof rawText === "string" ? rawText.trim().slice(0, 500) : "";
       if (!clean || isLoading || isDisabled || !scrap?.id) return;
 
+      const targetScrapId = scrap.id;
       const history = messages
         .filter(
           (m) =>
@@ -106,7 +114,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
         text: clean,
       });
 
-      updateMessages((prev) => [...prev, userMsg]);
+      appendMessageForScrap(targetScrapId, userMsg);
       setIsLoading(true);
       scrollToLatest();
 
@@ -131,7 +139,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
           savedToNote: false,
         });
 
-        updateMessages((prev) => [...prev, assistantMsg]);
+        appendMessageForScrap(targetScrapId, assistantMsg);
       } catch (error) {
         if (error?.quota) {
           updateAiQuota(error.quota);
@@ -144,10 +152,12 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
           role: "assistant",
           error: errorText,
         });
-        updateMessages((prev) => [...prev, errorMsg]);
+        appendMessageForScrap(targetScrapId, errorMsg);
       } finally {
-        setIsLoading(false);
-        scrollToLatest();
+        if (isMountedRef.current) {
+          setIsLoading(false);
+          scrollToLatest();
+        }
       }
     },
     [
@@ -156,7 +166,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
       scrap,
       messages,
       isCollapsed,
-      updateMessages,
+      appendMessageForScrap,
       scrollToLatest,
       preferredLanguage,
       updateAiQuota,
@@ -166,6 +176,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
 
   const handleSaveToNote = async (msg) => {
     if (!msg || msg.savedToNote || savingMessageId || !scrap?.id) return;
+    const targetScrapId = scrap.id;
     const snippet = (msg.noteSnippet || msg.text || "").trim();
     if (!snippet) return;
 
@@ -180,17 +191,23 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
 
     setSavingMessageId(msg.id);
     try {
-      await saveUserNote(scrap.id, merged);
-      updateMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, savedToNote: true } : m))
+      await saveUserNote(targetScrapId, merged);
+      const next = getScrapChatMessages(targetScrapId).map((m) =>
+        m.id === msg.id ? { ...m, savedToNote: true } : m
       );
+      setScrapChatMessages(targetScrapId, next);
+      if (isMountedRef.current) {
+        setMessages(next);
+      }
       toast.success(t("chat.savedToNoteToast"));
       trackEvent("chat_saved_to_note", { subKey: scrap.contentType || "general" });
     } catch (error) {
       console.error(error);
       toast.error(t("detail.saveNoteError"));
     } finally {
-      setSavingMessageId(null);
+      if (isMountedRef.current) {
+        setSavingMessageId(null);
+      }
     }
   };
 

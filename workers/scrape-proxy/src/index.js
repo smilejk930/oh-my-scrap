@@ -1208,65 +1208,67 @@ const hashMetricUid = async (uid, env) => {
   return hex;
 };
 
-const recordMetricEvents = async (env, ctx, events = []) => {
-  if (!Array.isArray(events) || events.length === 0) return;
+const recordMetricEvents = (env, ctx, events = []) => {
+  if (!Array.isArray(events) || events.length === 0) return Promise.resolve();
 
-  const uidHashCache = new Map();
-  const prepared = [];
+  const workPromise = (async () => {
+    const uidHashCache = new Map();
+    const prepared = [];
 
-  for (const raw of events.slice(0, 50)) {
-    const eventName = typeof raw?.eventName === "string" ? raw.eventName.trim() : "";
-    if (!ALLOWED_METRIC_EVENTS.has(eventName)) continue;
-    const rawSubKey = typeof raw?.subKey === "string" ? raw.subKey.trim().toLowerCase() : "";
-    const subKey = METRIC_SUBKEY_REGEX.test(rawSubKey) ? rawSubKey : "";
-    const outcome = ALLOWED_METRIC_OUTCOMES.has(raw?.outcome) ? raw.outcome : "ok";
-    const rawLatency = Number(raw?.latencyMs);
-    const latencyMs =
-      Number.isFinite(rawLatency) && rawLatency > 0 ? Math.min(300000, Math.round(rawLatency)) : 0;
-    const plan = ALLOWED_PLANS.has(raw?.plan) ? raw.plan : "free";
-    const rawUid = typeof raw?.uid === "string" ? raw.uid.trim() : "";
+    for (const raw of events.slice(0, 50)) {
+      const eventName = typeof raw?.eventName === "string" ? raw.eventName.trim() : "";
+      if (!ALLOWED_METRIC_EVENTS.has(eventName)) continue;
+      const rawSubKey = typeof raw?.subKey === "string" ? raw.subKey.trim().toLowerCase() : "";
+      const subKey = METRIC_SUBKEY_REGEX.test(rawSubKey) ? rawSubKey : "";
+      const outcome = ALLOWED_METRIC_OUTCOMES.has(raw?.outcome) ? raw.outcome : "ok";
+      const rawLatency = Number(raw?.latencyMs);
+      const latencyMs =
+        Number.isFinite(rawLatency) && rawLatency > 0 ? Math.min(300000, Math.round(rawLatency)) : 0;
+      const plan = ALLOWED_PLANS.has(raw?.plan) ? raw.plan : "free";
+      const rawUid = typeof raw?.uid === "string" ? raw.uid.trim() : "";
 
-    let uidHash = "";
-    if (rawUid) {
-      if (uidHashCache.has(rawUid)) {
-        uidHash = uidHashCache.get(rawUid);
-      } else {
-        uidHash = await hashMetricUid(rawUid, env);
-        uidHashCache.set(rawUid, uidHash);
+      let uidHash = "";
+      if (rawUid) {
+        if (uidHashCache.has(rawUid)) {
+          uidHash = uidHashCache.get(rawUid);
+        } else {
+          uidHash = await hashMetricUid(rawUid, env);
+          uidHashCache.set(rawUid, uidHash);
+        }
       }
+
+      if (ALLOWED_SERVER_METRIC_EVENTS.has(eventName)) {
+        console.log(
+          JSON.stringify({
+            type: "ai_metric",
+            event: eventName,
+            subKey,
+            outcome,
+            latencyMs,
+            plan,
+          })
+        );
+      }
+
+      prepared.push({ eventName, subKey, outcome, latencyMs, uidHash, plan });
     }
 
-    if (ALLOWED_SERVER_METRIC_EVENTS.has(eventName)) {
-      console.log(
-        JSON.stringify({
-          type: "ai_metric",
-          event: eventName,
-          subKey,
-          outcome,
-          latencyMs,
-          plan,
-        })
-      );
-    }
+    if (prepared.length === 0 || !env?.QUOTA_GUARD) return;
 
-    prepared.push({ eventName, subKey, outcome, latencyMs, uidHash, plan });
-  }
-
-  if (prepared.length === 0 || !env?.QUOTA_GUARD) return;
-
-  const stub = getQuotaStub(env, "metrics:global");
-  const sendPromise = stub
-    .fetch("https://quota-guard.internal/metrics/record", {
+    const stub = getQuotaStub(env, "metrics:global");
+    await stub.fetch("https://quota-guard.internal/metrics/record", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ events: prepared }),
       signal: AbortSignal.timeout(2500),
-    })
-    .catch(() => {});
+    });
+  })().catch(() => {});
 
   if (typeof ctx?.waitUntil === "function") {
-    ctx.waitUntil(sendPromise);
+    ctx.waitUntil(workPromise);
+    return Promise.resolve();
   }
+  return workPromise;
 };
 
 const getQuotaStub = (env, name) => {
@@ -2450,12 +2452,13 @@ const hashClientIp = async (request) => {
   return hex;
 };
 
-const checkIpRateLimit = async (request, env, policy) => {
+const checkIpRateLimit = async (request, env, policy, { bucketPrefix = "ip" } = {}) => {
   if (!env?.QUOTA_GUARD) return { allowed: true };
   try {
     const ipHash = await hashClientIp(request);
     if (!ipHash) return { allowed: true };
-    const stub = getQuotaStub(env, `ip:${ipHash}`);
+    const safePrefix = typeof bucketPrefix === "string" && bucketPrefix ? bucketPrefix : "ip";
+    const stub = getQuotaStub(env, `${safePrefix}:${ipHash}`);
     const res = await stub.fetch("https://quota-guard.internal/ip-hit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -4173,6 +4176,21 @@ const handleTelemetryEvents = async (request, env, corsHeaders, authResult, ctx)
     });
   }
 
+  const ipRate = await checkIpRateLimit(request, env, { ipRpm: 60 }, { bucketPrefix: "ip-tel" });
+  if (!ipRate.allowed) {
+    const headers = new Headers(corsHeaders);
+    headers.set("Retry-After", String(ipRate.retryAfterSeconds || 60));
+    return jsonResponse(
+      {
+        error: "Too many requests. Please wait a moment.",
+        code: "RATE_LIMITED",
+        retryAfterSeconds: ipRate.retryAfterSeconds || 60,
+      },
+      429,
+      headers
+    );
+  }
+
   await recordMetricEvents(env, ctx, validated);
   return jsonResponse({ accepted: validated.length }, 202, corsHeaders);
 };
@@ -4198,7 +4216,7 @@ const handlePublicTelemetry = async (request, env, corsHeaders, ctx) => {
     );
   }
 
-  const ipRate = await checkIpRateLimit(request, env, { ipRpm: 20 });
+  const ipRate = await checkIpRateLimit(request, env, { ipRpm: 20 }, { bucketPrefix: "ip-pub" });
   if (!ipRate.allowed) {
     const headers = new Headers(corsHeaders);
     headers.set("Retry-After", String(ipRate.retryAfterSeconds || 60));

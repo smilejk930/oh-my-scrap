@@ -153,6 +153,11 @@ const ShareSpaceModal = ({
     [spaceScraps]
   );
 
+  const chosenArtifacts = useMemo(() => {
+    const idSet = new Set(selectedArtifactIds);
+    return savedArtifacts.filter((a) => idSet.has(a.id)).slice(0, MAX_SHARED_ARTIFACTS);
+  }, [savedArtifacts, selectedArtifactIds]);
+
   const snapshotStaleInfo = useMemo(() => {
     if (!snapshotDoc || !activeShareId) return { hasChanges: false, changedCount: 0 };
     const snapshotMs = toMillis(snapshotDoc.updatedAt);
@@ -164,10 +169,27 @@ const ShareSpaceModal = ({
     const countDiff = Math.abs(targetTop50.length - snapshotCount);
     const changedCount = Math.max(updatedScrapsCount, countDiff);
     const curatorWanted = showCurator ? profile?.displayName || null : null;
+    const spaceMetaChanged =
+      (space?.name || "").replace(/\s+/g, " ").trim().slice(0, 80) !==
+        (snapshotDoc.title || "") ||
+      (space?.description || "").trim().slice(0, 300) !== (snapshotDoc.description || "") ||
+      (space?.icon || "folder") !== (snapshotDoc.icon || "folder") ||
+      (space?.color || "teal") !== (snapshotDoc.color || "teal");
+    const snapArtTitles = (Array.isArray(snapshotDoc.artifacts) ? snapshotDoc.artifacts : [])
+      .map((a) => a?.title || "")
+      .filter(Boolean);
+    const chosenArtTitles = chosenArtifacts
+      .map((a) => (a?.title || "").replace(/\s+/g, " ").trim().slice(0, 200))
+      .filter(Boolean);
+    const artifactsChanged =
+      snapArtTitles.length !== chosenArtTitles.length ||
+      chosenArtTitles.some((title, idx) => snapArtTitles[idx] !== title);
     const optionsChanged =
       Boolean(snapshotDoc.includeNotes) !== Boolean(includeNotes) ||
       (snapshotDoc.curatorName || null) !== curatorWanted ||
-      selectedArtifactIdsOverride !== null;
+      selectedArtifactIdsOverride !== null ||
+      spaceMetaChanged ||
+      artifactsChanged;
 
     return {
       hasChanges: changedCount > 0 || optionsChanged,
@@ -181,17 +203,17 @@ const ShareSpaceModal = ({
     profile?.displayName,
     includeNotes,
     selectedArtifactIdsOverride,
+    space?.name,
+    space?.description,
+    space?.icon,
+    space?.color,
+    chosenArtifacts,
   ]);
 
   const shareUrl =
     activeShareId && typeof window !== "undefined"
       ? `${window.location.origin}/s/${activeShareId}`
       : "";
-
-  const chosenArtifacts = useMemo(() => {
-    const idSet = new Set(selectedArtifactIds);
-    return savedArtifacts.filter((a) => idSet.has(a.id)).slice(0, MAX_SHARED_ARTIFACTS);
-  }, [savedArtifacts, selectedArtifactIds]);
 
   const handleToggleArtifact = (artifactId) => {
     const current = new Set(selectedArtifactIds);
@@ -289,7 +311,7 @@ const ShareSpaceModal = ({
       await navigator.clipboard.writeText(shareUrl);
       toast.success(t("share.copiedToast"));
     } catch {
-      toast.error(t("scrap.clipboardFailed"));
+      toast.error(t("tools.clipboardDenied"));
     }
   };
 

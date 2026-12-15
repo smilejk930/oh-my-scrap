@@ -155,14 +155,12 @@ const SpaceSynthesizeModal = ({
       if (res.quota) {
         updateAiQuota(res.quota);
       }
+      const orderedIds = orderedSourceScraps.map((s) => s.id).filter(Boolean);
       setDraftResult({
         title: res.title,
         content: res.content,
         citedScrapIds: res.citedScrapIds || [],
-        sourceScrapIds:
-          res.citedScrapIds?.length > 0
-            ? res.citedScrapIds
-            : orderedSourceScraps.map((s) => s.id),
+        sourceScrapIds: orderedIds,
         suggestedFollowUps: res.suggestedFollowUps || [],
         presetType: targetPreset,
         orderedSourceScraps,
@@ -190,8 +188,8 @@ const SpaceSynthesizeModal = ({
     setSaving(true);
     try {
       const sourceIds =
-        draftResult.citedScrapIds?.length > 0
-          ? draftResult.citedScrapIds
+        Array.isArray(draftResult.sourceScrapIds) && draftResult.sourceScrapIds.length > 0
+          ? draftResult.sourceScrapIds
           : draftResult.orderedSourceScraps.map((s) => s.id);
       const saved = await saveSpaceArtifact({
         uid: user.uid,
@@ -479,7 +477,7 @@ const SpaceSynthesizeModal = ({
 
               <SpaceArtifactView
                 artifact={activeSavedArtifact}
-                orderedSourceScraps={orderedSourceScraps}
+                orderedSourceScraps={[]}
                 scrapMap={scrapMap}
                 isSaved
                 deleting={deletingId === activeSavedArtifact.id}

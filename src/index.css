@@ -7882,8 +7882,12 @@ input:focus {
   cursor: pointer;
 }
 
-.artifact-cite-chip:hover:not(.is-missing) {
+.artifact-cite-chip:hover:not(.is-missing):not(.is-readonly) {
   filter: brightness(0.95);
+}
+
+.artifact-cite-chip.is-readonly {
+  cursor: default;
 }
 
 .artifact-cite-chip.is-missing {

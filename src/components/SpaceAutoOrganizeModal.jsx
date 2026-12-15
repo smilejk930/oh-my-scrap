@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Sparkles, Loader2, Check, FolderPlus, ArrowRight, AlertCircle } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -27,6 +27,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
   const [newSpaceSuggestions, setNewSpaceSuggestions] = useState([]);
   const [selectedAssignIds, setSelectedAssignIds] = useState(() => new Set());
   const [selectedNewTempIds, setSelectedNewTempIds] = useState(() => new Set());
+  const createdTempSpacesRef = useRef(new Map());
 
   useEffect(() => {
     refreshAiQuota();
@@ -59,6 +60,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
 
   const handleAnalyze = async () => {
     if (unassignedScraps.length === 0 || phase === "analyzing" || phase === "applying") return;
+    createdTempSpacesRef.current.clear();
     setPhase("analyzing");
     setErrorMsg("");
 
@@ -148,21 +150,33 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
         }
       }
 
+      let nextSortOrder =
+        spaces.reduce((max, s) => Math.max(max, Number(s?.sortOrder) || 0), 0) + 1;
+
       for (const sug of newSpaceSuggestions) {
         if (!selectedNewTempIds.has(sug.tempId)) continue;
-        const created = await createSpace({
-          name: sug.name,
-          description: sug.description,
-          icon: sug.icon,
-          color: sug.color,
-          autoClassify: true,
-        });
-        if (created?.id) {
+        let resolvedSpaceId = createdTempSpacesRef.current.get(sug.tempId) || "";
+        if (!resolvedSpaceId || !spaceMap.has(resolvedSpaceId)) {
+          const created = await createSpace({
+            name: sug.name,
+            description: sug.description,
+            icon: sug.icon,
+            color: sug.color,
+            autoClassify: true,
+            sortOrder: nextSortOrder,
+          });
+          if (created?.id) {
+            nextSortOrder += 1;
+            resolvedSpaceId = created.id;
+            createdTempSpacesRef.current.set(sug.tempId, resolvedSpaceId);
+          }
+        }
+        if (resolvedSpaceId) {
           for (const scrapId of sug.scrapIds) {
             if (scrapMap.has(scrapId)) {
               batchList.push({
                 scrapId,
-                spaceId: created.id,
+                spaceId: resolvedSpaceId,
                 confidence: 0.9,
               });
             }

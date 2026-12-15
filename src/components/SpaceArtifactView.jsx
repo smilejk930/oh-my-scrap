@@ -268,40 +268,89 @@ const SpaceArtifactView = ({
 
   const presetMeta = getPresetMeta(artifact?.presetType);
 
+  const orderedPositionIds = useMemo(() => {
+    if (Array.isArray(artifact?.sourceScrapIds) && artifact.sourceScrapIds.length > 0) {
+      return artifact.sourceScrapIds.filter((id) => typeof id === "string" && id);
+    }
+    return (Array.isArray(orderedSourceScraps) ? orderedSourceScraps : [])
+      .map((s) => s?.id)
+      .filter((id) => typeof id === "string" && id);
+  }, [artifact, orderedSourceScraps]);
+
   const sourceList = useMemo(() => {
-    const rawIds =
-      Array.isArray(artifact?.sourceScrapIds) && artifact.sourceScrapIds.length > 0
-        ? artifact.sourceScrapIds
-        : Array.isArray(artifact?.citedScrapIds)
-          ? artifact.citedScrapIds
-          : [];
-    const seen = new Set();
-    const result = [];
-    for (const id of rawIds) {
-      if (typeof id !== "string" || !id || seen.has(id)) continue;
-      seen.add(id);
+    const positionIndexMap = new Map();
+    orderedPositionIds.forEach((id, idx) => {
+      if (!positionIndexMap.has(id)) {
+        positionIndexMap.set(id, idx + 1);
+      }
+    });
+
+    const content = typeof artifact?.content === "string" ? artifact.content : "";
+    const citedEntries = [];
+    const seenIds = new Set();
+
+    const pushEntry = (id, explicitIndex = null) => {
+      if (typeof id !== "string" || !id || seenIds.has(id)) return;
+      seenIds.add(id);
       const scrap =
         scrapMap?.get(id) ||
         orderedSourceScraps.find((s) => s?.id === id) ||
         null;
-      result.push({ id, scrap });
-    }
-    return result;
-  }, [artifact, scrapMap, orderedSourceScraps]);
+      const sourceIndex =
+        explicitIndex !== null
+          ? explicitIndex
+          : positionIndexMap.get(id) || citedEntries.length + 1;
+      citedEntries.push({ id, scrap, sourceIndex });
+    };
 
-  const orderedFallbackList = useMemo(() => {
-    if (Array.isArray(orderedSourceScraps) && orderedSourceScraps.length > 0) {
-      return orderedSourceScraps;
+    const numRe = /\[(?:Source|출처|出典|来源|S)\s*(\d+)\]/gi;
+    let numMatch;
+    while ((numMatch = numRe.exec(content)) !== null) {
+      const n = Number(numMatch[1]);
+      if (Number.isInteger(n) && n >= 1 && n <= orderedPositionIds.length) {
+        pushEntry(orderedPositionIds[n - 1], n);
+      }
     }
-    return sourceList.map((entry) => entry.scrap).filter(Boolean);
-  }, [orderedSourceScraps, sourceList]);
+
+    const idRe = /\[ID:([A-Za-z0-9_-]{1,128})\]/g;
+    let idMatch;
+    while ((idMatch = idRe.exec(content)) !== null) {
+      pushEntry(idMatch[1], positionIndexMap.get(idMatch[1]) || null);
+    }
+
+    if (Array.isArray(artifact?.citedScrapIds)) {
+      for (const id of artifact.citedScrapIds) {
+        if (typeof id === "string" && positionIndexMap.has(id)) {
+          pushEntry(id, positionIndexMap.get(id));
+        }
+      }
+    }
+
+    if (citedEntries.length > 0) {
+      return citedEntries.sort((a, b) => a.sourceIndex - b.sourceIndex);
+    }
+
+    return orderedPositionIds.map((id, idx) => ({
+      id,
+      scrap:
+        scrapMap?.get(id) ||
+        orderedSourceScraps.find((s) => s?.id === id) ||
+        null,
+      sourceIndex: idx + 1,
+    }));
+  }, [artifact, orderedPositionIds, scrapMap, orderedSourceScraps]);
 
   const resolveCitationScrap = (token) => {
     const numMatch = token.match(SOURCE_NUM_RE);
     if (numMatch) {
       const idx = Number(numMatch[1]) - 1;
-      if (idx >= 0 && idx < orderedFallbackList.length) {
-        return orderedFallbackList[idx] || null;
+      if (idx >= 0 && idx < orderedPositionIds.length) {
+        const targetId = orderedPositionIds[idx];
+        return (
+          scrapMap?.get(targetId) ||
+          orderedSourceScraps.find((s) => s?.id === targetId) ||
+          null
+        );
       }
       return null;
     }
@@ -320,8 +369,15 @@ const SpaceArtifactView = ({
       if (!seg) return null;
       const key = `${keyPrefix}-seg-${idx}`;
       if (SOURCE_NUM_RE.test(seg) || DIRECT_ID_RE.test(seg)) {
+        if (!onSelectScrap) {
+          return (
+            <span key={key} className="artifact-cite-chip is-readonly">
+              {seg}
+            </span>
+          );
+        }
         const target = resolveCitationScrap(seg);
-        if (target && onSelectScrap) {
+        if (target) {
           return (
             <button
               key={key}
@@ -362,13 +418,14 @@ const SpaceArtifactView = ({
 
   const handleCopyMarkdown = async () => {
     if (!artifact?.content) return;
-    const text = `# ${artifact.title || ""}\n\n${artifact.content}`.trim();
+    const safeTitle = typeof artifact?.title === "string" ? artifact.title : "";
+    const text = `# ${safeTitle}\n\n${artifact.content}`.trim();
     try {
       await navigator.clipboard.writeText(text);
       trackEvent("artifact_copied", { subKey: artifact.presetType || "executive_briefing" });
       toast.success(t("artifact.copiedToast"));
     } catch {
-      toast.error(t("scrap.clipboardFailed"));
+      toast.error(t("tools.clipboardDenied"));
     }
   };
 
@@ -403,7 +460,7 @@ const SpaceArtifactView = ({
             </span>
           )}
         </div>
-        <h3 className="artifact-title">{artifact?.title}</h3>
+        <h3 className="artifact-title">{typeof artifact?.title === "string" ? artifact.title : ""}</h3>
       </div>
 
       <div className="artifact-body">
@@ -526,7 +583,7 @@ const SpaceArtifactView = ({
         <div className="artifact-sources-section">
           <div className="artifact-sources-label">{t("artifact.sourcesTitle")}</div>
           <div className="artifact-sources-grid">
-            {sourceList.map(({ id, scrap }, idx) =>
+            {sourceList.map(({ id, scrap, sourceIndex }) =>
               scrap && onSelectScrap ? (
                 <button
                   key={id}
@@ -534,7 +591,7 @@ const SpaceArtifactView = ({
                   className="artifact-source-card"
                   onClick={() => onSelectScrap(scrap)}
                 >
-                  <span className="artifact-source-index">{idx + 1}</span>
+                  <span className="artifact-source-index">{sourceIndex}</span>
                   <span className="artifact-source-title">
                     {scrap.title || t("common.unanalyzedScrap")}
                   </span>
@@ -542,7 +599,7 @@ const SpaceArtifactView = ({
                 </button>
               ) : (
                 <div key={id} className="artifact-source-card is-missing">
-                  <span className="artifact-source-index">{idx + 1}</span>
+                  <span className="artifact-source-index">{sourceIndex}</span>
                   <span className="artifact-source-title">{t("artifact.missingSource")}</span>
                 </div>
               )

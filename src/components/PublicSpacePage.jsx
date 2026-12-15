@@ -28,6 +28,8 @@ const CONTENT_TYPE_LABEL_KEYS = {
   product: "summary.typeProduct",
 };
 
+const asText = (val) => (typeof val === "string" ? val : "");
+
 const getHostname = (rawUrl) => {
   try {
     return new URL(rawUrl).hostname.replace(/^www\./i, "");
@@ -127,12 +129,32 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
     setLocalChecked((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const artifacts = Array.isArray(sharedSpace?.artifacts) ? sharedSpace.artifacts : [];
-  const items = Array.isArray(sharedSpace?.items) ? sharedSpace.items : [];
+  const artifacts = (Array.isArray(sharedSpace?.artifacts) ? sharedSpace.artifacts : [])
+    .filter((a) => a && typeof a === "object" && typeof a.content === "string")
+    .map((a) => ({
+      presetType: asText(a.presetType) || "executive_briefing",
+      title: asText(a.title) || t("publicSpace.insightsHeading"),
+      content: a.content,
+    }));
+  const items = (Array.isArray(sharedSpace?.items) ? sharedSpace.items : [])
+    .filter((item) => item && typeof item === "object")
+    .map((item) => ({
+      url: asText(item.url),
+      title: asText(item.title) || t("common.untitled"),
+      contentType: asText(item.contentType),
+      fullSummary: asText(item.fullSummary),
+      userNote: asText(item.userNote),
+      tags: Array.isArray(item.tags)
+        ? item.tags.filter((tag) => typeof tag === "string" && tag.trim()).map((tag) => tag.trim())
+        : [],
+    }));
+  const safeTitle = asText(sharedSpace?.title);
+  const safeDescription = asText(sharedSpace?.description);
+  const safeCuratorName = asText(sharedSpace?.curatorName);
   const safeArtifactIdx =
     selectedArtifactIdx >= 0 && selectedArtifactIdx < artifacts.length ? selectedArtifactIdx : 0;
   const activeArtifact = artifacts[safeArtifactIdx] || null;
-  const theme = getSpaceColorTheme(sharedSpace?.color);
+  const theme = getSpaceColorTheme(asText(sharedSpace?.color));
   const updatedStr = formatDateShort(sharedSpace?.updatedAt);
 
   return (
@@ -210,21 +232,21 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                     borderColor: theme.border,
                   }}
                 >
-                  <SpaceIcon iconKey={sharedSpace.icon} size={17} />
+                  <SpaceIcon iconKey={asText(sharedSpace.icon)} size={17} />
                 </span>
                 <span className="public-space-readonly-pill">{t("publicSpace.readonlyBadge")}</span>
-                {sharedSpace.curatorName && (
+                {safeCuratorName && (
                   <span className="public-space-curator-pill">
                     <User size={12} aria-hidden="true" />
-                    <span>{t("publicSpace.curatedBy", { name: sharedSpace.curatorName })}</span>
+                    <span>{t("publicSpace.curatedBy", { name: safeCuratorName })}</span>
                   </span>
                 )}
                 {updatedStr && <span className="public-space-date">{updatedStr}</span>}
               </div>
 
-              <h1 className="public-space-title">{sharedSpace.title}</h1>
-              {sharedSpace.description && (
-                <p className="public-space-desc">{sharedSpace.description}</p>
+              <h1 className="public-space-title">{safeTitle}</h1>
+              {safeDescription && (
+                <p className="public-space-desc">{safeDescription}</p>
               )}
               <div className="public-space-stats">
                 <span>{t("publicSpace.statsScraps", { count: items.length })}</span>
@@ -299,8 +321,8 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                             type="button"
                             className="public-space-ext-btn"
                             onClick={() => openSafeUrl(item.url)}
-                            aria-label={t("scrap.openOriginal")}
-                            title={t("scrap.openOriginal")}
+                            aria-label={t("common.openOriginal")}
+                            title={t("common.openOriginal")}
                           >
                             <ExternalLink size={14} aria-hidden="true" />
                           </button>
@@ -316,10 +338,10 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                           </button>
                         </h3>
 
-                        {Array.isArray(item.tags) && item.tags.length > 0 && (
+                        {item.tags.length > 0 && (
                           <div className="public-space-tags">
-                            {item.tags.map((tag) => (
-                              <span key={tag} className="tag-badge">
+                            {item.tags.map((tag, tIdx) => (
+                              <span key={`${tag}-${tIdx}`} className="tag-badge">
                                 {tag}
                               </span>
                             ))}
