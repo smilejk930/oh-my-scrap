@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { X, Sparkles, Send, Loader2, ExternalLink } from "lucide-react";
 import { format } from "date-fns";
 import { useScraps } from "../context/ScrapContext";
+import { useSpaces } from "../context/SpaceContext";
 import { useAuth } from "../context/AuthContext";
 import {
   askMyScraps,
@@ -11,10 +12,24 @@ import {
 } from "../services/gemini";
 import { useTranslation } from "../i18n/useTranslation";
 
-const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
+let askMsgSeq = 0;
+const nextAskMsgId = (prefix) => {
+  askMsgSeq += 1;
+  return `${prefix}-${askMsgSeq}`;
+};
+
+const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "", initialSpaceId = "all" }) => {
   const { scraps } = useScraps();
+  const { spaces, spaceMap } = useSpaces();
   const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
   const { t } = useTranslation();
+  const [scopeId, setScopeId] = useState(() => {
+    if (initialSpaceId === "inbox") return "inbox";
+    if (initialSpaceId && initialSpaceId !== "all" && spaceMap?.has(initialSpaceId)) {
+      return initialSpaceId;
+    }
+    return "all";
+  });
   const [input, setInput] = useState(initialQuestion);
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -23,6 +38,21 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
   useEffect(() => {
     refreshAiQuota();
   }, [refreshAiQuota]);
+
+  const effectiveScopeId = useMemo(() => {
+    if (scopeId === "all" || scopeId === "inbox") return scopeId;
+    return spaceMap?.has(scopeId) ? scopeId : "all";
+  }, [scopeId, spaceMap]);
+
+  const scopedScraps = useMemo(() => {
+    if (effectiveScopeId === "inbox") {
+      return scraps.filter((s) => !s.spaceId || !spaceMap?.has(s.spaceId));
+    }
+    if (effectiveScopeId !== "all") {
+      return scraps.filter((s) => s.spaceId === effectiveScopeId);
+    }
+    return scraps;
+  }, [scraps, effectiveScopeId, spaceMap]);
 
   const scrapMap = useMemo(() => {
     const map = new Map();
@@ -34,7 +64,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
 
   const starterQuestions = useMemo(() => {
     const suggestions = [];
-    const hasRecipe = scraps.some(
+    const hasRecipe = scopedScraps.some(
       (s) => s.contentType === "recipe" || s.tags?.some((tag) => /recipe|레시피|食谱|菜谱|レシピ/i.test(tag))
     );
     if (hasRecipe) {
@@ -42,7 +72,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
     }
 
     const tagCounts = new Map();
-    for (const s of scraps) {
+    for (const s of scopedScraps) {
       for (const rawTag of s.tags || []) {
         const cleanTag = rawTag?.trim();
         if (!cleanTag) continue;
@@ -56,7 +86,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
 
     suggestions.push(t("ask.starterThisWeek"));
     return suggestions.slice(0, 3);
-  }, [scraps, t]);
+  }, [scopedScraps, t]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -77,13 +107,20 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
       const clean = questionText.trim();
       if (!clean || loading) return;
 
-      const userMsg = { id: `u-${Date.now()}`, role: "user", text: clean };
+      const userMsg = { id: nextAskMsgId("u"), role: "user", text: clean };
       setMessages((prev) => [...prev, userMsg]);
       setInput("");
       setLoading(true);
 
       try {
-        const res = await askMyScraps(clean, scraps, preferredLanguage);
+        const selectedSpace =
+          effectiveScopeId !== "all" && effectiveScopeId !== "inbox"
+            ? spaceMap?.get(effectiveScopeId)
+            : null;
+        const res = await askMyScraps(clean, scraps, preferredLanguage, {
+          spaceId: effectiveScopeId,
+          spaceName: selectedSpace?.name || "",
+        });
         if (res.quota) {
           updateAiQuota(res.quota);
         }
@@ -94,7 +131,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
         setMessages((prev) => [
           ...prev,
           {
-            id: `a-${Date.now()}`,
+            id: nextAskMsgId("a"),
             role: "assistant",
             text: res.answer,
             matchedScraps,
@@ -111,7 +148,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
         setMessages((prev) => [
           ...prev,
           {
-            id: `e-${Date.now()}`,
+            id: nextAskMsgId("e"),
             role: "assistant",
             error: errorText,
           },
@@ -120,7 +157,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
         setLoading(false);
       }
     },
-    [loading, scraps, preferredLanguage, scrapMap, t, updateAiQuota]
+    [loading, scraps, preferredLanguage, scrapMap, effectiveScopeId, spaceMap, t, updateAiQuota]
   );
 
   const handleFormSubmit = (e) => {
@@ -158,7 +195,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
                 {t("ask.title")}
               </h2>
               <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: 0 }}>
-                {t("ask.subtitle", { count: scraps.length })}
+                {t("ask.subtitle", { count: scopedScraps.length })}
               </p>
             </div>
           </div>
@@ -184,6 +221,30 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "" }) => {
               <X size={16} />
             </button>
           </div>
+        </div>
+
+        <div className="ask-scope-bar">
+          <label htmlFor="ask-scope-select" className="ask-scope-label">
+            {t("ask.scopeLabel")}
+          </label>
+          <select
+            id="ask-scope-select"
+            className="ask-scope-select"
+            value={effectiveScopeId}
+            onChange={(e) => setScopeId(e.target.value)}
+            disabled={loading}
+          >
+            <option value="all">{t("ask.scopeAll")}</option>
+            <option value="inbox">{t("ask.scopeInbox")}</option>
+            {spaces.map((sp) => (
+              <option key={sp.id} value={sp.id}>
+                {sp.name}
+              </option>
+            ))}
+          </select>
+          <span className="ask-scope-count">
+            {t("ask.scopeCount", { count: scopedScraps.length })}
+          </span>
         </div>
 
         <div className="ask-messages">

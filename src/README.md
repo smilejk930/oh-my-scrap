@@ -4,8 +4,8 @@
 React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 및 PWA 공유 라우팅(`App.jsx`), 전역 스타일시트(`index.css`), 그리고 UI 컴포넌트·인증/스크랩 컨텍스트·Firebase 초기화·다국어(i18n)·스크래핑 및 AI 분석 서비스를 포함하는 루트 프론트엔드 소스 패키지입니다. (`App.css` 및 `assets/`의 `hero.png`·`react.svg`·`vite.svg`는 미사용 Vite 스캐폴드 파일입니다.)
 
 ## Interface
-- `[App.jsx:App]` — `AuthProvider`, `FeedbackProvider`, `ScrapProvider` 내부에 `MainApp`을 감싸는 기본 내보내기(default export) 루트 React 컴포넌트입니다.
-- `[App.jsx:MainApp]` — 공개 약관·봇 정책 경로(`/terms`, `/privacy`, `/bot`) 라우팅, 인증 게이트(로그인 카드 + `<LoginOnboardingPreview />`), 관리자 콘솔 경로(`/admin`, 로그인 후 `<AdminPage />` 렌더링), 공유 URL 주입, `viewMode`/`selectedScrapId`/`isDialogOpen`/`isToolsOpen`/`isProfileOpen`/`legalRoute`/`isAdminRoute`/`legalModalDoc`/`deferredPrompt` 상태, 데스크톱 헤더 액션(프로필 버튼 포함), 모바일 하단 고정 내비게이션(뷰 전환·상단 스크롤·추가 버튼), `LegalPage`·`AdminPage`·`ScrapList`·`AddScrapDialog`·`QuickToolsModal`·`ProfileModal`·`LegalModal` 렌더링을 조율합니다.
+- `[App.jsx:App]` — `AuthProvider`, `FeedbackProvider`, `ScrapProvider`, `SpaceProvider` 내부에 `MainApp`을 감싸는 기본 내보내기(default export) 루트 React 컴포넌트입니다.
+- `[App.jsx:MainApp]` — 공개 약관·봇 정책 경로(`/terms`, `/privacy`, `/bot`), 공개 공유 공간 경로(`/s/:shareId`, `<PublicSpacePage />` + `oms_pending_clone_share_id` 복제 핸드오프 및 `<CloneSpaceModal />`), 인증 게이트(로그인 카드 + `<LoginOnboardingPreview />`), 관리자 콘솔 경로(`/admin`, `<AdminPage />`), 공유 URL 주입, `viewMode`/`selectedScrapId`/`isDialogOpen`/`isToolsOpen`/`isProfileOpen` 상태와 데스크톱/모바일 셸을 조율합니다.
 - `[main.jsx:createRoot]` — 번들된 로컬 폰트(`@fontsource/inter`, `@fontsource/newsreader`, `@fontsource/jetbrains-mono`, `@fontsource-variable/noto-serif-kr`)와 `./index.css`를 로드하고 네이티브 Capacitor 환경이 아닌 경우에만 `/sw.js` Service Worker를 등록한 뒤 `#root` DOM 노드에 `<StrictMode>`로 감싼 `<App />`을 마운트하는 애플리케이션 부트스트랩 진입점입니다.
 - [components](./components/README.md) — 스크랩 추가·재분석·비동기 상태 표시/재시도·Ask AI·퀵 도구·프로필·이용약관/개인정보처리방침·관리자 콘솔(`/admin`), 로그인 온보딩 프리뷰, 리스트/카드 뷰, 스마트 요약, 상세 편집 패널, 타임캡슐 배너를 제공합니다.
 - [context](./context/README.md) — 인증 상태·사용자 설정·AI 쿼터·인앱 계정 탈퇴 프로바이더(`AuthProvider`, `useAuth`), 커스텀 토스트·확인 모달 프로바이더(`FeedbackProvider`, `useFeedback`), 그리고 캐시·증분 동기화·낙관적 변이 프로바이더(`ScrapProvider`, `useScraps`)입니다.

@@ -481,7 +481,10 @@ export const buildPendingScrapPayload = ({
   note = "",
   thumbnail = null,
   language = "en",
+  spaceId = null,
 }) => {
+  const safeSpaceId =
+    typeof spaceId === "string" && spaceId.trim() ? spaceId.trim().slice(0, 128) : null;
   if (sourceType === "image") {
     const safeUrl = sanitizeHttpUrl(url) || "";
     const siteMeta = safeUrl ? getSiteMetadata(safeUrl) : null;
@@ -510,6 +513,7 @@ export const buildPendingScrapPayload = ({
       contentType: siteMeta?.contentTypeHint || "general",
       fullSummary: "",
       ...(cleanNote ? { userNote: cleanNote } : {}),
+      ...(safeSpaceId ? { spaceId: safeSpaceId } : {}),
       isPinned: false,
       isRead: false,
       status: "pending",
@@ -545,6 +549,7 @@ export const buildPendingScrapPayload = ({
     contentType: fallback.contentTypeHint || (fallback.isYoutubeVideo ? "video" : "general"),
     fullSummary: "",
     ...(cleanNote ? { userNote: cleanNote } : {}),
+    ...(safeSpaceId ? { spaceId: safeSpaceId } : {}),
     isPinned: false,
     isRead: false,
     status: "pending",

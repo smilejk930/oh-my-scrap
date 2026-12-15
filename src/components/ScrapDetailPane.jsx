@@ -29,9 +29,12 @@ import {
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
+import { trackEvent } from "../services/telemetry";
 import { useTranslation } from "../i18n/useTranslation";
 import SmartSummaryView from "./SmartSummaryView";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
+import ScrapChatPanel from "./ScrapChatPanel";
+import SpaceAssignPopover from "./SpaceAssignPopover";
 
 const getHostname = (url) => {
   try {
@@ -54,6 +57,7 @@ const ScrapDetailPane = ({
   onNext,
   currentIndex = -1,
   totalCount = 0,
+  onOpenCreateSpace,
 }) => {
   const { preferredLanguage, useAi, updateAiQuota } = useAuth();
   const { togglePin, saveUserNote, updateScrap, deleteScrap } = useScraps();
@@ -61,6 +65,7 @@ const ScrapDetailPane = ({
   const { t } = useTranslation();
 
   const scrollBodyRef = useRef(null);
+  const trackedOpenIdRef = useRef(null);
   const [showMiniTitle, setShowMiniTitle] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -85,6 +90,12 @@ const ScrapDetailPane = ({
   const hostname = hasOriginalUrl ? getHostname(scrap.url) : "";
   const visibleTags = (scrap.tags || []).filter((tag) => tag && tag.trim());
   const { status, isProcessing, isFailed, isStalePending } = getScrapStatusFlags(scrap, nowMs);
+
+  useEffect(() => {
+    if (!scrap?.id || trackedOpenIdRef.current === scrap.id) return;
+    trackedOpenIdRef.current = scrap.id;
+    trackEvent("scrap_detail_opened", { subKey: scrap.contentType || "general" });
+  }, [scrap?.id, scrap?.contentType]);
 
   useEffect(() => {
     if (!isProcessing) return undefined;
@@ -218,9 +229,14 @@ const ScrapDetailPane = ({
 
   const handleSaveNote = async () => {
     if (isSavingNote) return;
+    const trimmedNote = noteDraft.trim();
+    if (trimmedNote.length > 5000) {
+      toast.error(t("chat.noteLimitExceeded"));
+      return;
+    }
     setIsSavingNote(true);
     try {
-      await saveUserNote(scrap.id, noteDraft.trim());
+      await saveUserNote(scrap.id, trimmedNote);
       setIsEditingNote(false);
     } catch (error) {
       console.error(error);
@@ -228,6 +244,11 @@ const ScrapDetailPane = ({
     } finally {
       setIsSavingNote(false);
     }
+  };
+
+  const handleRequestEditNoteFromChat = (mergedDraft) => {
+    setNoteDraft(mergedDraft);
+    setIsEditingNote(true);
   };
 
   return (
@@ -523,6 +544,12 @@ const ScrapDetailPane = ({
                           </button>
                         )}
                       </div>
+                      <div className="detail-hero-space-row">
+                        <SpaceAssignPopover
+                          scrap={scrap}
+                          onOpenCreateSpace={onOpenCreateSpace}
+                        />
+                      </div>
                       {visibleTags.length > 0 && (
                         <div className="detail-hero-tags">
                           {visibleTags.map((tag, index) => {
@@ -634,6 +661,12 @@ const ScrapDetailPane = ({
                         </p>
                       )}
                     </div>
+
+                    <ScrapChatPanel
+                      key={scrap.id}
+                      scrap={scrap}
+                      onRequestEditNote={handleRequestEditNoteFromChat}
+                    />
                   </div>
                 </>
               )}

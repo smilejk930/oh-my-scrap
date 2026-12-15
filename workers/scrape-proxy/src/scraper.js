@@ -744,8 +744,13 @@ export const buildInitialPendingScrap = ({
   note = "",
   thumbnail = null,
   language = "en",
+  spaceId = null,
 }) => {
   const nowTs = createFirestoreTimestamp();
+  const safeSpaceId =
+    typeof spaceId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(spaceId.trim())
+      ? spaceId.trim()
+      : null;
 
   if (sourceType === "image") {
     const safeUrl = sanitizeHttpUrl(url) || "";
@@ -771,6 +776,7 @@ export const buildInitialPendingScrap = ({
       contentType: siteMeta?.contentTypeHint || "general",
       fullSummary: "",
       ...(cleanNote ? { userNote: cleanNote } : {}),
+      ...(safeSpaceId ? { spaceId: safeSpaceId } : {}),
       isPinned: false,
       isRead: false,
       status: "pending",
@@ -800,6 +806,7 @@ export const buildInitialPendingScrap = ({
     contentType: fallback.contentTypeHint || (fallback.isYoutubeVideo ? "video" : "general"),
     fullSummary: "",
     ...(cleanNote ? { userNote: cleanNote } : {}),
+    ...(safeSpaceId ? { spaceId: safeSpaceId } : {}),
     isPinned: false,
     isRead: false,
     status: "pending",

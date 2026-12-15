@@ -1,0 +1,417 @@
+import React, { useCallback, useMemo, useRef, useState } from "react";
+import {
+  MessageSquare,
+  Sparkles,
+  Send,
+  Loader2,
+  BookmarkPlus,
+  Check,
+  Copy,
+  RotateCcw,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { useScraps } from "../context/ScrapContext";
+import { useFeedback } from "../context/FeedbackContext";
+import { useTranslation } from "../i18n/useTranslation";
+import {
+  chatWithScrap,
+  isAiQuotaError,
+  formatAiQuotaErrorMessage,
+} from "../services/gemini";
+import { trackEvent } from "../services/telemetry";
+import { getScrapChatChips } from "../utils/scrapChatPrompts";
+import {
+  getScrapChatMessages,
+  setScrapChatMessages,
+  clearScrapChatSession,
+} from "../utils/scrapChatSession";
+import { getScrapStatusFlags } from "../utils/scrapStatus";
+
+const MAX_USER_NOTE_LENGTH = 5000;
+let chatMessageSeq = 0;
+
+const createChatMessage = (prefix, payload) => {
+  chatMessageSeq += 1;
+  return {
+    id: `${prefix}-${Date.now()}-${chatMessageSeq}`,
+    createdAt: Date.now(),
+    ...payload,
+  };
+};
+
+const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
+  const { preferredLanguage, aiQuota, updateAiQuota } = useAuth();
+  const { saveUserNote } = useScraps();
+  const { toast } = useFeedback();
+  const { t } = useTranslation();
+
+  const [messages, setMessages] = useState(() => getScrapChatMessages(scrap?.id));
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [savingMessageId, setSavingMessageId] = useState(null);
+  const messagesEndRef = useRef(null);
+
+  const { isProcessing } = getScrapStatusFlags(scrap);
+  const hasChatContext = Boolean(scrap?.fullSummary?.trim() || scrap?.userNote?.trim());
+  const isDisabled = isProcessing || !hasChatContext;
+
+  const chips = useMemo(() => getScrapChatChips(scrap, t), [scrap, t]);
+  const hasDynamicChips = Boolean(chips[0]?.isDynamic);
+
+  const updateMessages = useCallback(
+    (updater) => {
+      setMessages((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater;
+        setScrapChatMessages(scrap?.id, next);
+        return next;
+      });
+    },
+    [scrap?.id]
+  );
+
+  const scrollToLatest = useCallback(() => {
+    requestAnimationFrame(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }, []);
+
+  const handleSend = useCallback(
+    async (rawText, actionChipId = null) => {
+      const clean = typeof rawText === "string" ? rawText.trim().slice(0, 500) : "";
+      if (!clean || isLoading || isDisabled || !scrap?.id) return;
+
+      const history = messages
+        .filter(
+          (m) =>
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.text === "string" &&
+            m.text.trim() &&
+            !m.error
+        )
+        .slice(-8)
+        .map((m) => ({ role: m.role, text: m.text }));
+
+      if (!actionChipId) {
+        setInput("");
+      }
+      if (isCollapsed) {
+        setIsCollapsed(false);
+      }
+
+      const userMsg = createChatMessage("u", {
+        role: "user",
+        text: clean,
+      });
+
+      updateMessages((prev) => [...prev, userMsg]);
+      setIsLoading(true);
+      scrollToLatest();
+
+      try {
+        const res = await chatWithScrap({
+          scrap,
+          message: clean,
+          actionChipId,
+          history,
+          language: preferredLanguage,
+        });
+
+        if (res.quota) {
+          updateAiQuota(res.quota);
+        }
+
+        const assistantMsg = createChatMessage("a", {
+          role: "assistant",
+          text: res.answer,
+          noteSnippet: res.noteSnippet,
+          followUps: Array.isArray(res.followUpSuggestions) ? res.followUpSuggestions : [],
+          savedToNote: false,
+        });
+
+        updateMessages((prev) => [...prev, assistantMsg]);
+      } catch (error) {
+        if (error?.quota) {
+          updateAiQuota(error.quota);
+        }
+        const errorText = isAiQuotaError(error)
+          ? formatAiQuotaErrorMessage(error, preferredLanguage)
+          : error?.message || t("chat.sendError");
+
+        const errorMsg = createChatMessage("e", {
+          role: "assistant",
+          error: errorText,
+        });
+        updateMessages((prev) => [...prev, errorMsg]);
+      } finally {
+        setIsLoading(false);
+        scrollToLatest();
+      }
+    },
+    [
+      isLoading,
+      isDisabled,
+      scrap,
+      messages,
+      isCollapsed,
+      updateMessages,
+      scrollToLatest,
+      preferredLanguage,
+      updateAiQuota,
+      t,
+    ]
+  );
+
+  const handleSaveToNote = async (msg) => {
+    if (!msg || msg.savedToNote || savingMessageId || !scrap?.id) return;
+    const snippet = (msg.noteSnippet || msg.text || "").trim();
+    if (!snippet) return;
+
+    const existing = (scrap.userNote || "").trim();
+    const merged = existing ? `${existing}\n\n---\n${snippet}` : snippet;
+
+    if (merged.length > MAX_USER_NOTE_LENGTH) {
+      toast.error(t("chat.noteLimitExceeded"));
+      onRequestEditNote?.(merged);
+      return;
+    }
+
+    setSavingMessageId(msg.id);
+    try {
+      await saveUserNote(scrap.id, merged);
+      updateMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, savedToNote: true } : m))
+      );
+      toast.success(t("chat.savedToNoteToast"));
+      trackEvent("chat_saved_to_note", { subKey: scrap.contentType || "general" });
+    } catch (error) {
+      console.error(error);
+      toast.error(t("detail.saveNoteError"));
+    } finally {
+      setSavingMessageId(null);
+    }
+  };
+
+  const handleCopyAnswer = async (msg) => {
+    if (!msg?.text) return;
+    try {
+      await navigator.clipboard.writeText(msg.text);
+      toast.success(t("common.copied"));
+      trackEvent("chat_copied", { subKey: scrap?.contentType || "general" });
+    } catch {
+      toast.error(t("tools.clipboardDenied"));
+    }
+  };
+
+  const handleClearSession = () => {
+    clearScrapChatSession(scrap?.id);
+    setMessages([]);
+  };
+
+  const handleFormSubmit = (e) => {
+    e.preventDefault();
+    void handleSend(input, null);
+  };
+
+  const canSend = Boolean(input.trim() && !isLoading && !isDisabled);
+  const askRemaining = aiQuota?.remaining?.ask;
+  const askLimit = aiQuota?.limits?.ask;
+
+  return (
+    <section
+      className={`scrap-chat-panel ${compact ? "compact" : ""}`}
+      aria-label={t("chat.title")}
+    >
+      <div className="scrap-chat-header">
+        <div className="scrap-chat-header-left">
+          <MessageSquare size={14} className="scrap-chat-header-icon" aria-hidden="true" />
+          <span className="scrap-chat-title">{t("chat.title")}</span>
+          {hasDynamicChips && !isDisabled && (
+            <span className="scrap-chat-ai-badge" title={t("chat.aiChipsTooltip")}>
+              <Sparkles size={10} aria-hidden="true" />
+              <span>{t("chat.aiChipsLabel")}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="scrap-chat-header-right">
+          {aiQuota && (
+            <span
+              className={`quota-pill scrap-chat-quota ${askRemaining === 0 ? "exhausted" : ""}`}
+              title={t("quota.sectionTitle")}
+            >
+              {t("quota.askRemainingBadge", {
+                remaining: askRemaining ?? 0,
+                limit: askLimit ?? 0,
+              })}
+            </span>
+          )}
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="scrap-chat-icon-btn"
+              onClick={handleClearSession}
+              disabled={isLoading}
+              title={t("chat.clearHistory")}
+              aria-label={t("chat.clearHistory")}
+            >
+              <RotateCcw size={13} />
+            </button>
+          )}
+          {!compact && (
+            <button
+              type="button"
+              className="scrap-chat-icon-btn"
+              onClick={() => setIsCollapsed((prev) => !prev)}
+              title={isCollapsed ? t("chat.expand") : t("chat.collapse")}
+              aria-label={isCollapsed ? t("chat.expand") : t("chat.collapse")}
+              aria-expanded={!isCollapsed}
+            >
+              {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!isCollapsed && (
+        <>
+          {isDisabled ? (
+            <p className="scrap-chat-disabled-hint">{t("chat.disabledHint")}</p>
+          ) : (
+            <>
+              <div className={`scrap-chat-chips-row ${compact ? "is-scroll" : ""}`}>
+                {chips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    className={`scrap-chat-chip ${chip.isDynamic ? "is-ai" : ""}`}
+                    onClick={() => void handleSend(chip.prompt, chip.id)}
+                    disabled={isLoading}
+                  >
+                    {chip.isDynamic && (
+                      <Sparkles size={11} className="scrap-chat-chip-spark" aria-hidden="true" />
+                    )}
+                    <span>{chip.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              {(messages.length > 0 || isLoading) && (
+                <div className="scrap-chat-messages">
+                  {messages.map((msg) => (
+                    <div key={msg.id} className={`scrap-chat-msg-row ${msg.role}`}>
+                      <div
+                        className={`scrap-chat-bubble ${msg.role} ${msg.error ? "is-error" : ""}`}
+                      >
+                        {msg.error ? (
+                          <p className="scrap-chat-bubble-text">
+                            {t("common.errorPrefix", { message: msg.error })}
+                          </p>
+                        ) : (
+                          <p className="scrap-chat-bubble-text">{msg.text}</p>
+                        )}
+
+                        {msg.role === "assistant" && !msg.error && (
+                          <div className="scrap-chat-bubble-actions">
+                            <button
+                              type="button"
+                              className={`scrap-chat-save-btn ${msg.savedToNote ? "is-saved" : ""}`}
+                              onClick={() => void handleSaveToNote(msg)}
+                              disabled={msg.savedToNote || savingMessageId === msg.id}
+                            >
+                              {savingMessageId === msg.id ? (
+                                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                              ) : msg.savedToNote ? (
+                                <Check size={12} aria-hidden="true" />
+                              ) : (
+                                <BookmarkPlus size={12} aria-hidden="true" />
+                              )}
+                              <span>
+                                {msg.savedToNote
+                                  ? t("chat.savedToNoteBtn")
+                                  : t("chat.saveToNoteBtn")}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="scrap-chat-copy-btn"
+                              onClick={() => void handleCopyAnswer(msg)}
+                            >
+                              <Copy size={11} aria-hidden="true" />
+                              <span>{t("chat.copyBtn")}</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {msg.role === "assistant" &&
+                          !msg.error &&
+                          Array.isArray(msg.followUps) &&
+                          msg.followUps.length > 0 && (
+                            <div className="scrap-chat-followups">
+                              {msg.followUps.map((followUp, idx) => (
+                                <button
+                                  key={`${msg.id}-fu-${idx}`}
+                                  type="button"
+                                  className="scrap-chat-followup-chip"
+                                  onClick={() => void handleSend(followUp, null)}
+                                  disabled={isLoading}
+                                >
+                                  {followUp}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+                  ))}
+
+                  {isLoading && (
+                    <div className="scrap-chat-msg-row assistant">
+                      <div className="scrap-chat-bubble assistant is-loading">
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                        <span>{t("chat.thinking")}</span>
+                      </div>
+                    </div>
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+              )}
+
+              <form className="scrap-chat-input-row" onSubmit={handleFormSubmit}>
+                <input
+                  type="text"
+                  className="scrap-chat-input"
+                  placeholder={t("chat.inputPlaceholder")}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  maxLength={500}
+                  disabled={isLoading}
+                />
+                <button
+                  type="submit"
+                  className={`scrap-chat-send-btn ${canSend ? "ready" : ""}`}
+                  disabled={!canSend}
+                  aria-label={t("chat.sendBtn")}
+                  title={t("chat.sendBtn")}
+                >
+                  {isLoading ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Send size={15} />
+                  )}
+                </button>
+              </form>
+
+              <p className="scrap-chat-disclaimer">{t("chat.disclaimer")}</p>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+};
+
+export default ScrapChatPanel;

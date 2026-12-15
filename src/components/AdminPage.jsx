@@ -17,6 +17,9 @@ import {
   Sparkles,
   Gauge,
   Brain,
+  BarChart3,
+  Activity,
+  TrendingUp,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "../i18n/useTranslation";
@@ -26,6 +29,7 @@ import {
   ADMIN_POLICY_BOUNDS,
   ADMIN_SERVICE_MODES,
   ADMIN_THINKING_LEVELS,
+  fetchAdminMetrics,
   fetchAdminPolicy,
   fetchAdminUserDetail,
   fetchAdminUsers,
@@ -201,6 +205,12 @@ const AdminPage = ({ onBack }) => {
   const [resettingUsage, setResettingUsage] = useState(false);
   const [confirmingUsageReset, setConfirmingUsageReset] = useState(false);
 
+  const [metricsDays, setMetricsDays] = useState(14);
+  const [metricsData, setMetricsData] = useState(null);
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const [metricsLoaded, setMetricsLoaded] = useState(false);
+  const [metricsError, setMetricsError] = useState("");
+
   const applyServerPolicyState = useCallback((data) => {
     setPolicyState(data);
     const nextDraft = policyToDraft(data?.effectivePolicy);
@@ -226,6 +236,24 @@ const AdminPage = ({ onBack }) => {
       }
     } finally {
       setUsersLoading(false);
+    }
+  }, [t]);
+
+  const loadMetrics = useCallback(async (days = 14) => {
+    setMetricsLoading(true);
+    setMetricsError("");
+    try {
+      const data = await fetchAdminMetrics(days);
+      setMetricsData(data);
+      setMetricsLoaded(true);
+    } catch (err) {
+      if (err?.status === 403) {
+        setAccessDenied(true);
+      } else {
+        setMetricsError(err?.message || t("admin.metricsLoadError"));
+      }
+    } finally {
+      setMetricsLoading(false);
     }
   }, [t]);
 
@@ -298,6 +326,9 @@ const AdminPage = ({ onBack }) => {
       if (selectedUser?.uid) {
         const detail = await fetchAdminUserDetail(selectedUser.uid);
         setSelectedUser(detail);
+      }
+      if (activeTab === "metrics" || metricsLoaded) {
+        await loadMetrics(metricsDays);
       }
     } catch (err) {
       if (err?.status === 403) {
@@ -508,6 +539,18 @@ const AdminPage = ({ onBack }) => {
     ? formatResetTimeLocal(selectedUser.quota.resetAt, language) || "00:00 UTC"
     : "";
 
+  const handleMetricsDaysChange = (nextDays) => {
+    if (nextDays === metricsDays && metricsLoaded) return;
+    setMetricsDays(nextDays);
+    void loadMetrics(nextDays);
+  };
+
+  const formatMetricSubKeyLabel = (subKey) => {
+    if (subKey === "custom") return t("admin.metricsSubKeyCustom");
+    if (subKey === "ai_suggested") return t("admin.metricsSubKeyAiSuggested");
+    return subKey;
+  };
+
   return (
     <div className="admin-page-shell">
       <header className="admin-topbar">
@@ -660,6 +703,21 @@ const AdminPage = ({ onBack }) => {
                 <Users size={14} aria-hidden="true" />
                 <span>{t("admin.tabUsers")}</span>
                 <span className="admin-tab-count">{totalUsers}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "metrics"}
+                className={`admin-tab-btn ${activeTab === "metrics" ? "active" : ""}`}
+                onClick={() => {
+                  setActiveTab("metrics");
+                  if (!metricsLoaded && !metricsLoading) {
+                    void loadMetrics(metricsDays);
+                  }
+                }}
+              >
+                <BarChart3 size={14} aria-hidden="true" />
+                <span>{t("admin.tabMetrics")}</span>
               </button>
             </div>
 
@@ -1127,7 +1185,7 @@ const AdminPage = ({ onBack }) => {
                   </div>
                 </div>
               </form>
-            ) : (
+            ) : activeTab === "users" ? (
               <div className="admin-users-section">
                 {/* Summary Strip */}
                 <div className="admin-metrics-strip">
@@ -1391,6 +1449,273 @@ const AdminPage = ({ onBack }) => {
                     )}
                   </section>
                 </div>
+              </div>
+            ) : (
+              <div className="admin-metrics-section">
+                <div className="admin-metrics-toolbar">
+                  <div className="admin-metrics-period-group" role="group" aria-label={t("admin.metricsPeriodLabel")}>
+                    {[7, 14, 30].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`admin-metrics-period-btn ${metricsDays === d ? "is-active" : ""}`}
+                        onClick={() => handleMetricsDaysChange(d)}
+                        disabled={metricsLoading}
+                      >
+                        {t(`admin.metricsDays${d}`)}
+                      </button>
+                    ))}
+                  </div>
+
+                  {metricsData && (
+                    <span className="admin-updated-meta">
+                      {metricsData.sinceDayKey} ~ {metricsData.untilDayKey} (UTC)
+                    </span>
+                  )}
+                </div>
+
+                {metricsError && (
+                  <div className="admin-banner is-error" role="alert">
+                    <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                    <span className="admin-banner-text">{metricsError}</span>
+                  </div>
+                )}
+
+                {metricsLoading && !metricsData ? (
+                  <div className="admin-state-card">
+                    <Loader2 size={22} className="animate-spin" style={{ color: "var(--accent-color)" }} />
+                    <p>{t("admin.metricsLoading")}</p>
+                  </div>
+                ) : metricsData ? (
+                  <>
+                    {/* KPI Summary 4 Cards */}
+                    <div className="admin-metrics-kpi-grid">
+                      <div className="admin-metric-card">
+                        <span className="admin-metric-label">{t("admin.metricsTotalAiCalls")}</span>
+                        <span className="admin-metric-value">
+                          {(metricsData.overview?.totalAiCalls ?? 0).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="admin-metric-card">
+                        <span className="admin-metric-label">{t("admin.metricsActiveUsers")}</span>
+                        <span className="admin-metric-value">
+                          {(metricsData.overview?.activeUsers ?? 0).toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="admin-metric-card">
+                        <span className="admin-metric-label">{t("admin.metricsSynthRepeat14d")}</span>
+                        <span className="admin-metric-value">
+                          {metricsData.overview?.synthesizeRepeatRate14d ?? 0}%
+                        </span>
+                        <span className="admin-metric-subtext">
+                          {t("admin.metricsUsersCount", {
+                            count: metricsData.overview?.synthesizeUsers14d ?? 0,
+                          })}
+                        </span>
+                      </div>
+                      <div className="admin-metric-card">
+                        <span className="admin-metric-label">{t("admin.metricsQuotaExceeded")}</span>
+                        <span className="admin-metric-value">
+                          {(metricsData.overview?.quotaExceededCount ?? 0).toLocaleString()}
+                        </span>
+                        <span className="admin-metric-subtext">
+                          {`A:${metricsData.quotaExceededByType?.analyze ?? 0} · Q:${metricsData.quotaExceededByType?.ask ?? 0} · V:${metricsData.quotaExceededByType?.video_multimodal ?? 0}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 1-A -> 1-B Synthesize Distribution & Gate Card */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <div className="admin-domain-header-row">
+                          <h2>
+                            <Activity size={16} aria-hidden="true" style={{ marginRight: "7px", verticalAlign: "-2px" }} />
+                            {t("admin.metricsSynthDistTitle")}
+                          </h2>
+                          <span
+                            className={`admin-metrics-gate-pill ${
+                              metricsData.synthesizeDistribution?.shouldConsiderPlanB ? "is-ready" : ""
+                            }`}
+                          >
+                            {metricsData.synthesizeDistribution?.shouldConsiderPlanB
+                              ? t("admin.metricsPlanBReady")
+                              : t("admin.metricsPlanAMonitoring")}
+                          </span>
+                        </div>
+                        <p>{t("admin.metricsSynthDistDesc")}</p>
+                      </div>
+
+                      {(() => {
+                        const dist = metricsData.synthesizeDistribution || {};
+                        const totalDays = Math.max(1, Number(dist.totalUserDays) || 0);
+                        const buckets = [
+                          { key: "1", label: t("admin.metricsDist1"), count: dist.d1 || 0 },
+                          { key: "2_4", label: t("admin.metricsDist2_4"), count: dist.d2_4 || 0 },
+                          { key: "5_9", label: t("admin.metricsDist5_9"), count: dist.d5_9 || 0 },
+                          { key: "10_plus", label: t("admin.metricsDist10Plus"), count: dist.d10_plus || 0 },
+                        ];
+                        return (
+                          <>
+                            <div className="admin-metrics-dist-list">
+                              {buckets.map((bucket) => {
+                                const pct =
+                                  dist.totalUserDays > 0
+                                    ? Math.round((bucket.count / totalDays) * 1000) / 10
+                                    : 0;
+                                return (
+                                  <div key={bucket.key} className="admin-metrics-dist-row">
+                                    <span className="admin-metrics-dist-label">{bucket.label}</span>
+                                    <div className="admin-metrics-dist-track">
+                                      <div
+                                        className="admin-metrics-dist-fill"
+                                        style={{ width: `${Math.min(100, pct)}%` }}
+                                      />
+                                    </div>
+                                    <span className="admin-metrics-dist-val">
+                                      {bucket.count} ({pct}%)
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <p className="admin-field-default">
+                              {t("admin.metricsSynthGateStats", {
+                                powerShare: dist.powerUserSharePct ?? 0,
+                                quotaShare: dist.quotaExceededUserSharePct ?? 0,
+                              })}
+                            </p>
+                          </>
+                        );
+                      })()}
+                    </section>
+
+                    {/* Phase Conversion Funnels */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <h2>
+                          <TrendingUp size={16} aria-hidden="true" style={{ marginRight: "7px", verticalAlign: "-2px" }} />
+                          {t("admin.metricsFunnelsTitle")}
+                        </h2>
+                        <p>{t("admin.metricsFunnelsDesc")}</p>
+                      </div>
+
+                      <div className="admin-metrics-funnel-grid">
+                        {[
+                          {
+                            label: t("admin.metricsFunnelNoteSave"),
+                            val: metricsData.funnels?.phase1NoteSaveRate,
+                          },
+                          {
+                            label: t("admin.metricsFunnelSpaceAccept"),
+                            val: metricsData.funnels?.phase2SpaceAcceptRate,
+                          },
+                          {
+                            label: t("admin.metricsFunnelArtifactSave"),
+                            val: metricsData.funnels?.phase3ArtifactSaveRate,
+                          },
+                          {
+                            label: t("admin.metricsFunnelArtifactReopen"),
+                            val: metricsData.funnels?.phase3ArtifactReopenRate,
+                          },
+                          {
+                            label: t("admin.metricsFunnelPublicClone"),
+                            val: metricsData.funnels?.phase4CloneRate,
+                          },
+                        ].map((funnel, idx) => (
+                          <div key={idx} className="admin-metrics-funnel-item">
+                            <span className="admin-metric-label">{funnel.label}</span>
+                            <span className="admin-metrics-funnel-val">
+                              {funnel.val === null || funnel.val === undefined ? "—" : `${funnel.val}%`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    {/* Feature Usage & Repeat Rate Table */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <h2>{t("admin.metricsFeaturesTitle")}</h2>
+                        <p>{t("admin.metricsFeaturesDesc")}</p>
+                      </div>
+
+                      <div className="admin-metrics-table-wrap">
+                        <table className="admin-metrics-table">
+                          <thead>
+                            <tr>
+                              <th>{t("admin.metricsColFeature")}</th>
+                              <th>{t("admin.metricsColCalls")}</th>
+                              <th>{t("admin.metricsColUsers")}</th>
+                              <th>{t("admin.metricsColRepeat")}</th>
+                              <th>{t("admin.metricsColSameDay")}</th>
+                              <th>{t("admin.metricsColLatency")}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(metricsData.features || []).map((row) => (
+                              <tr key={row.eventName}>
+                                <td>
+                                  <div className="admin-metrics-feature-name">
+                                    <span>{t(`admin.metricsEvent.${row.eventName}`)}</span>
+                                    <code>{row.eventName}</code>
+                                  </div>
+                                </td>
+                                <td className="is-mono">{row.totalCalls.toLocaleString()}</td>
+                                <td className="is-mono">{row.uniqueUsers.toLocaleString()}</td>
+                                <td className="is-mono">{row.repeatRate}%</td>
+                                <td className="is-mono">{row.sameDayMultiRate}%</td>
+                                <td className="is-mono">
+                                  {row.avgLatencyMs > 0 ? `${row.avgLatencyMs}ms` : "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+
+                    {/* Top SubKeys: Scrap Chat Chips & Synthesize Presets */}
+                    <div className="admin-metrics-subkey-grid">
+                      <section className="admin-card">
+                        <div className="admin-card-head">
+                          <h2>{t("admin.metricsTopChipsTitle")}</h2>
+                        </div>
+                        {(metricsData.topSubKeys?.scrapChatChips || []).length === 0 ? (
+                          <p className="admin-field-default">{t("admin.metricsEmpty")}</p>
+                        ) : (
+                          <ul className="admin-metrics-rank-list">
+                            {metricsData.topSubKeys.scrapChatChips.map((item) => (
+                              <li key={item.subKey} className="admin-metrics-rank-row">
+                                <span className="admin-metrics-rank-key">
+                                  {formatMetricSubKeyLabel(item.subKey)}
+                                </span>
+                                <span className="admin-metrics-rank-count">{item.count}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </section>
+
+                      <section className="admin-card">
+                        <div className="admin-card-head">
+                          <h2>{t("admin.metricsTopPresetsTitle")}</h2>
+                        </div>
+                        {(metricsData.topSubKeys?.synthesizePresets || []).length === 0 ? (
+                          <p className="admin-field-default">{t("admin.metricsEmpty")}</p>
+                        ) : (
+                          <ul className="admin-metrics-rank-list">
+                            {metricsData.topSubKeys.synthesizePresets.map((item) => (
+                              <li key={item.subKey} className="admin-metrics-rank-row">
+                                <span className="admin-metrics-rank-key">{item.subKey}</span>
+                                <span className="admin-metrics-rank-count">{item.count}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </section>
+                    </div>
+                  </>
+                ) : null}
               </div>
             )}
           </>

@@ -2,16 +2,20 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { FeedbackProvider, useFeedback } from "./context/FeedbackContext";
 import { ScrapProvider } from "./context/ScrapContext";
+import { SpaceProvider } from "./context/SpaceContext";
 import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
 import ProfileModal from "./components/ProfileModal";
 import AdminPage from "./components/AdminPage";
+import PublicSpacePage from "./components/PublicSpacePage";
+import CloneSpaceModal from "./components/CloneSpaceModal";
 import LoginOnboardingPreview from "./components/LoginOnboardingPreview";
 import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
 import { extractSharePayload } from "./services/scraper";
-import { Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp } from "lucide-react";
+import { CLONE_STORAGE_KEY, SHARE_ID_REGEX } from "./utils/sharedSpaceSnapshot";
+import { Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp, CopyPlus } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
@@ -35,6 +39,21 @@ const isAdminPath = () => {
   if (typeof window === "undefined") return false;
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   return path === "/admin";
+};
+
+const getPublicShareIdFromPath = () => {
+  if (typeof window === "undefined") return null;
+  const match = window.location.pathname.match(/^\/s\/([A-Za-z0-9_-]{16,64})\/?$/);
+  return match && SHARE_ID_REGEX.test(match[1]) ? match[1] : null;
+};
+
+const readStoredCloneShareId = () => {
+  try {
+    const raw = sessionStorage.getItem(CLONE_STORAGE_KEY) || "";
+    return SHARE_ID_REGEX.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
 };
 
 const readStoredShareMeta = () => {
@@ -124,7 +143,10 @@ const MainApp = () => {
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [legalRoute, setLegalRoute] = useState(() => getLegalRouteFromPath());
+  const [publicShareId, setPublicShareId] = useState(() => getPublicShareIdFromPath());
   const [isAdminRoute, setIsAdminRoute] = useState(() => isAdminPath());
+  const [pendingCloneShareId, setPendingCloneShareId] = useState(() => readStoredCloneShareId());
+  const [preloadedCloneSpace, setPreloadedCloneSpace] = useState(null);
   const [legalModalDoc, setLegalModalDoc] = useState(null);
   const [selectedScrapId, setSelectedScrapId] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -197,6 +219,7 @@ const MainApp = () => {
   useEffect(() => {
     const handlePopState = () => {
       setLegalRoute(getLegalRouteFromPath());
+      setPublicShareId(getPublicShareIdFromPath());
       setIsAdminRoute(isAdminPath());
     };
     window.addEventListener("popstate", handlePopState);
@@ -211,6 +234,7 @@ const MainApp = () => {
       window.history.pushState({}, "", nextPath);
     }
     setIsAdminRoute(false);
+    setPublicShareId(null);
     setLegalRoute(resolvedDoc);
   }, []);
 
@@ -224,6 +248,7 @@ const MainApp = () => {
   const navigateToAdminPage = useCallback(() => {
     setIsProfileOpen(false);
     setLegalRoute(null);
+    setPublicShareId(null);
     if (typeof window !== "undefined" && window.location.pathname !== "/admin") {
       window.history.pushState({}, "", "/admin");
     }
@@ -237,6 +262,53 @@ const MainApp = () => {
     setIsAdminRoute(false);
     refreshAiQuota();
   }, [refreshAiQuota]);
+
+  const closePublicSharePage = useCallback(() => {
+    if (typeof window !== "undefined" && window.location.pathname !== "/") {
+      window.history.pushState({}, "", "/");
+    }
+    setPublicShareId(null);
+  }, []);
+
+  const clearPendingClone = useCallback(() => {
+    setPendingCloneShareId(null);
+    setPreloadedCloneSpace(null);
+    try {
+      sessionStorage.removeItem(CLONE_STORAGE_KEY);
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
+
+  const handleRequestCloneFromPublic = useCallback(
+    async (sharedSpace) => {
+      const targetId = sharedSpace?.id || publicShareId;
+      if (!targetId || !SHARE_ID_REGEX.test(targetId)) return;
+      try {
+        sessionStorage.setItem(CLONE_STORAGE_KEY, targetId);
+      } catch {
+        // ignore storage failures
+      }
+      setPendingCloneShareId(targetId);
+      setPreloadedCloneSpace(sharedSpace || null);
+      closePublicSharePage();
+
+      if (!user) {
+        try {
+          await login();
+        } catch (error) {
+          console.error("Login failed during clone flow:", error);
+          toast.error(t("auth.loginError"));
+        }
+      }
+    },
+    [publicShareId, closePublicSharePage, user, login, toast, t]
+  );
+
+  const handleClonedSpace = useCallback(() => {
+    clearPendingClone();
+    setSelectedScrapId(null);
+  }, [clearPendingClone]);
 
   // Share Target 또는 북마클릿으로 유입된 URL 쿼리 파라미터 정리
   useEffect(() => {
@@ -329,6 +401,18 @@ const MainApp = () => {
     );
   }
 
+  // Public Shared Space Page (/s/:shareId) accessible before login
+  if (publicShareId) {
+    return (
+      <PublicSpacePage
+        shareId={publicShareId}
+        user={user}
+        onRequestClone={handleRequestCloneFromPublic}
+        onGoHome={closePublicSharePage}
+      />
+    );
+  }
+
   // Login screen
   if (!user) {
     return (
@@ -350,6 +434,13 @@ const MainApp = () => {
                   <span>
                     {pendingSharedImageFlag ? t("auth.sharedImageReady") : t("auth.sharedLinkReady")}
                   </span>
+                </div>
+              )}
+
+              {!(pendingShareUrl || pendingSharedImageFlag) && pendingCloneShareId && (
+                <div className="login-share-notice">
+                  <CopyPlus size={14} style={{ flexShrink: 0, color: "var(--accent-color)" }} />
+                  <span>{t("clone.loginReadyNotice")}</span>
                 </div>
               )}
 
@@ -633,6 +724,18 @@ const MainApp = () => {
           />
         )}
       </AnimatePresence>
+
+      {/* Clone Shared Space Modal */}
+      <AnimatePresence>
+        {pendingCloneShareId && (
+          <CloneSpaceModal
+            shareId={pendingCloneShareId}
+            preloadedSpace={preloadedCloneSpace}
+            onClose={clearPendingClone}
+            onCloned={handleClonedSpace}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -642,7 +745,9 @@ function App() {
     <AuthProvider>
       <FeedbackProvider>
         <ScrapProvider>
-          <MainApp />
+          <SpaceProvider>
+            <MainApp />
+          </SpaceProvider>
         </ScrapProvider>
       </FeedbackProvider>
     </AuthProvider>

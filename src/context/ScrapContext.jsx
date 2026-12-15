@@ -13,11 +13,13 @@ import {
   getDocsFromCache,
   getDocsFromServer,
   getCountFromServer,
+  writeBatch,
   serverTimestamp,
   Timestamp,
 } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
 import { normalizeUrlForDedup } from "../services/scraper";
+import { clearScrapChatSession } from "../utils/scrapChatSession";
 
 const SYNC_META_STORAGE_PREFIX = "oms_scrap_sync_v1:";
 const DELTA_OVERLAP_MS = 10_000;
@@ -454,6 +456,115 @@ export const ScrapProvider = ({ children }) => {
     [applyOptimisticUpdate]
   );
 
+  const batchUpdateScraps = useCallback(
+    async (updates = []) => {
+      const targetUid = activeUidRef.current;
+      const validUpdates = (Array.isArray(updates) ? updates : []).filter(
+        (u) => u && typeof u.id === "string" && u.id && u.fields && typeof u.fields === "object"
+      );
+      if (validUpdates.length === 0) return;
+
+      const prevSnapshots = [];
+      for (const item of validUpdates) {
+        const prevEntry = itemsMapRef.current.get(item.id);
+        if (prevEntry && targetUid) {
+          prevSnapshots.push({ id: item.id, prevEntry });
+          itemsMapRef.current.set(item.id, {
+            ...prevEntry,
+            ...item.fields,
+            updatedAt: Timestamp.now(),
+          });
+        }
+      }
+      if (prevSnapshots.length > 0 && targetUid) {
+        commitMapToState(targetUid);
+      }
+
+      try {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < validUpdates.length; i += CHUNK_SIZE) {
+          const chunk = validUpdates.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const item of chunk) {
+            batch.update(doc(db, "scraps", item.id), {
+              ...item.fields,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+        }
+      } catch (error) {
+        if (prevSnapshots.length > 0 && targetUid) {
+          for (const snap of prevSnapshots) {
+            itemsMapRef.current.set(snap.id, snap.prevEntry);
+          }
+          commitMapToState(targetUid);
+        }
+        throw error;
+      }
+    },
+    [commitMapToState]
+  );
+
+  const batchCreateScraps = useCallback(
+    async (items = []) => {
+      const targetUid = activeUidRef.current;
+      if (!targetUid) {
+        throw new Error("User must be signed in to create scraps");
+      }
+
+      const validItems = (Array.isArray(items) ? items : []).filter(
+        (item) => item && typeof item === "object"
+      );
+      if (validItems.length === 0) return [];
+
+      const nowClientTs = Timestamp.now();
+      const pendingDocs = validItems.map((fields) => {
+        const docRef = doc(collection(db, "scraps"));
+        return { docRef, fields };
+      });
+
+      for (const { docRef, fields } of pendingDocs) {
+        const optimisticDoc = {
+          id: docRef.id,
+          ...fields,
+          userId: fields.userId || targetUid,
+          createdAt: nowClientTs,
+          updatedAt: nowClientTs,
+        };
+        itemsMapRef.current.set(docRef.id, optimisticDoc);
+        prevStatusMapRef.current.set(docRef.id, optimisticDoc.status || null);
+      }
+      commitMapToState(targetUid);
+
+      try {
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < pendingDocs.length; i += CHUNK_SIZE) {
+          const chunk = pendingDocs.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const { docRef, fields } of chunk) {
+            batch.set(docRef, {
+              ...fields,
+              userId: fields.userId || targetUid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+        }
+        return pendingDocs.map(({ docRef }) => docRef.id);
+      } catch (error) {
+        for (const { docRef } of pendingDocs) {
+          itemsMapRef.current.delete(docRef.id);
+          prevStatusMapRef.current.delete(docRef.id);
+        }
+        commitMapToState(targetUid);
+        throw error;
+      }
+    },
+    [commitMapToState]
+  );
+
   const togglePin = useCallback(
     async (scrap) => {
       if (!scrap?.id) return;
@@ -536,6 +647,7 @@ export const ScrapProvider = ({ children }) => {
       }
       try {
         await deleteDoc(doc(db, "scraps", id));
+        clearScrapChatSession(id);
       } catch (error) {
         if (prevEntry && targetUid) {
           itemsMapRef.current.set(id, prevEntry);
@@ -554,7 +666,9 @@ export const ScrapProvider = ({ children }) => {
       loading: effectiveLoading,
       findDuplicateScrap,
       createScrap,
+      batchCreateScraps,
       updateScrap,
+      batchUpdateScraps,
       togglePin,
       toggleRead,
       markRead,
@@ -568,7 +682,9 @@ export const ScrapProvider = ({ children }) => {
       effectiveLoading,
       findDuplicateScrap,
       createScrap,
+      batchCreateScraps,
       updateScrap,
+      batchUpdateScraps,
       togglePin,
       toggleRead,
       markRead,

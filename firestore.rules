@@ -29,6 +29,7 @@ service cloud.firestore {
           )
         ))
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 10))
+        && (!('suggestedPrompts' in data) || (data.suggestedPrompts is list && data.suggestedPrompts.size() <= 3))
         && (!('fullSummary' in data) || (data.fullSummary is string && data.fullSummary.size() <= 15000))
         && (!('contentType' in data) || (data.contentType is string && data.contentType in ['general', 'recipe', 'tech', 'video', 'place', 'product']))
         && (!('isPinned' in data) || data.isPinned is bool)
@@ -38,7 +39,67 @@ service cloud.firestore {
         && (!('createdAt' in data) || data.createdAt is timestamp)
         && (!('status' in data) || (data.status is string && data.status in ['pending', 'processing', 'ready', 'failed']))
         && (!('updatedAt' in data) || data.updatedAt is timestamp)
-        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 500));
+        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 500))
+        && (!('spaceId' in data) || data.spaceId == null || (data.spaceId is string && data.spaceId.size() >= 1 && data.spaceId.size() <= 128))
+        && (!('suggestedSpaceId' in data) || data.suggestedSpaceId == null || (data.suggestedSpaceId is string && data.suggestedSpaceId.size() >= 1 && data.suggestedSpaceId.size() <= 128))
+        && (!('spaceConfidence' in data) || data.spaceConfidence == null || (data.spaceConfidence is number && data.spaceConfidence >= 0 && data.spaceConfidence <= 1));
+    }
+
+    function isValidSpaceFields(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && (!('icon' in data) || (data.icon is string && data.icon in [
+          'folder', 'sparkles', 'code', 'utensils', 'map-pin', 'shopping-bag',
+          'play-circle', 'book-open', 'briefcase', 'heart', 'lightbulb', 'globe'
+        ]))
+        && (!('color' in data) || (data.color is string && data.color in [
+          'teal', 'slate', 'sage', 'amber', 'rose', 'indigo'
+        ]))
+        && (!('autoClassify' in data) || data.autoClassify is bool)
+        && (!('shareId' in data) || data.shareId == null || (
+          data.shareId is string && data.shareId.size() >= 16 && data.shareId.size() <= 64
+        ))
+        && (!('sortOrder' in data) || data.sortOrder is number)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidArtifactFields(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.spaceId is string && data.spaceId.size() > 0 && data.spaceId.size() <= 128
+        && data.presetType is string && data.presetType in [
+          'comparison_table', 'action_itinerary', 'executive_briefing', 'draft_outline', 'custom_prompt'
+        ]
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && (!('sourceScrapIds' in data) || (data.sourceScrapIds is list && data.sourceScrapIds.size() <= 50))
+        && (!('language' in data) || data.language in ['en', 'ja', 'ko', 'zh'])
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidSharedSpaceFields(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.sourceSpaceId is string && data.sourceSpaceId.size() > 0 && data.sourceSpaceId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && (!('icon' in data) || (data.icon is string && data.icon in [
+          'folder', 'sparkles', 'code', 'utensils', 'map-pin', 'shopping-bag',
+          'play-circle', 'book-open', 'briefcase', 'heart', 'lightbulb', 'globe'
+        ]))
+        && (!('color' in data) || (data.color is string && data.color in [
+          'teal', 'slate', 'sage', 'amber', 'rose', 'indigo'
+        ]))
+        && (!('curatorName' in data) || data.curatorName == null || (
+          data.curatorName is string && data.curatorName.size() >= 1 && data.curatorName.size() <= 50
+        ))
+        && (!('includeNotes' in data) || data.includeNotes is bool)
+        && (!('itemCount' in data) || (data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 50))
+        && data.items is list && data.items.size() <= 50
+        && (!('artifacts' in data) || (data.artifacts is list && data.artifacts.size() <= 5))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     match /scraps/{scrapId} {
@@ -46,20 +107,82 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.keys().hasOnly([
-          'userId', 'sourceType', 'url', 'title', 'originalTitle', 'thumbnail', 'tags', 'fullSummary',
+          'userId', 'sourceType', 'url', 'title', 'originalTitle', 'thumbnail', 'tags', 'suggestedPrompts', 'fullSummary',
           'contentType', 'isPinned', 'isRead', 'userNote', 'checkedItems', 'createdAt',
-          'status', 'updatedAt', 'errorMessage'
+          'status', 'updatedAt', 'errorMessage', 'spaceId', 'suggestedSpaceId', 'spaceConfidence'
         ])
         && isValidScrapFields(request.resource.data);
       allow update: if request.auth != null
         && request.auth.uid == resource.data.userId
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'title', 'originalTitle', 'thumbnail', 'tags', 'fullSummary',
+          'title', 'originalTitle', 'thumbnail', 'tags', 'suggestedPrompts', 'fullSummary',
           'contentType', 'isPinned', 'isRead', 'userNote', 'checkedItems',
-          'status', 'updatedAt', 'errorMessage'
+          'status', 'updatedAt', 'errorMessage', 'spaceId', 'suggestedSpaceId', 'spaceConfidence'
         ])
         && isValidScrapFields(request.resource.data);
+    }
+
+    match /spaces/{spaceId} {
+      allow read, delete: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'userId', 'name', 'description', 'icon', 'color',
+          'autoClassify', 'shareId', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isValidSpaceFields(request.resource.data);
+      allow update: if request.auth != null
+        && request.auth.uid == resource.data.userId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'description', 'icon', 'color',
+          'autoClassify', 'shareId', 'sortOrder', 'updatedAt'
+        ])
+        && isValidSpaceFields(request.resource.data);
+    }
+
+    match /spaceArtifacts/{artifactId} {
+      allow read, delete: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'userId', 'spaceId', 'presetType', 'title', 'content',
+          'sourceScrapIds', 'language', 'createdAt', 'updatedAt'
+        ])
+        && isValidArtifactFields(request.resource.data);
+      allow update: if request.auth != null
+        && request.auth.uid == resource.data.userId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.spaceId == resource.data.spaceId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'content', 'updatedAt'
+        ])
+        && isValidArtifactFields(request.resource.data);
+    }
+
+    match /sharedSpaces/{shareId} {
+      allow get: if shareId.matches('^[A-Za-z0-9_-]{16,64}$');
+      allow list: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow create: if request.auth != null
+        && shareId.matches('^[A-Za-z0-9_-]{16,64}$')
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'userId', 'sourceSpaceId', 'title', 'description', 'icon', 'color',
+          'curatorName', 'includeNotes', 'itemCount', 'items', 'artifacts',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidSharedSpaceFields(request.resource.data);
+      allow update: if request.auth != null
+        && request.auth.uid == resource.data.userId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.sourceSpaceId == resource.data.sourceSpaceId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'description', 'icon', 'color', 'curatorName',
+          'includeNotes', 'itemCount', 'items', 'artifacts', 'updatedAt'
+        ])
+        && isValidSharedSpaceFields(request.resource.data);
+      allow delete: if request.auth != null && request.auth.uid == resource.data.userId;
     }
 
     function isValidUserFields(data) {

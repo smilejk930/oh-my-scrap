@@ -8,7 +8,9 @@ Firebase Authentication과 Firestore `users/{uid}` 문서 간 사용자 설정(`
 - `[AuthContext.jsx:useAuth]` — `{ user, profile, isAdmin, login, logout, updateLanguage, updateUseAi, updateUserProfile, deleteAccount, aiQuota, refreshAiQuota, updateAiQuota, preferredLanguage, useAi, loading }`을 반환하는 훅입니다.
 - `[FeedbackContext.jsx:FeedbackProvider]` / `[FeedbackContext.jsx:useFeedback]` — `{ toast: { show, info, success, error, dismiss }, confirm }`을 제공하며 `window.alert`/`confirm` 없이 상단 토스트 뷰포트와 `alertdialog` 확인 모달을 렌더링합니다.
 - `[ScrapContext.jsx:ScrapProvider]` — IndexedDB 영속 로컬 캐시(`getDocsFromCache`), `updatedAt` 증분 실시간 구독(`onSnapshot`), 백그라운드 건수 대조(`getCountFromServer`), 중복 감지 및 낙관적 변이 함수를 제공하는 컨텍스트 프로바이더입니다.
-- `[ScrapContext.jsx:useScraps]` — `{ scraps, loading, findDuplicateScrap, createScrap, updateScrap, togglePin, toggleRead, markRead, saveUserNote, toggleCheckedItem, resetCheckedItems, deleteScrap }`을 반환하는 훅입니다(`toggleRead`·`markRead`는 컨텍스트에서 제공되지만 현재 UI 컴포넌트에서는 호출되지 않습니다).
+- `[ScrapContext.jsx:useScraps]` — `{ scraps, loading, findDuplicateScrap, createScrap, batchCreateScraps, updateScrap, batchUpdateScraps, togglePin, toggleRead, markRead, saveUserNote, toggleCheckedItem, resetCheckedItems, deleteScrap }`을 반환하는 훅입니다(`batchCreateScraps`/`batchUpdateScraps`는 400건 청크 `writeBatch`와 실패 시 낙관적 롤백을 지원합니다).
+- `[SpaceContext.jsx:SpaceProvider]` / `[SpaceContext.jsx:useSpaces]` — `spaces` 실시간 구독(인덱스 미준비 시 단순 쿼리 폴백), 공간 생성/수정/삭제(스크랩은 삭제하지 않고 Inbox로 분리하고 `spaceArtifacts`·공개 `sharedSpaces` 정리), AI 제안 수락/거절·일괄 배치, `sharedSpaces` 공개 스냅샷 생성/수동 최신화/중지, 무과금 공간 복제(`cloneSharedSpace`, 0 AI 호출)를 제공합니다.
+- `[AuthContext.jsx:deleteAccount]` — 영구 탈퇴 시 `scraps`·`spaces`·`spaceArtifacts`·`sharedSpaces`를 모두 배치 삭제하고 세션 캐시/텔레메트리 큐/복제 대기 키를 정리합니다.
 
 ## Invariants
 - `[AuthContext.jsx:AuthProvider]` — `users/{uid}` 문서가 없을 때 초기 설정은 `{ language: readCachedLanguage(), useAi: false }`(캐시 미존재 시 `"en"`)로 생성되며, `loading`이 `false`일 때만 하위 트리를 렌더링합니다.

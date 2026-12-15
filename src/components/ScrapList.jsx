@@ -1,15 +1,28 @@
 import React, { useEffect, useLayoutEffect, useState, useRef, useMemo, useCallback } from "react";
+import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
+import { useSpaces } from "../context/SpaceContext";
+import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import {
   buildScrapSearchEntry,
   parseSearchQuery,
   matchScrapSearch,
 } from "../utils/scrapSearch";
+import { getScrapStatusFlags } from "../utils/scrapStatus";
+import { subscribeSpaceArtifacts } from "../services/spaceArtifacts";
+import { MIN_READY_SCRAPS_FOR_SYNTHESIZE } from "../utils/spaceSynthesizePresets";
 import ScrapItem from "./ScrapItem";
 import ScrapDetailPane from "./ScrapDetailPane";
 import RediscoverBanner from "./RediscoverBanner";
 import AskArchiveModal from "./AskArchiveModal";
+import SpaceRail, { SpaceFilterDropdown, SpaceMobileBar } from "./SpaceRail";
+import SpaceModal from "./SpaceModal";
+import SpaceAutoOrganizeModal from "./SpaceAutoOrganizeModal";
+import SpaceSynthesizeModal from "./SpaceSynthesizeModal";
+import ShareSpaceModal from "./ShareSpaceModal";
+import SpaceIcon from "./SpaceIcon";
+import { getSpaceColorTheme } from "../utils/spaceMeta";
 import {
   Search,
   LayoutGrid,
@@ -19,6 +32,11 @@ import {
   Plus,
   Sparkles,
   Pin,
+  Pencil,
+  Inbox,
+  Wand2,
+  FileText,
+  Share2,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -28,6 +46,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { subDays, startOfDay } from "date-fns";
 
 const DESKTOP_BREAKPOINT = 769;
+const WIDE_DESKTOP_BREAKPOINT = 1100;
 const DEFAULT_LIST_WIDTH = 370;
 const MIN_LIST_WIDTH = 280;
 const MAX_LIST_WIDTH = 560;
@@ -56,7 +75,10 @@ const ScrapList = ({
   setSelectedScrapId,
   desktopHeaderActions,
 }) => {
+  const { user } = useAuth();
   const { scraps, loading } = useScraps();
+  const { spaceMap, activeSpaceFilter, setActiveSpaceFilter } = useSpaces();
+  const { toast } = useFeedback();
   const { t } = useTranslation();
   const [searchTerm, setSearchTerm] = useState("");
   const [filterDate, setFilterDate] = useState("all");
@@ -64,6 +86,11 @@ const ScrapList = ({
   const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'pinned'
   const [showAllTags, setShowAllTags] = useState(false);
   const [isAskOpen, setIsAskOpen] = useState(false);
+  const [spaceModalState, setSpaceModalState] = useState(null); // null | { space: object | null }
+  const [isAutoOrganizeOpen, setIsAutoOrganizeOpen] = useState(false);
+  const [synthesizeModalState, setSynthesizeModalState] = useState(null); // null | { tab: "create" | "saved" }
+  const [shareModalState, setShareModalState] = useState(null); // null | { preselectedArtifactId: string | null }
+  const [artifactSnapshot, setArtifactSnapshot] = useState(null); // { key: string, items: [] }
   const [mobileExpandedId, setMobileExpandedId] = useState(null);
   const [mobileFocusTick, setMobileFocusTick] = useState(0);
   const prevMobileExpandedIdRef = useRef(null);
@@ -72,6 +99,9 @@ const ScrapList = ({
 
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= DESKTOP_BREAKPOINT : true
+  );
+  const [isWideDesktop, setIsWideDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= WIDE_DESKTOP_BREAKPOINT : true
   );
   const [isDetailExpanded, setIsDetailExpanded] = useState(false);
   const [listPaneWidth, setListPaneWidth] = useState(readStoredListWidth);
@@ -88,6 +118,7 @@ const ScrapList = ({
   useEffect(() => {
     const handleResize = () => {
       setIsDesktop(window.innerWidth >= DESKTOP_BREAKPOINT);
+      setIsWideDesktop(window.innerWidth >= WIDE_DESKTOP_BREAKPOINT);
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
@@ -136,10 +167,80 @@ const ScrapList = ({
 
   const effectiveListWidth = Math.min(Math.max(listPaneWidth, MIN_LIST_WIDTH), maxAllowedListWidth);
 
-  // 전체 스크랩에서 태그 집계 (빈도순 정렬)
+  const spaceCounts = useMemo(() => {
+    const bySpaceId = new Map();
+    let inbox = 0;
+    for (const s of scraps) {
+      if (s.spaceId && spaceMap.has(s.spaceId)) {
+        bySpaceId.set(s.spaceId, (bySpaceId.get(s.spaceId) || 0) + 1);
+      } else {
+        inbox += 1;
+      }
+    }
+    return {
+      total: scraps.length,
+      inbox,
+      bySpaceId,
+    };
+  }, [scraps, spaceMap]);
+
+  const scopedScraps = useMemo(() => {
+    if (activeSpaceFilter === "inbox") {
+      return scraps.filter((s) => !s.spaceId || !spaceMap.has(s.spaceId));
+    }
+    if (activeSpaceFilter !== "all" && spaceMap.has(activeSpaceFilter)) {
+      return scraps.filter((s) => s.spaceId === activeSpaceFilter);
+    }
+    return scraps;
+  }, [scraps, activeSpaceFilter, spaceMap]);
+
+  const activeSpaceObj = useMemo(
+    () =>
+      activeSpaceFilter !== "all" && activeSpaceFilter !== "inbox"
+        ? spaceMap.get(activeSpaceFilter) || null
+        : null,
+    [activeSpaceFilter, spaceMap]
+  );
+
+  const activeArtifactKey =
+    user?.uid && activeSpaceObj?.id ? `${user.uid}:${activeSpaceObj.id}` : "";
+
+  useEffect(() => {
+    if (!activeArtifactKey || !user?.uid || !activeSpaceObj?.id) return undefined;
+    return subscribeSpaceArtifacts(
+      user.uid,
+      activeSpaceObj.id,
+      (items) => {
+        setArtifactSnapshot({ key: activeArtifactKey, items });
+      },
+      () => {
+        setArtifactSnapshot({ key: activeArtifactKey, items: [] });
+      }
+    );
+  }, [activeArtifactKey, user?.uid, activeSpaceObj?.id]);
+
+  const activeSpaceArtifacts = useMemo(
+    () =>
+      activeArtifactKey && artifactSnapshot?.key === activeArtifactKey
+        ? artifactSnapshot.items
+        : [],
+    [activeArtifactKey, artifactSnapshot]
+  );
+
+  const readySpaceScraps = useMemo(
+    () => scopedScraps.filter((s) => getScrapStatusFlags(s).isReady),
+    [scopedScraps]
+  );
+
+  const scrapMap = useMemo(
+    () => new Map(scraps.map((s) => [s.id, s])),
+    [scraps]
+  );
+
+  // 현재 공간 범위 내 태그 집계 (빈도순 정렬)
   const tagStats = useMemo(() => {
     const counts = new Map();
-    for (const scrap of scraps) {
+    for (const scrap of scopedScraps) {
       const seenInItem = new Set();
       for (const rawTag of scrap.tags || []) {
         const clean = rawTag?.trim();
@@ -157,7 +258,7 @@ const ScrapList = ({
       }
     }
     return [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  }, [scraps]);
+  }, [scopedScraps]);
 
   const orderedTagStats = useMemo(() => {
     if (!selectedTag) return tagStats;
@@ -226,18 +327,18 @@ const ScrapList = ({
   }, [selectedTag]);
 
   const pinnedCount = useMemo(
-    () => scraps.filter((s) => Boolean(s.isPinned)).length,
-    [scraps]
+    () => scopedScraps.filter((s) => Boolean(s.isPinned)).length,
+    [scopedScraps]
   );
 
   const indexedScraps = useMemo(
     () =>
-      scraps.map((scrap, index) => ({
+      scopedScraps.map((scrap, index) => ({
         scrap,
         index,
         searchEntry: buildScrapSearchEntry(scrap),
       })),
-    [scraps]
+    [scopedScraps]
   );
 
   const parsedSearchQuery = useMemo(() => parseSearchQuery(searchTerm), [searchTerm]);
@@ -499,8 +600,11 @@ const ScrapList = ({
     setSelectedTag(null);
     setFilterDate("all");
     setStatusFilter("all");
+    if (scopedScraps.length === 0 && activeSpaceFilter !== "all") {
+      setActiveSpaceFilter("all");
+    }
     setIsDetailExpanded(false);
-  }, [captureMobileExpandedAnchor]);
+  }, [captureMobileExpandedAnchor, scopedScraps.length, activeSpaceFilter, setActiveSpaceFilter]);
 
   // PC 데스크톱 검색창 포커스 단축키 (Ctrl/Cmd+K, /)
   useEffect(() => {
@@ -543,6 +647,13 @@ const ScrapList = ({
       setSelectedTag(null);
       setFilterDate("all");
       setStatusFilter("all");
+      if (
+        activeSpaceFilter === "inbox"
+          ? Boolean(scrap.spaceId)
+          : activeSpaceFilter !== "all" && scrap.spaceId !== activeSpaceFilter
+      ) {
+        setActiveSpaceFilter("all");
+      }
       setIsDetailExpanded(false);
       setSelectedScrapId(scrap.id);
       if (!isDesktop) {
@@ -559,7 +670,14 @@ const ScrapList = ({
         el?.scrollIntoView({ behavior: "smooth", block: "center" });
       });
     },
-    [isDesktop, setSelectedScrapId, setViewMode, viewMode]
+    [
+      activeSpaceFilter,
+      setActiveSpaceFilter,
+      isDesktop,
+      setSelectedScrapId,
+      setViewMode,
+      viewMode,
+    ]
   );
 
   // PC 데스크톱 키보드 탐색 (↑/↓ 이전·다음 이동, Esc 축소/닫기)
@@ -687,6 +805,40 @@ const ScrapList = ({
     [effectiveListWidth, maxAllowedListWidth, persistListWidth, handleSplitterDoubleClick]
   );
 
+  const openCreateSpaceModal = useCallback(() => {
+    setSpaceModalState({ space: null });
+  }, []);
+
+  const openEditSpaceModal = useCallback((space) => {
+    if (!space) return;
+    setSpaceModalState({ space });
+  }, []);
+
+  const openAutoOrganizeModal = useCallback(() => {
+    setIsAutoOrganizeOpen(true);
+  }, []);
+
+  const handleOpenSynthesize = useCallback(() => {
+    if (readySpaceScraps.length < MIN_READY_SCRAPS_FOR_SYNTHESIZE) {
+      toast.info(t("synthesize.minScrapsTooltip", { min: MIN_READY_SCRAPS_FOR_SYNTHESIZE }));
+      return;
+    }
+    setSynthesizeModalState({ tab: "create" });
+  }, [readySpaceScraps.length, toast, t]);
+
+  const handleOpenSavedArtifacts = useCallback(() => {
+    setSynthesizeModalState({ tab: "saved" });
+  }, []);
+
+  const openShareSpaceModal = useCallback(() => {
+    setShareModalState({ preselectedArtifactId: null });
+  }, []);
+
+  const handleShareWithArtifact = useCallback((artifact) => {
+    setSynthesizeModalState(null);
+    setShareModalState({ preselectedArtifactId: artifact?.id || null });
+  }, []);
+
   if (loading) {
     return (
       <div style={{ display: "flex", justifyContent: "center", padding: "60px", color: "var(--accent-color)" }}>
@@ -696,7 +848,117 @@ const ScrapList = ({
   }
 
   const isDefaultView =
-    !searchTerm.trim() && !selectedTag && filterDate === "all" && statusFilter === "all";
+    !searchTerm.trim() &&
+    !selectedTag &&
+    filterDate === "all" &&
+    statusFilter === "all" &&
+    activeSpaceFilter === "all";
+
+  const renderSpaceHeaderBanner = () => {
+    if (activeSpaceFilter === "all") return null;
+    if (activeSpaceFilter === "inbox") {
+      return (
+        <div className="space-header-banner">
+          <div className="space-header-banner-main">
+            <span className="space-header-icon-box">
+              <Inbox size={15} aria-hidden="true" />
+            </span>
+            <div className="space-header-copy">
+              <div className="space-header-title-row">
+                <h2 className="space-header-title">{t("space.inbox")}</h2>
+                <span className="space-header-count">
+                  {t("space.itemCount", { count: spaceCounts.inbox })}
+                </span>
+              </div>
+              <p className="space-header-desc">{t("space.inboxDesc")}</p>
+            </div>
+          </div>
+          {spaceCounts.inbox > 0 && (
+            <button
+              type="button"
+              className="space-header-action-btn is-accent"
+              onClick={openAutoOrganizeModal}
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>{t("space.organizeBtn")}</span>
+            </button>
+          )}
+        </div>
+      );
+    }
+    if (!activeSpaceObj) return null;
+    const theme = getSpaceColorTheme(activeSpaceObj.color);
+    const spaceCount = spaceCounts.bySpaceId.get(activeSpaceObj.id) || 0;
+    const canSynthesize = readySpaceScraps.length >= MIN_READY_SCRAPS_FOR_SYNTHESIZE;
+    return (
+      <div className="space-header-banner">
+        <div className="space-header-banner-main">
+          <span
+            className="space-header-icon-box"
+            style={{
+              background: theme.bg,
+              color: theme.fg,
+              borderColor: theme.border,
+            }}
+          >
+            <SpaceIcon iconKey={activeSpaceObj.icon} size={15} />
+          </span>
+          <div className="space-header-copy">
+            <div className="space-header-title-row">
+              <h2 className="space-header-title">{activeSpaceObj.name}</h2>
+              <span className="space-header-count">
+                {t("space.itemCount", { count: spaceCount })}
+              </span>
+            </div>
+            {activeSpaceObj.description && (
+              <p className="space-header-desc">{activeSpaceObj.description}</p>
+            )}
+          </div>
+        </div>
+        <div className="space-header-actions">
+          <button
+            type="button"
+            className={`space-header-action-btn is-accent ${!canSynthesize ? "is-muted" : ""}`}
+            onClick={handleOpenSynthesize}
+            title={
+              canSynthesize
+                ? t("synthesize.createBtn")
+                : t("synthesize.minScrapsTooltip", { min: MIN_READY_SCRAPS_FOR_SYNTHESIZE })
+            }
+          >
+            <Wand2 size={13} aria-hidden="true" />
+            <span>{t("synthesize.createBtn")}</span>
+          </button>
+          {activeSpaceArtifacts.length > 0 && (
+            <button
+              type="button"
+              className="space-header-action-btn"
+              onClick={handleOpenSavedArtifacts}
+            >
+              <FileText size={13} aria-hidden="true" />
+              <span>{t("synthesize.savedBtn", { count: activeSpaceArtifacts.length })}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`space-header-action-btn ${activeSpaceObj.shareId ? "is-shared" : ""}`}
+            onClick={openShareSpaceModal}
+          >
+            <Share2 size={13} aria-hidden="true" />
+            <span>{activeSpaceObj.shareId ? t("share.sharedBadgeBtn") : t("share.shareBtn")}</span>
+          </button>
+          <button
+            type="button"
+            className="space-header-action-btn"
+            onClick={() => openEditSpaceModal(activeSpaceObj)}
+          >
+            <Pencil size={13} aria-hidden="true" />
+            <span>{t("common.edit")}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const renderSearchBar = (extraClass = "") => (
     <div className={`search-bar-wrapper ${extraClass}`.trim()}>
@@ -772,6 +1034,26 @@ const ScrapList = ({
   const renderEmptyState = () => {
     if (scraps.length === 0) {
       return <div className="scrap-empty-state">{t("list.empty")}</div>;
+    }
+    if (scopedScraps.length === 0 && activeSpaceFilter !== "all") {
+      return (
+        <div className="scrap-empty-state has-actions">
+          <p className="scrap-empty-message">
+            {activeSpaceFilter === "inbox"
+              ? t("space.inboxEmpty")
+              : t("space.spaceEmpty")}
+          </p>
+          <div className="scrap-empty-actions">
+            <button
+              type="button"
+              className="empty-reset-btn"
+              onClick={() => setActiveSpaceFilter("all")}
+            >
+              {t("space.viewAllScraps")}
+            </button>
+          </div>
+        </div>
+      );
     }
     return (
       <div className="scrap-empty-state has-actions">
@@ -984,109 +1266,134 @@ const ScrapList = ({
 
           {!effectiveDetailExpanded && (
             <div className="desktop-filter-rows">
-              {renderDateAndStatusPills()}
+              <div className="desktop-filter-first-row">
+                {!isWideDesktop && (
+                  <SpaceFilterDropdown
+                    counts={spaceCounts}
+                    onOpenCreateSpace={openCreateSpaceModal}
+                    onEditSpace={openEditSpaceModal}
+                    onOpenAutoOrganize={openAutoOrganizeModal}
+                  />
+                )}
+                {renderDateAndStatusPills()}
+              </div>
               {renderTagFilterBar()}
             </div>
           )}
         </div>
 
-        {/* 독립 스크롤 2단 분할 본문 */}
-        <div
-          ref={splitBodyRef}
-          className={`scrap-split-body ${selectedScrap ? "is-split" : ""} ${
-            isResizing ? "is-resizing" : ""
-          }`}
-        >
-          <div
-            ref={leftPaneRef}
-            className={`scrap-left-pane ${selectedScrap ? "is-split-list" : ""} ${
-              effectiveDetailExpanded ? "is-hidden" : ""
-            }`}
-            style={
-              selectedScrap && !effectiveDetailExpanded
-                ? { width: `${effectiveListWidth}px`, flexBasis: `${effectiveListWidth}px` }
-                : undefined
-            }
-          >
-            {isDefaultView && (
-              <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
-            )}
-
-            {renderActiveFilterSummary()}
-
-            {filteredScraps.length === 0 ? (
-              renderEmptyState()
-            ) : (
-              <div
-                className={
-                  viewMode === "list"
-                    ? "scrap-list"
-                    : `scrap-grid ${selectedScrap ? "split-active" : ""}`
-                }
-              >
-                {filteredScraps.map((scrap) => (
-                  <ScrapItem
-                    key={scrap.id}
-                    scrap={scrap}
-                    mode={viewMode}
-                    isDesktop
-                    isCompactSplit={Boolean(selectedScrap)}
-                    isSelected={selectedScrap?.id === scrap.id}
-                    onSelect={() => setSelectedScrapId(scrap.id)}
-                    onDelete={(id) => {
-                      if (selectedScrapId === id) {
-                        setIsDetailExpanded(false);
-                        setSelectedScrapId(null);
-                      }
-                      if (mobileExpandedId === id) {
-                        setMobileExpandedId(null);
-                      }
-                    }}
-                    onTagClick={handleTagClick}
-                    activeTag={selectedTag}
-                    parsedSearchQuery={parsedSearchQuery}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
-          {selectedScrap && !effectiveDetailExpanded && (
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={t("detail.resizePane")}
-              aria-valuemin={MIN_LIST_WIDTH}
-              aria-valuemax={maxAllowedListWidth}
-              aria-valuenow={effectiveListWidth}
-              tabIndex={0}
-              className={`split-resizer ${isResizing ? "active" : ""}`}
-              title={t("detail.resizePane")}
-              onPointerDown={handleSplitterPointerDown}
-              onDoubleClick={handleSplitterDoubleClick}
-              onKeyDown={handleSplitterKeyDown}
-            >
-              <span className="split-resizer-pill" />
-            </div>
-          )}
-
-          {selectedScrap && (
-            <ScrapDetailPane
-              key={selectedScrap.id}
-              scrap={selectedScrap}
-              onClose={handleCloseDetail}
-              onTagClick={handleTagClick}
-              activeTag={selectedTag}
-              isExpanded={effectiveDetailExpanded}
-              onToggleExpand={() => setIsDetailExpanded((prev) => !prev)}
-              hasPrev={hasPrev}
-              hasNext={hasNext}
-              onPrev={handlePrevScrap}
-              onNext={handleNextScrap}
-              currentIndex={selectedIndex}
-              totalCount={filteredScraps.length}
+        <div className="desktop-workspace-body">
+          {isWideDesktop && !effectiveDetailExpanded && (
+            <SpaceRail
+              counts={spaceCounts}
+              onOpenCreateSpace={openCreateSpaceModal}
+              onEditSpace={openEditSpaceModal}
+              onOpenAutoOrganize={openAutoOrganizeModal}
             />
           )}
+
+          {/* 독립 스크롤 2단 분할 본문 */}
+          <div
+            ref={splitBodyRef}
+            className={`scrap-split-body ${selectedScrap ? "is-split" : ""} ${
+              isResizing ? "is-resizing" : ""
+            }`}
+          >
+            <div
+              ref={leftPaneRef}
+              className={`scrap-left-pane ${selectedScrap ? "is-split-list" : ""} ${
+                effectiveDetailExpanded ? "is-hidden" : ""
+              }`}
+              style={
+                selectedScrap && !effectiveDetailExpanded
+                  ? { width: `${effectiveListWidth}px`, flexBasis: `${effectiveListWidth}px` }
+                  : undefined
+              }
+            >
+              {isDefaultView && (
+                <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
+              )}
+
+              {renderSpaceHeaderBanner()}
+
+              {renderActiveFilterSummary()}
+
+              {filteredScraps.length === 0 ? (
+                renderEmptyState()
+              ) : (
+                <div
+                  className={
+                    viewMode === "list"
+                      ? "scrap-list"
+                      : `scrap-grid ${selectedScrap ? "split-active" : ""}`
+                  }
+                >
+                  {filteredScraps.map((scrap) => (
+                    <ScrapItem
+                      key={scrap.id}
+                      scrap={scrap}
+                      mode={viewMode}
+                      isDesktop
+                      isCompactSplit={Boolean(selectedScrap)}
+                      isSelected={selectedScrap?.id === scrap.id}
+                      onSelect={() => setSelectedScrapId(scrap.id)}
+                      onDelete={(id) => {
+                        if (selectedScrapId === id) {
+                          setIsDetailExpanded(false);
+                          setSelectedScrapId(null);
+                        }
+                        if (mobileExpandedId === id) {
+                          setMobileExpandedId(null);
+                        }
+                      }}
+                      onTagClick={handleTagClick}
+                      activeTag={selectedTag}
+                      parsedSearchQuery={parsedSearchQuery}
+                      onOpenCreateSpace={openCreateSpaceModal}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {selectedScrap && !effectiveDetailExpanded && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={t("detail.resizePane")}
+                aria-valuemin={MIN_LIST_WIDTH}
+                aria-valuemax={maxAllowedListWidth}
+                aria-valuenow={effectiveListWidth}
+                tabIndex={0}
+                className={`split-resizer ${isResizing ? "active" : ""}`}
+                title={t("detail.resizePane")}
+                onPointerDown={handleSplitterPointerDown}
+                onDoubleClick={handleSplitterDoubleClick}
+                onKeyDown={handleSplitterKeyDown}
+              >
+                <span className="split-resizer-pill" />
+              </div>
+            )}
+
+            {selectedScrap && (
+              <ScrapDetailPane
+                key={selectedScrap.id}
+                scrap={selectedScrap}
+                onClose={handleCloseDetail}
+                onTagClick={handleTagClick}
+                activeTag={selectedTag}
+                isExpanded={effectiveDetailExpanded}
+                onToggleExpand={() => setIsDetailExpanded((prev) => !prev)}
+                hasPrev={hasPrev}
+                hasNext={hasNext}
+                onPrev={handlePrevScrap}
+                onNext={handleNextScrap}
+                currentIndex={selectedIndex}
+                totalCount={filteredScraps.length}
+                onOpenCreateSpace={openCreateSpaceModal}
+              />
+            )}
+          </div>
         </div>
 
         <AnimatePresence>
@@ -1095,6 +1402,52 @@ const ScrapList = ({
               onClose={() => setIsAskOpen(false)}
               onSelectScrap={handleFocusScrap}
               initialQuestion={searchTerm}
+              initialSpaceId={activeSpaceFilter}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {spaceModalState && (
+            <SpaceModal
+              key={spaceModalState.space?.id || "new-space"}
+              space={spaceModalState.space}
+              onClose={() => setSpaceModalState(null)}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {isAutoOrganizeOpen && (
+            <SpaceAutoOrganizeModal onClose={() => setIsAutoOrganizeOpen(false)} />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {synthesizeModalState && activeSpaceObj && (
+            <SpaceSynthesizeModal
+              key={`${activeSpaceObj.id}-${synthesizeModalState.tab}`}
+              space={activeSpaceObj}
+              readyScraps={readySpaceScraps}
+              savedArtifacts={activeSpaceArtifacts}
+              scrapMap={scrapMap}
+              initialTab={synthesizeModalState.tab}
+              onClose={() => setSynthesizeModalState(null)}
+              onSelectScrap={handleFocusScrap}
+              onShareWithArtifact={handleShareWithArtifact}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {shareModalState && activeSpaceObj && (
+            <ShareSpaceModal
+              key={`${activeSpaceObj.id}-${shareModalState.preselectedArtifactId || "none"}`}
+              space={activeSpaceObj}
+              spaceScraps={scopedScraps}
+              savedArtifacts={activeSpaceArtifacts}
+              preselectedArtifactId={shareModalState.preselectedArtifactId}
+              onClose={() => setShareModalState(null)}
             />
           )}
         </AnimatePresence>
@@ -1109,6 +1462,13 @@ const ScrapList = ({
       <div ref={searchHeaderRef} className="flex-column mobile-sticky-header">
         {renderSearchBar()}
 
+        <SpaceMobileBar
+          counts={spaceCounts}
+          onOpenCreateSpace={openCreateSpaceModal}
+          onEditSpace={openEditSpaceModal}
+          onOpenAutoOrganize={openAutoOrganizeModal}
+        />
+
         {/* Row 1: 날짜 + 상태 필터 */}
         <div className="flex-between" style={{ gap: "10px" }}>
           {renderDateAndStatusPills()}
@@ -1122,6 +1482,8 @@ const ScrapList = ({
       {isDefaultView && (
         <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
       )}
+
+      {renderSpaceHeaderBanner()}
 
       {renderActiveFilterSummary()}
 
@@ -1163,6 +1525,7 @@ const ScrapList = ({
                   onToggleMobileExpand={() =>
                     setMobileExpandedId((prev) => (prev === scrap.id ? null : scrap.id))
                   }
+                  onOpenCreateSpace={openCreateSpaceModal}
                 />
               ))}
             </div>
@@ -1176,6 +1539,52 @@ const ScrapList = ({
             onClose={() => setIsAskOpen(false)}
             onSelectScrap={handleFocusScrap}
             initialQuestion={searchTerm}
+            initialSpaceId={activeSpaceFilter}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {spaceModalState && (
+          <SpaceModal
+            key={spaceModalState.space?.id || "new-space"}
+            space={spaceModalState.space}
+            onClose={() => setSpaceModalState(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isAutoOrganizeOpen && (
+          <SpaceAutoOrganizeModal onClose={() => setIsAutoOrganizeOpen(false)} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {synthesizeModalState && activeSpaceObj && (
+          <SpaceSynthesizeModal
+            key={`${activeSpaceObj.id}-${synthesizeModalState.tab}`}
+            space={activeSpaceObj}
+            readyScraps={readySpaceScraps}
+            savedArtifacts={activeSpaceArtifacts}
+            scrapMap={scrapMap}
+            initialTab={synthesizeModalState.tab}
+            onClose={() => setSynthesizeModalState(null)}
+            onSelectScrap={handleFocusScrap}
+            onShareWithArtifact={handleShareWithArtifact}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {shareModalState && activeSpaceObj && (
+          <ShareSpaceModal
+            key={`${activeSpaceObj.id}-${shareModalState.preselectedArtifactId || "none"}`}
+            space={activeSpaceObj}
+            spaceScraps={scopedScraps}
+            savedArtifacts={activeSpaceArtifacts}
+            preselectedArtifactId={shareModalState.preselectedArtifactId}
+            onClose={() => setShareModalState(null)}
           />
         )}
       </AnimatePresence>

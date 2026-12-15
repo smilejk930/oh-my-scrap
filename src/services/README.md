@@ -16,6 +16,11 @@
 - `[scraper.js:extractFirstUrl]` — 임의의 텍스트(공유/클립보드 문자열)에서 첫 번째 유효 `http(s):` URL을 추출합니다.
 - `[scraper.js:normalizeUrlForDedup]` — YouTube ID 정규화, `www.` 제거, UTM/추적 파라미터 제거를 적용해 중복 판별용 정규 URL을 반환합니다.
 - `[scraper.js:applyRequiredTags]` — 강제 사이트 태그(`FORCED_SITE_TAGS`) 및 `"YouTube"` 태그를 중복 없이 맨 앞에 보장하고 최대 3개로 제한합니다.
+- `[gemini.js:chatWithScrap]` / `[gemini.js:classifyUnassignedScraps]` / `[gemini.js:synthesizeSpace]` — Worker `POST /scrap-chat`, `POST /spaces/classify`, `POST /spaces/synthesize` 호출 헬퍼이며, `askMyScraps`는 `[ragRetriever.js:selectAdaptiveAskContext]`로 Stage 3A 하이브리드 어휘 검색·공간 범위 필터링·3단계 적응형 패킹을 적용합니다.
+- `[admin.js:fetchAdminMetrics]` — `GET /admin/metrics?days=7|14|30` 활성화 지표·퍼널·재사용률 집계를 조회합니다.
+- `[telemetry.js]` — `trackEvent`/`flushTelemetry`/`clearTelemetryQueue`(`POST /telemetry/events`, 15초 디바운스·10건 배치·`keepalive`) 및 비인증 공개 페이지 전용 `trackPublicShareView`(`POST /telemetry/public`)를 제공합니다.
+- `[spaceArtifacts.js]` — 공간별 `spaceArtifacts` 실시간 구독·목록·저장(공간당 최대 10개 가드)·삭제·일괄 정리를 제공합니다.
+- `[sharedSpaces.js]` — 공개 스냅샷 `sharedSpaces/{shareId}` 단건 조회 및 삭제 헬퍼를 제공합니다.
 - `[scraper.js:getProxyBaseUrl]`, `[scraper.js:getAuthHeaders]`, `[scraper.js:fetchWithTimeout]`, `[scraper.js:sanitizeHttpUrl]`, `[scraper.js:openSafeUrl]`, `[scraper.js:FORCED_SITE_TAGS]`, `[scraper.js:getForcedSiteTag]`, `[scraper.js:generateBasicTags]`
 
 ## Invariants

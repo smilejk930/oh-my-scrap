@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   ExternalLink,
   ChevronDown,
@@ -27,10 +27,16 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { useScraps } from "../context/ScrapContext";
+import { useSpaces } from "../context/SpaceContext";
 import { useTranslation } from "../i18n/useTranslation";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import SmartSummaryView from "./SmartSummaryView";
+import ScrapChatPanel from "./ScrapChatPanel";
+import SpaceIcon from "./SpaceIcon";
+import SpaceAssignPopover from "./SpaceAssignPopover";
+import { getSpaceColorTheme } from "../utils/spaceMeta";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
+import { trackEvent } from "../services/telemetry";
 import {
   splitHighlightSegments,
   hasSearchMatchInText,
@@ -64,10 +70,12 @@ const ScrapItem = ({
   parsedSearchQuery = null,
   isMobileExpanded = false,
   onToggleMobileExpand,
+  onOpenCreateSpace,
 }) => {
   const { preferredLanguage, useAi, updateAiQuota } = useAuth();
   const { toast, confirm } = useFeedback();
   const { togglePin, saveUserNote, updateScrap, deleteScrap } = useScraps();
+  const { spaceMap, acceptSuggestedSpace, dismissSuggestedSpace } = useSpaces();
   const { t } = useTranslation();
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -87,6 +95,16 @@ const ScrapItem = ({
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(scrap.userNote || "");
   const [isSavingNote, setIsSavingNote] = useState(false);
+  const prevMobileExpandedRef = useRef(false);
+
+  useEffect(() => {
+    const currentlyExpanded = !isDesktop && Boolean(isMobileExpanded);
+    const wasExpanded = prevMobileExpandedRef.current;
+    prevMobileExpandedRef.current = currentlyExpanded;
+    if (!wasExpanded && currentlyExpanded && scrap?.id) {
+      trackEvent("scrap_detail_opened", { subKey: scrap.contentType || "general" });
+    }
+  }, [isDesktop, isMobileExpanded, scrap?.id, scrap?.contentType]);
 
   const createdAt = scrap.createdAt?.toDate ? scrap.createdAt.toDate() : null;
   const dateStr = createdAt ? format(createdAt, "yy.MM.dd") : t("common.justNow");
@@ -245,9 +263,14 @@ const ScrapItem = ({
   const handleSaveMobileNote = async (e) => {
     e?.stopPropagation();
     if (isSavingNote) return;
+    const trimmedNote = noteDraft.trim();
+    if (trimmedNote.length > 5000) {
+      toast.error(t("chat.noteLimitExceeded"));
+      return;
+    }
     setIsSavingNote(true);
     try {
-      await saveUserNote(scrap.id, noteDraft.trim());
+      await saveUserNote(scrap.id, trimmedNote);
       setIsEditingNote(false);
     } catch (err) {
       console.error(err);
@@ -255,6 +278,11 @@ const ScrapItem = ({
     } finally {
       setIsSavingNote(false);
     }
+  };
+
+  const handleRequestEditNoteFromChat = (mergedDraft) => {
+    setNoteDraft(mergedDraft);
+    setIsEditingNote(true);
   };
 
   const visibleTags = useMemo(
@@ -307,6 +335,57 @@ const ScrapItem = ({
   ) : null;
 
   const showRetryButton = (isFailed || isStalePending) && hasOriginalUrl;
+  const assignedSpace = scrap.spaceId ? spaceMap.get(scrap.spaceId) || null : null;
+  const suggestedSpace =
+    !assignedSpace && scrap.suggestedSpaceId ? spaceMap.get(scrap.suggestedSpaceId) || null : null;
+
+  const inlineSpacePill = assignedSpace ? (() => {
+    const theme = getSpaceColorTheme(assignedSpace.color);
+    return (
+      <span
+        className="space-badge is-mini"
+        style={{
+          background: theme.bg,
+          color: theme.fg,
+          borderColor: theme.border,
+        }}
+        title={assignedSpace.name}
+      >
+        <SpaceIcon iconKey={assignedSpace.icon} size={10} />
+        <span className="space-badge-name">{assignedSpace.name}</span>
+      </span>
+    );
+  })() : suggestedSpace ? (
+    <span className="space-ai-suggestion is-mini" onClick={(e) => e.stopPropagation()}>
+      <span className="space-ai-suggestion-text">
+        {t("space.aiSuggestedShort", { name: suggestedSpace.name })}
+      </span>
+      <button
+        type="button"
+        className="space-ai-suggestion-btn accept"
+        onClick={(e) => {
+          e.stopPropagation();
+          void acceptSuggestedSpace(scrap);
+        }}
+        title={t("space.acceptSuggestion")}
+        aria-label={t("space.acceptSuggestion")}
+      >
+        <Check size={10} />
+      </button>
+      <button
+        type="button"
+        className="space-ai-suggestion-btn dismiss"
+        onClick={(e) => {
+          e.stopPropagation();
+          void dismissSuggestedSpace(scrap);
+        }}
+        title={t("space.dismissSuggestion")}
+        aria-label={t("space.dismissSuggestion")}
+      >
+        <X size={10} />
+      </button>
+    </span>
+  ) : null;
 
   if (mode === "card") {
     return (
@@ -421,8 +500,9 @@ const ScrapItem = ({
               </div>
             )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden", flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", overflow: "hidden", flex: 1 }}>
                 <span style={{ fontSize: "12px", color: "var(--text-subtle)", whiteSpace: "nowrap" }}>{dateStr}</span>
+                {inlineSpacePill}
                 <div style={{ display: "flex", gap: "5px", overflow: "hidden", flex: 1 }}>
                   {displayedTags.map((tag, index) => (
                     isDesktop ? (
@@ -581,6 +661,7 @@ const ScrapItem = ({
                     <span>{t("detail.retry")}</span>
                   </button>
                 )}
+                {inlineSpacePill}
                 {displayedTags.map((tag, index) => (
                   isDesktop ? (
                     <button
@@ -742,6 +823,13 @@ const ScrapItem = ({
               </form>
             ) : (
               <>
+                <div className="mobile-expanded-space-row">
+                  <SpaceAssignPopover
+                    scrap={scrap}
+                    compact
+                    onOpenCreateSpace={onOpenCreateSpace}
+                  />
+                </div>
                 {visibleTags.length > 0 && (
                   <div className="mobile-expanded-tags">
                     {visibleTags.map((tag, index) => {
@@ -842,6 +930,13 @@ const ScrapItem = ({
                     </p>
                   )}
                 </div>
+
+                <ScrapChatPanel
+                  key={scrap.id}
+                  scrap={scrap}
+                  compact
+                  onRequestEditNote={handleRequestEditNoteFromChat}
+                />
 
                 {/* 모바일 하단 액션 행 */}
                 <div

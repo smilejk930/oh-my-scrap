@@ -42,7 +42,13 @@
 - `GET /admin/users?q=<query>&limit=<1..100>`: (관리자 인증 필요) `user_directory` 검색 및 전체/Pro 사용자 수 조회
 - `GET /admin/users/:uid` / `PUT /admin/users/:uid/plan` / `POST /admin/users/:uid/reset-usage`: (관리자 인증 필요) 특정 Firebase UID의 플랜·금일 사용량 상세 조회, `free`/`pro` 플랜 변경, 금일 AI 사용량·분당 제한 초기화
 - `POST /analyze`: (인증 필요) `{ content, language, videoUrl, contentTypeHint, lowResVideo, image? }` 분석 결과 및 최신 쿼터 반환 (`{ title, tags, contentType, fullSummary, quota? }`, `X-Gemini-Route`, `X-Quota-*`; 한도/속도 초과 시 `429`/`403`)
-- `POST /ask`: (인증 필요) `{ question, language, scraps }` 기반 보관함 질의응답 및 최신 쿼터 반환 (`{ answer, matchedIds, followUpSuggestions, quota? }`, `X-Gemini-Route`, `X-Quota-*`)
+- `POST /ask`: (인증 필요) `{ question, language, scraps, scope?, spaceName? }` 기반 보관함/공간 질의응답(항목별 요약 1,000자·메모 300자·총 38,000자 예산, `<space_scope>` 분리) 및 최신 쿼터 반환 (`{ answer, matchedIds, followUpSuggestions, quota? }`, `X-Gemini-Route`, `X-Quota-*`)
+- `POST /scrap-chat`: (인증 필요) `{ scrap, message, actionChipId?, history?, language }` 기반 단일 스크랩 상세 심층 대화 및 노트 삽입 스니펫(`noteSnippet`) 반환 (`{ answer, noteSnippet, followUpSuggestions, quota? }`, `ask` 쿼터 사용 및 `scrap_chat` 메트릭 기록)
+- `POST /spaces/classify`: (인증 필요) `{ spaces, scraps, language }` 기반 미분류 스크랩(최대 40건) 기존 공간 배정 및 새 공간(최대 3개) 제안 반환 (`{ assignments, newSpaceSuggestions, quota? }`)
+- `POST /spaces/synthesize`: (인증 필요) `{ space, presetType, customInstruction?, scraps, language }` 기반 5종 프리셋 2차 가공 인사이트 생성(최대 30건·45,000자 비례 패킹, `ask` 쿼터 사용·실패 시 환불 및 `space_synthesize` 메트릭 기록)
+- `POST /telemetry/events`: (인증 필요) `{ events }` 화이트리스트(`ALLOWED_CLIENT_METRIC_EVENTS`, 1~20건) 클라이언트 전환/재사용 비콘 수신 (`202 Accepted`)
+- `POST /telemetry/public`: (Strict Origin + 20 RPM IP 제한, 비인증 허용) `/s/:shareId` 열람 비콘(`event: "public_share_viewed"`, 유효 `shareId`) 수신 (`202 Accepted`)
+- `GET /admin/metrics?days=7|14|30`: (관리자 인증 필요) `QuotaGuard` `metrics:global` SQLite 테이블(90일 롤링 보존)에서 14일/선택 기간별 KPI, 기능별 호출·지연·재사용률, `space_synthesize` 분포 및 전환 퍼널 집계 반환
 - 허용되지 않은 HTTP 메서드는 `405 Method Not Allowed`를 반환합니다.
 
 ## 환경 변수 및 시크릿 (`[wrangler.toml:vars]`)
@@ -53,7 +59,7 @@
 - `NEGATIVE_CACHE_TTL_SECONDS`: 봇 차단(`403`/`418`/`429`/`451`·인터스티셜) 단기 네거티브 캐시 유지 시간(초, 기본 `600`)
 - `MAX_RESPONSE_BYTES`: 업스트림 HTML 최대 응답 크기(바이트, 기본 `2097152` = 2MB)
 - `AI_SERVICE_MODE` / `AI_THINKING_LEVEL` / `FREE_DAILY_*` / `PRO_DAILY_*` / `AI_RATE_LIMIT_PER_MIN` / `IP_RATE_LIMIT_PER_MIN`: 서비스 모드, 기본 추론 깊이(`low` 기본), 일일 AI 사용 한도 및 분당 Rate Limit 기본 정책 변수 (`QuotaGuard` `policy:global` 오버라이드 기본값)
-- Secrets (Worker Secrets 전용): `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `ALLOWED_EMAILS`(선택, 쉼표 구분 허용 이메일 화이트리스트; 미설정 시 모든 인증 사용자 허용), `ADMIN_EMAILS`(선택, 쉼표 구분 관리자 이메일; 미설정 시 `/admin/*` 차단)
+- Secrets (Worker Secrets 전용): `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `METRICS_HASH_SALT`(선택, `metrics:global` `uid_hash` 단방향 SHA-256 솔트), `ALLOWED_EMAILS`(선택, 쉼표 구분 허용 이메일 화이트리스트; 미설정 시 모든 인증 사용자 허용), `ADMIN_EMAILS`(선택, 쉼표 구분 관리자 이메일; 미설정 시 `/admin/*` 차단)
 
 ## 로컬 실행 및 배포 방법
 

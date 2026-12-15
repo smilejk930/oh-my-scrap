@@ -1,16 +1,13 @@
 import { getProxyBaseUrl, getAuthHeaders, fetchWithTimeout } from "./scraper";
 import { normalizeLanguage, translate } from "../i18n/translations";
-import {
-  normalizeSearchText,
-  toCompactText,
-  getSearchableUrlText,
-} from "../utils/scrapSearch";
+import { selectAdaptiveAskContext } from "../utils/ragRetriever";
 
 const ANALYZE_TIMEOUT_MS = 80000;
 const IMAGE_ANALYZE_TIMEOUT_MS = 85000;
 const VIDEO_ANALYZE_TIMEOUT_MS = 90000;
 const INGEST_TIMEOUT_MS = 15000;
 const ASK_TIMEOUT_MS = 75000;
+const SYNTHESIZE_TIMEOUT_MS = 45000;
 const QUOTA_TIMEOUT_MS = 5000;
 
 export const QUOTA_ERROR_CODES = new Set([
@@ -182,6 +179,12 @@ export const analyzeContent = async (content, language = "en", videoUrl = null, 
         tags: parsed.tags,
         contentType: parsed.contentType || (videoUrl ? "video" : "general"),
         fullSummary: parsed.fullSummary,
+        suggestedPrompts: Array.isArray(parsed.suggestedPrompts)
+          ? parsed.suggestedPrompts
+              .filter((p) => typeof p === "string" && p.trim())
+              .map((p) => p.replace(/\s+/g, " ").trim().slice(0, 60))
+              .slice(0, 3)
+          : [],
         quota: parsed.quota || null,
       };
     }
@@ -210,87 +213,18 @@ export const analyzeContent = async (content, language = "en", videoUrl = null, 
  * @param {string} language
  * @returns {Promise<{answer: string, matchedIds: string[], followUpSuggestions: string[]}>}
  */
-export const askMyScraps = async (question, scraps = [], language = "en") => {
+export const askMyScraps = async (question, scraps = [], language = "en", options = {}) => {
   const normalizedLang = normalizeLanguage(language);
   const cleanQuestion = typeof question === "string" ? question.trim() : "";
   if (!cleanQuestion) {
     throw new Error(translate(normalizedLang, "service.enterQuestion"));
   }
 
-  // 질문 토큰과 일치하는 스크랩에 가중치를 부여하고 최신 항목을 함께 포함해 최대 120개 선별
-  const normalizedQuestion = normalizeSearchText(cleanQuestion);
-  const splitTokens = normalizedQuestion
-    .split(/[\s,?.!，。？！、；：""''（）()【】「」『』・[\]]+/)
-    .filter(Boolean);
+  const spaceId = typeof options?.spaceId === "string" ? options.spaceId : null;
+  const spaceName =
+    typeof options?.spaceName === "string" ? options.spaceName.trim().slice(0, 60) : "";
 
-  const tokenSet = new Set(splitTokens.filter((t) => t.length >= 2));
-
-  // 인접 2어절 결합 토큰 및 1글자 한글/CJK 인접 토큰 추가 (예: "로렌 탄" → "로렌탄")
-  const singleCjkOrHangulRe = /^[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]$/;
-  for (let i = 0; i < splitTokens.length; i += 1) {
-    const curr = splitTokens[i];
-    if (singleCjkOrHangulRe.test(curr) && splitTokens.length > 1) {
-      tokenSet.add(curr);
-    }
-    if (i + 1 < splitTokens.length) {
-      const pair = toCompactText(curr + splitTokens[i + 1]);
-      if (pair.length >= 2) {
-        tokenSet.add(pair);
-      }
-    }
-  }
-
-  for (const seg of splitTokens) {
-    const cjkMatches = seg.match(/[\u3040-\u30ff\u4e00-\u9fff]{2,}/g);
-    if (!cjkMatches) continue;
-    for (const chunk of cjkMatches) {
-      for (let i = 0; i < chunk.length - 1; i++) {
-        tokenSet.add(chunk.slice(i, i + 2));
-      }
-    }
-  }
-  const tokens = [...tokenSet].map((t) => ({ raw: t, compact: toCompactText(t) }));
-
-  const scored = scraps.map((scrap, idx) => {
-    const haystack = normalizeSearchText(
-      [
-        scrap.title,
-        scrap.originalTitle,
-        ...(Array.isArray(scrap.tags) ? scrap.tags : []),
-        scrap.fullSummary,
-        scrap.userNote,
-        getSearchableUrlText(scrap.url),
-      ]
-        .filter(Boolean)
-        .join(" ")
-    );
-    const compactHaystack = toCompactText(haystack);
-
-    let hits = 0;
-    for (const token of tokens) {
-      if (
-        haystack.includes(token.raw) ||
-        (token.compact && compactHaystack.includes(token.compact))
-      ) {
-        hits++;
-      }
-    }
-    return { scrap, hits, idx };
-  });
-
-  scored.sort((a, b) => b.hits - a.hits || a.idx - b.idx);
-  const selected = scored.slice(0, 120).map(({ scrap }) => {
-    const createdAt = scrap.createdAt?.toDate ? scrap.createdAt.toDate() : null;
-    return {
-      id: scrap.id,
-      title: scrap.title || "Untitled",
-      tags: Array.isArray(scrap.tags) ? scrap.tags.slice(0, 5) : [],
-      summary: (scrap.fullSummary || "").slice(0, 350),
-      userNote: (scrap.userNote || "").slice(0, 150),
-      contentType: scrap.contentType || "general",
-      date: createdAt ? createdAt.toISOString().slice(0, 10) : "",
-    };
-  });
+  const { selected } = selectAdaptiveAskContext(cleanQuestion, scraps, { spaceId });
 
   const baseUrl = getProxyBaseUrl();
   const authHeaders = await getAuthHeaders();
@@ -307,6 +241,8 @@ export const askMyScraps = async (question, scraps = [], language = "en") => {
         question: cleanQuestion,
         language: normalizedLang,
         scraps: selected,
+        scope: spaceId && spaceId !== "all" ? "space" : "all",
+        ...(spaceName ? { spaceName } : {}),
       }),
     },
     ASK_TIMEOUT_MS
@@ -331,6 +267,99 @@ export const askMyScraps = async (question, scraps = [], language = "en") => {
     answer: data.answer,
     matchedIds: Array.isArray(data.matchedIds) ? data.matchedIds : [],
     followUpSuggestions: Array.isArray(data.followUpSuggestions) ? data.followUpSuggestions : [],
+    quota: data.quota || null,
+  };
+};
+
+/**
+ * 개별 스크랩 상세 컨텍스트를 기반으로 Cloudflare Worker(/scrap-chat)에 AI 대화를 요청합니다.
+ */
+export const chatWithScrap = async ({
+  scrap,
+  message,
+  actionChipId = null,
+  history = [],
+  language = "en",
+} = {}) => {
+  const normalizedLang = normalizeLanguage(language);
+  const cleanMessage = typeof message === "string" ? message.trim().slice(0, 500) : "";
+  if (!cleanMessage) {
+    throw new Error(translate(normalizedLang, "chat.emptyMessageError"));
+  }
+
+  const scrapPayload = {
+    id: typeof scrap?.id === "string" ? scrap.id : "",
+    title: typeof scrap?.title === "string" ? scrap.title.slice(0, 300) : "",
+    url: typeof scrap?.url === "string" ? scrap.url.slice(0, 500) : "",
+    contentType: typeof scrap?.contentType === "string" ? scrap.contentType : "general",
+    tags: Array.isArray(scrap?.tags) ? scrap.tags.slice(0, 10) : [],
+    fullSummary: typeof scrap?.fullSummary === "string" ? scrap.fullSummary.slice(0, 10000) : "",
+    userNote: typeof scrap?.userNote === "string" ? scrap.userNote.slice(0, 2000) : "",
+  };
+
+  const sanitizedHistory = Array.isArray(history)
+    ? history
+        .filter(
+          (m) =>
+            m &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.text === "string" &&
+            m.text.trim() &&
+            !m.error
+        )
+        .slice(-8)
+        .map((m) => ({
+          role: m.role,
+          text: m.text.trim().slice(0, 1000),
+        }))
+    : [];
+
+  const baseUrl = getProxyBaseUrl();
+  const authHeaders = await getAuthHeaders();
+
+  const response = await fetchWithTimeout(
+    `${baseUrl}/scrap-chat`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        scrap: scrapPayload,
+        message: cleanMessage,
+        ...(actionChipId ? { actionChipId } : {}),
+        history: sanitizedHistory,
+        language: normalizedLang,
+      }),
+    },
+    ASK_TIMEOUT_MS
+  );
+
+  if (!response.ok) {
+    let errBody = null;
+    try {
+      errBody = await response.json();
+    } catch {
+      // ignore JSON parse errors
+    }
+    throw createWorkerError(response.status, errBody, `HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  if (typeof data?.answer !== "string") {
+    throw new Error(translate(normalizedLang, "chat.invalidResponse"));
+  }
+
+  return {
+    answer: data.answer,
+    noteSnippet:
+      typeof data.noteSnippet === "string" && data.noteSnippet.trim()
+        ? data.noteSnippet.trim()
+        : data.answer.slice(0, 600),
+    followUpSuggestions: Array.isArray(data.followUpSuggestions)
+      ? data.followUpSuggestions
+      : [],
     quota: data.quota || null,
   };
 };
@@ -381,4 +410,141 @@ export const deleteAccountQuota = async () => {
   } catch {
     // best-effort cleanup
   }
+};
+
+/**
+ * 미분류(Inbox) 스크랩 목록을 기존 공간 및 새 공간 제안으로 일괄 AI 분류합니다 (POST /spaces/classify).
+ */
+export const classifyUnassignedScraps = async ({
+  spaces = [],
+  scraps = [],
+  language = "en",
+} = {}) => {
+  const normalizedLang = normalizeLanguage(language);
+  const spacePayload = (Array.isArray(spaces) ? spaces : []).slice(0, 30).map((sp) => ({
+    id: sp.id,
+    name: String(sp.name || "").trim().slice(0, 60),
+    description: String(sp.description || "").trim().slice(0, 120),
+  }));
+
+  const scrapPayload = (Array.isArray(scraps) ? scraps : []).slice(0, 40).map((sc) => ({
+    id: sc.id,
+    title: String(sc.title || "").trim().slice(0, 120),
+    tags: Array.isArray(sc.tags) ? sc.tags.slice(0, 5) : [],
+    contentType: sc.contentType || "general",
+    summary: String(sc.fullSummary || "").trim().slice(0, 250),
+    userNote: String(sc.userNote || "").trim().slice(0, 100),
+  }));
+
+  const baseUrl = getProxyBaseUrl();
+  const authHeaders = await getAuthHeaders();
+
+  const response = await fetchWithTimeout(
+    `${baseUrl}/spaces/classify`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        spaces: spacePayload,
+        scraps: scrapPayload,
+        language: normalizedLang,
+      }),
+    },
+    ASK_TIMEOUT_MS
+  );
+
+  if (!response.ok) {
+    let errBody = null;
+    try {
+      errBody = await response.json();
+    } catch {
+      // ignore JSON parse errors
+    }
+    throw createWorkerError(response.status, errBody, `HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  return {
+    assignments: Array.isArray(data?.assignments) ? data.assignments : [],
+    newSpaceSuggestions: Array.isArray(data?.newSpaceSuggestions) ? data.newSpaceSuggestions : [],
+    quota: data?.quota || null,
+  };
+};
+
+/**
+ * 공간 내 다수 스크랩을 프리셋/커스텀 지시에 따라 2차 가공 인사이트로 종합합니다 (POST /spaces/synthesize).
+ */
+export const synthesizeSpace = async ({
+  space,
+  presetType = "executive_briefing",
+  customInstruction = "",
+  scraps = [],
+  language = "en",
+} = {}) => {
+  const normalizedLang = normalizeLanguage(language);
+  const scrapPayload = (Array.isArray(scraps) ? scraps : []).slice(0, 30).map((sc) => {
+    const createdAt = sc?.createdAt?.toDate ? sc.createdAt.toDate() : null;
+    return {
+      id: sc.id,
+      title: String(sc.title || "").trim().slice(0, 120),
+      url: String(sc.url || "").trim().slice(0, 250),
+      contentType: sc.contentType || "general",
+      tags: Array.isArray(sc.tags) ? sc.tags.slice(0, 5) : [],
+      fullSummary: String(sc.fullSummary || "").trim().slice(0, 1200),
+      userNote: String(sc.userNote || "").trim().slice(0, 300),
+      date: createdAt ? createdAt.toISOString().slice(0, 10) : "",
+    };
+  });
+
+  const baseUrl = getProxyBaseUrl();
+  const authHeaders = await getAuthHeaders();
+
+  const response = await fetchWithTimeout(
+    `${baseUrl}/spaces/synthesize`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        space: {
+          id: typeof space?.id === "string" ? space.id : "",
+          name: String(space?.name || "").trim().slice(0, 60),
+          description: String(space?.description || "").trim().slice(0, 300),
+        },
+        presetType,
+        ...(customInstruction ? { customInstruction: String(customInstruction).trim().slice(0, 300) } : {}),
+        language: normalizedLang,
+        scraps: scrapPayload,
+      }),
+    },
+    SYNTHESIZE_TIMEOUT_MS
+  );
+
+  if (!response.ok) {
+    let errBody = null;
+    try {
+      errBody = await response.json();
+    } catch {
+      // ignore JSON parse errors
+    }
+    throw createWorkerError(response.status, errBody, `HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  if (typeof data?.title !== "string" || typeof data?.content !== "string") {
+    throw new Error(translate(normalizedLang, "synthesize.failed"));
+  }
+
+  return {
+    title: data.title,
+    content: data.content,
+    citedScrapIds: Array.isArray(data.citedScrapIds) ? data.citedScrapIds : [],
+    suggestedFollowUps: Array.isArray(data.suggestedFollowUps) ? data.suggestedFollowUps : [],
+    quota: data?.quota || null,
+  };
 };

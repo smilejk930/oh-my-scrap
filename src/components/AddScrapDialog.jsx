@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
+import { useSpaces } from "../context/SpaceContext";
 import { useFeedback } from "../context/FeedbackContext";
+import { buildAvailableSpacesPayload } from "../utils/spaceMeta";
 import {
   applyRequiredTags,
   buildPendingScrapPayload,
@@ -59,8 +61,11 @@ const AddScrapDialog = ({
 }) => {
   const { user, preferredLanguage, useAi, updateUseAi, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
   const { findDuplicateScrap, createScrap, updateScrap } = useScraps();
+  const { spaces } = useSpaces();
   const { toast } = useFeedback();
   const { t } = useTranslation();
+
+  const [manualSpaceChoice, setManualSpaceChoice] = useState(null);
 
   const [inputMode, setInputMode] = useState(() => (initialSharedImage ? "image" : "url"));
   const [url, setUrl] = useState(initialUrl);
@@ -205,6 +210,26 @@ const AddScrapDialog = ({
     [findDuplicateScrap, normalizedUrlCandidate]
   );
 
+  const autoClassifySpaces = useMemo(
+    () => buildAvailableSpacesPayload(spaces, { autoOnly: true }),
+    [spaces]
+  );
+  const resolvedSpaceChoice = useMemo(() => {
+    const defaultChoice = useAi && autoClassifySpaces.length > 0 ? "__auto__" : "__none__";
+    const choice = manualSpaceChoice === null ? defaultChoice : manualSpaceChoice;
+    if (choice === "__auto__" && (!useAi || autoClassifySpaces.length === 0)) {
+      return "__none__";
+    }
+    return choice;
+  }, [manualSpaceChoice, useAi, autoClassifySpaces.length]);
+
+  const targetSpaceId =
+    resolvedSpaceChoice !== "__auto__" && resolvedSpaceChoice !== "__none__"
+      ? resolvedSpaceChoice
+      : null;
+  const shouldAutoMatchSpace =
+    resolvedSpaceChoice === "__auto__" && useAi && autoClassifySpaces.length > 0;
+
   const canSubmitUrl = Boolean(
     url.trim() && !loading && (!duplicateScrap || allowDuplicate)
   );
@@ -295,6 +320,7 @@ const AddScrapDialog = ({
         shareContext: effectiveShareMeta,
         note: cleanNote,
         language: preferredLanguage,
+        spaceId: targetSpaceId,
       });
 
       const created = await createScrap(pendingDoc);
@@ -308,6 +334,8 @@ const AddScrapDialog = ({
         language: preferredLanguage,
         useAi,
         note: cleanNote,
+        spaceId: targetSpaceId,
+        ...(shouldAutoMatchSpace ? { availableSpaces: autoClassifySpaces } : {}),
         mode: "create",
       });
 
@@ -374,6 +402,7 @@ const AddScrapDialog = ({
           contentType: contentTypeHint || "general",
           fullSummary: cleanNote.slice(0, 15000),
           ...(cleanNote ? { userNote: cleanNote } : {}),
+          ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
           isPinned: false,
           isRead: false,
           status: "ready",
@@ -392,6 +421,7 @@ const AddScrapDialog = ({
         note: cleanNote,
         thumbnail: selectedImage.thumbnailDataUrl,
         language: preferredLanguage,
+        spaceId: targetSpaceId,
       });
 
       const created = await createScrap(pendingDoc);
@@ -405,6 +435,8 @@ const AddScrapDialog = ({
         note: cleanNote,
         language: preferredLanguage,
         useAi: true,
+        spaceId: targetSpaceId,
+        ...(shouldAutoMatchSpace ? { availableSpaces: autoClassifySpaces } : {}),
         image: selectedImage.analysisImage,
         mode: "create",
       });
@@ -547,6 +579,31 @@ const AddScrapDialog = ({
           </div>
 
           {useAi && <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>}
+
+          {spaces.length > 0 && (
+            <div className="dialog-space-row">
+              <label htmlFor="add-scrap-space-select" className="dialog-space-label">
+                {t("space.dialogLabel")}
+              </label>
+              <select
+                id="add-scrap-space-select"
+                className="dialog-space-select"
+                value={resolvedSpaceChoice}
+                onChange={(e) => setManualSpaceChoice(e.target.value)}
+                disabled={loading}
+              >
+                {useAi && autoClassifySpaces.length > 0 && (
+                  <option value="__auto__">{t("space.dialogAutoOption")}</option>
+                )}
+                <option value="__none__">{t("space.dialogInboxOption")}</option>
+                {spaces.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {sp.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="dialog-error-banner" role="alert">

@@ -156,3 +156,11 @@ export const resetAdminUserUsage = (uid) => {
     method: "POST",
   });
 };
+
+/**
+ * 활성화 지표 및 기능별 호출·재사용률 요약 데이터를 조회합니다.
+ */
+export const fetchAdminMetrics = (days = 14) => {
+  const allowed = days === 7 || days === 14 || days === 30 ? days : 14;
+  return adminRequest(`/admin/metrics?days=${allowed}`);
+};

@@ -23,6 +23,8 @@ import {
 import { normalizeLanguage, SUPPORTED_LANGUAGES } from "../i18n/translations";
 import { isValidProfilePhotoDataUrl, PROFILE_DISPLAY_NAME_MAX_LENGTH } from "../utils/profileImage";
 import { deleteAccountQuota, fetchAiQuota } from "../services/gemini";
+import { clearTelemetryQueue } from "../services/telemetry";
+import { clearAllScrapChatSessions } from "../utils/scrapChatSession";
 
 const LANGUAGE_STORAGE_KEY = "oms_language";
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
@@ -171,6 +173,13 @@ export const AuthProvider = ({ children }) => {
   const login = () => signInWithPopup(auth, googleProvider);
   const logout = () => {
     clearScrapSyncMeta(auth.currentUser?.uid || user?.uid);
+    clearAllScrapChatSessions();
+    clearTelemetryQueue();
+    try {
+      sessionStorage.removeItem("oms_pending_clone_share_id");
+    } catch {
+      // ignore storage failures
+    }
     return signOut(auth);
   };
 
@@ -313,13 +322,46 @@ export const AuthProvider = ({ children }) => {
         await batch.commit();
       }
 
+      while (true) {
+        const spaceSnap = await getDocs(
+          query(collection(db, "spaces"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
+        );
+        if (spaceSnap.empty) break;
+        const batch = writeBatch(db);
+        spaceSnap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+
+      while (true) {
+        const artifactSnap = await getDocs(
+          query(collection(db, "spaceArtifacts"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
+        );
+        if (artifactSnap.empty) break;
+        const batch = writeBatch(db);
+        artifactSnap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+
+      while (true) {
+        const sharedSnap = await getDocs(
+          query(collection(db, "sharedSpaces"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
+        );
+        if (sharedSnap.empty) break;
+        const batch = writeBatch(db);
+        sharedSnap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+
       await deleteAccountQuota();
       await deleteDoc(doc(db, "users", uid));
 
       try {
         sessionStorage.removeItem(SHARE_STORAGE_KEY);
+        sessionStorage.removeItem("oms_pending_clone_share_id");
         localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
         clearScrapSyncMeta(uid);
+        clearAllScrapChatSessions();
+        clearTelemetryQueue();
       } catch {
         // ignore storage failures
       }

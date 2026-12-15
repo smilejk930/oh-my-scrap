@@ -21,6 +21,9 @@
 - `[scrapSearch.js:buildScrapSearchEntry]` — `(scrap) => object`: `title`, `originalTitle`, `tags`, `userNote`, `fullSummary`, `url` 6개 필드의 정규화 인덱스를 생성합니다.
 - `[scrapSearch.js:matchScrapSearch]` — `(entry, parsedQuery) => { score: number } | null`: 제외어·태그·텍스트/구문 일치를 평가하고 필드 가중치·연속 구문 보너스·일치 티어 기반 관련성 점수를 반환합니다.
 - `[scrapSearch.js:findHighlightRanges]` / `[scrapSearch.js:splitHighlightSegments]` / `[scrapSearch.js:hasSearchMatchInText]` / `[scrapSearch.js:extractMatchSnippet]` — 이모지 서로게이트 페어 및 NFKC 확장 문자에서도 UTF-16 오프셋을 보존해 일치 구간을 분할하고 비제목 필드 스니펫을 추출합니다.
+- `[ragRetriever.js:selectAdaptiveAskContext]` — `scrapSearch.js`의 정규화·초성·CJK 바이그램을 재사용해 IDF·필드 가중치·길이 보정·최신성/핀 가산 및 `spaceId` 필터 기반 120건/38,000자 적응형 컨텍스트 패킹(상위 1~20건 요약 1,000자·메모 300자)을 수행합니다.
+- `[scrapChatPrompts.js]` / `[scrapChatSession.js]` — `suggestedPrompts` 우선 및 6종 도메인 폴백 1클릭 칩 카탈로그와 브라우저 세션 20건 LRU 대화 캐시를 제공합니다.
+- `[spaceMeta.js]` / `[spaceSynthesizePresets.js]` / `[sharedSpaceSnapshot.js]` — 공간 아이콘/색상 테마(`MAX_SPACES = 30`), 5종 종합 프리셋 및 `contentType` 기반 자동 추천, 22자 무편향 Base62 ID 생성·이미지/메모 기본 제외 공개 스냅샷 빌더(`MAX_SHARED_ITEMS = 50`, `MAX_SHARED_ARTIFACTS = 5`)를 제공합니다.
 
 ## Invariants
 - `[profileImage.js:compressProfileImage]` — `image/svg+xml` 및 비이미지 MIME 타입과 10MB 초과 파일은 거부하며(`INVALID_TYPE` / `FILE_TOO_LARGE`), 압축 결과는 항상 `isValidProfilePhotoDataUrl`을 통과해야 반환됩니다(`COMPRESS_FAILED`).
