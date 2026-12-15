@@ -11,6 +11,8 @@ import {
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
 import { useTranslation } from "../i18n/useTranslation";
+import { hasMarkdownTable } from "../utils/markdown";
+import MarkdownContent from "./MarkdownContent";
 
 let askMsgSeq = 0;
 const nextAskMsgId = (prefix) => {
@@ -268,70 +270,80 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "", initial
               </div>
             </div>
           ) : (
-            messages.map((msg) => (
-              <div key={msg.id} className={`ask-bubble-row ${msg.role}`}>
-                <div className={`ask-bubble ${msg.role} ${msg.error ? "error" : ""}`}>
-                  {msg.error ? (
-                    <span>{t("common.errorPrefix", { message: msg.error })}</span>
-                  ) : (
-                    <p style={{ margin: 0, whiteSpace: "pre-wrap", color: "inherit", fontSize: "14px", lineHeight: 1.6 }}>
-                      {msg.text}
-                    </p>
-                  )}
+            messages.map((msg) => {
+              const isAssistantMarkdown = msg.role === "assistant" && !msg.error;
+              const msgHasTable = isAssistantMarkdown && hasMarkdownTable(msg.text);
+              return (
+                <div key={msg.id} className={`ask-bubble-row ${msg.role}`}>
+                  <div
+                    className={`ask-bubble ${msg.role} ${msg.error ? "error" : ""} ${
+                      msgHasTable ? "has-table" : ""
+                    }`}
+                  >
+                    {msg.error ? (
+                      <span>{t("common.errorPrefix", { message: msg.error })}</span>
+                    ) : isAssistantMarkdown ? (
+                      <MarkdownContent content={msg.text} variant="chat" preserveLineBreaks />
+                    ) : (
+                      <p style={{ margin: 0, whiteSpace: "pre-wrap", color: "inherit", fontSize: "14px", lineHeight: 1.6 }}>
+                        {msg.text}
+                      </p>
+                    )}
 
-                  {msg.matchedScraps?.length > 0 && (
-                    <div className="ask-sources-block">
-                      <div className="ask-sources-label">{t("ask.sources")}</div>
-                      <div className="ask-sources-grid">
-                        {msg.matchedScraps.map((s) => {
-                          const d = s.createdAt?.toDate ? format(s.createdAt.toDate(), "yy.MM.dd") : "";
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className="ask-source-card"
-                              onClick={() => {
-                                onSelectScrap(s);
-                                onClose();
-                              }}
-                            >
-                              <img
-                                src={s.thumbnail || "/placeholder.svg"}
-                                alt=""
-                                onError={(e) => {
-                                  e.target.src = "/placeholder.svg";
+                    {msg.matchedScraps?.length > 0 && (
+                      <div className="ask-sources-block">
+                        <div className="ask-sources-label">{t("ask.sources")}</div>
+                        <div className="ask-sources-grid">
+                          {msg.matchedScraps.map((s) => {
+                            const d = s.createdAt?.toDate ? format(s.createdAt.toDate(), "yy.MM.dd") : "";
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                className="ask-source-card"
+                                onClick={() => {
+                                  onSelectScrap(s);
+                                  onClose();
                                 }}
-                              />
-                              <div className="ask-source-info">
-                                <span className="ask-source-title">{s.title || t("common.unanalyzedScrap")}</span>
-                                {d && <span className="ask-source-date">{d}</span>}
-                              </div>
-                              <ExternalLink size={12} style={{ flexShrink: 0, opacity: 0.5 }} />
-                            </button>
-                          );
-                        })}
+                              >
+                                <img
+                                  src={s.thumbnail || "/placeholder.svg"}
+                                  alt=""
+                                  onError={(e) => {
+                                    e.target.src = "/placeholder.svg";
+                                  }}
+                                />
+                                <div className="ask-source-info">
+                                  <span className="ask-source-title">{s.title || t("common.unanalyzedScrap")}</span>
+                                  {d && <span className="ask-source-date">{d}</span>}
+                                </div>
+                                <ExternalLink size={12} style={{ flexShrink: 0, opacity: 0.5 }} />
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {msg.followUps?.length > 0 && (
-                    <div className="ask-followups">
-                      {msg.followUps.map((f) => (
-                        <button
-                          key={f}
-                          type="button"
-                          className="ask-suggestion-chip small"
-                          onClick={() => submitQuestion(f)}
-                          disabled={loading}
-                        >
-                          {f}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                    {msg.followUps?.length > 0 && (
+                      <div className="ask-followups">
+                        {msg.followUps.map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            className="ask-suggestion-chip small"
+                            onClick={() => submitQuestion(f)}
+                            disabled={loading}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
 
           {loading && (

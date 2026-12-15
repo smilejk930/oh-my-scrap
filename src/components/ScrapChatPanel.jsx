@@ -28,6 +28,8 @@ import {
   clearScrapChatSession,
 } from "../utils/scrapChatSession";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
+import { hasMarkdownTable } from "../utils/markdown";
+import MarkdownContent from "./MarkdownContent";
 
 const MAX_USER_NOTE_LENGTH = 5000;
 let chatMessageSeq = 0;
@@ -317,73 +319,85 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
 
               {(messages.length > 0 || isLoading) && (
                 <div className="scrap-chat-messages">
-                  {messages.map((msg) => (
-                    <div key={msg.id} className={`scrap-chat-msg-row ${msg.role}`}>
-                      <div
-                        className={`scrap-chat-bubble ${msg.role} ${msg.error ? "is-error" : ""}`}
-                      >
-                        {msg.error ? (
-                          <p className="scrap-chat-bubble-text">
-                            {t("common.errorPrefix", { message: msg.error })}
-                          </p>
-                        ) : (
-                          <p className="scrap-chat-bubble-text">{msg.text}</p>
-                        )}
+                  {messages.map((msg) => {
+                    const isAssistantMarkdown = msg.role === "assistant" && !msg.error;
+                    const msgHasTable = isAssistantMarkdown && hasMarkdownTable(msg.text);
+                    return (
+                      <div key={msg.id} className={`scrap-chat-msg-row ${msg.role}`}>
+                        <div
+                          className={`scrap-chat-bubble ${msg.role} ${msg.error ? "is-error" : ""} ${
+                            msgHasTable ? "has-table" : ""
+                          }`}
+                        >
+                          {msg.error ? (
+                            <p className="scrap-chat-bubble-text">
+                              {t("common.errorPrefix", { message: msg.error })}
+                            </p>
+                          ) : isAssistantMarkdown ? (
+                            <MarkdownContent
+                              content={msg.text}
+                              variant="chat"
+                              preserveLineBreaks
+                            />
+                          ) : (
+                            <p className="scrap-chat-bubble-text">{msg.text}</p>
+                          )}
 
-                        {msg.role === "assistant" && !msg.error && (
-                          <div className="scrap-chat-bubble-actions">
-                            <button
-                              type="button"
-                              className={`scrap-chat-save-btn ${msg.savedToNote ? "is-saved" : ""}`}
-                              onClick={() => void handleSaveToNote(msg)}
-                              disabled={msg.savedToNote || savingMessageId === msg.id}
-                            >
-                              {savingMessageId === msg.id ? (
-                                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-                              ) : msg.savedToNote ? (
-                                <Check size={12} aria-hidden="true" />
-                              ) : (
-                                <BookmarkPlus size={12} aria-hidden="true" />
-                              )}
-                              <span>
-                                {msg.savedToNote
-                                  ? t("chat.savedToNoteBtn")
-                                  : t("chat.saveToNoteBtn")}
-                              </span>
-                            </button>
+                          {msg.role === "assistant" && !msg.error && (
+                            <div className="scrap-chat-bubble-actions">
+                              <button
+                                type="button"
+                                className={`scrap-chat-save-btn ${msg.savedToNote ? "is-saved" : ""}`}
+                                onClick={() => void handleSaveToNote(msg)}
+                                disabled={msg.savedToNote || savingMessageId === msg.id}
+                              >
+                                {savingMessageId === msg.id ? (
+                                  <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                                ) : msg.savedToNote ? (
+                                  <Check size={12} aria-hidden="true" />
+                                ) : (
+                                  <BookmarkPlus size={12} aria-hidden="true" />
+                                )}
+                                <span>
+                                  {msg.savedToNote
+                                    ? t("chat.savedToNoteBtn")
+                                    : t("chat.saveToNoteBtn")}
+                                </span>
+                              </button>
 
-                            <button
-                              type="button"
-                              className="scrap-chat-copy-btn"
-                              onClick={() => void handleCopyAnswer(msg)}
-                            >
-                              <Copy size={11} aria-hidden="true" />
-                              <span>{t("chat.copyBtn")}</span>
-                            </button>
-                          </div>
-                        )}
-
-                        {msg.role === "assistant" &&
-                          !msg.error &&
-                          Array.isArray(msg.followUps) &&
-                          msg.followUps.length > 0 && (
-                            <div className="scrap-chat-followups">
-                              {msg.followUps.map((followUp, idx) => (
-                                <button
-                                  key={`${msg.id}-fu-${idx}`}
-                                  type="button"
-                                  className="scrap-chat-followup-chip"
-                                  onClick={() => void handleSend(followUp, null)}
-                                  disabled={isLoading}
-                                >
-                                  {followUp}
-                                </button>
-                              ))}
+                              <button
+                                type="button"
+                                className="scrap-chat-copy-btn"
+                                onClick={() => void handleCopyAnswer(msg)}
+                              >
+                                <Copy size={11} aria-hidden="true" />
+                                <span>{t("chat.copyBtn")}</span>
+                              </button>
                             </div>
                           )}
+
+                          {msg.role === "assistant" &&
+                            !msg.error &&
+                            Array.isArray(msg.followUps) &&
+                            msg.followUps.length > 0 && (
+                              <div className="scrap-chat-followups">
+                                {msg.followUps.map((followUp, idx) => (
+                                  <button
+                                    key={`${msg.id}-fu-${idx}`}
+                                    type="button"
+                                    className="scrap-chat-followup-chip"
+                                    onClick={() => void handleSend(followUp, null)}
+                                    disabled={isLoading}
+                                  >
+                                    {followUp}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
 
                   {isLoading && (
                     <div className="scrap-chat-msg-row assistant">

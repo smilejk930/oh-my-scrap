@@ -1,7 +1,7 @@
 # Utilities (`src/utils`)
 
 ## Overview
-클라이언트 측에서 공통으로 사용하는 유틸리티 함수를 제공합니다. 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`), 스크린샷 멀티모달 분석용 이미지 및 Firestore 썸네일 Data URL 압축 유틸리티(`scrapImage.js`), 다국어·공백/구분자·한글 초성 무시 검색, 관련성 점수화, 하이라이트·스니펫 추출 유틸리티(`scrapSearch.js`), 웹/네이티브 외부 링크 오픈 추상화(`externalLink.js`), 그리고 비동기 스크랩 상태 판별 유틸리티(`scrapStatus.js`)를 포함합니다.
+클라이언트 측에서 공통으로 사용하는 유틸리티 함수를 제공합니다. 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`), 스크린샷 멀티모달 분석용 이미지 및 Firestore 썸네일 Data URL 압축 유틸리티(`scrapImage.js`), 다국어·공백/구분자·한글 초성 무시 검색, 관련성 점수화, 하이라이트·스니펫 추출 유틸리티(`scrapSearch.js`), 순수 React 렌더링용 마크다운·GFM 표 파서(`markdown.js`), 웹/네이티브 외부 링크 오픈 추상화(`externalLink.js`), 그리고 비동기 스크랩 상태 판별 유틸리티(`scrapStatus.js`)를 포함합니다.
 
 ## Interface
 - `[externalLink.js:sanitizeHttpUrl]` / `[externalLink.js:isNativePlatform]` / `[externalLink.js:registerExternalUrlOpener]` / `[externalLink.js:openExternalUrl]` — `http:`/`https:` 스킴 검증, Capacitor 네이티브 환경 감지, 커스텀 외부 링크 오프너 등록, 네이티브 Browser 플러그인 또는 웹 새 탭(`noopener,noreferrer`) 폴백 열기를 제공합니다.
@@ -24,6 +24,7 @@
 - `[ragRetriever.js:selectAdaptiveAskContext]` — `scrapSearch.js`의 정규화·초성·CJK 바이그램을 재사용해 IDF·필드 가중치·길이 보정·최신성/핀 가산 및 `spaceId` 필터 기반 120건/38,000자 적응형 컨텍스트 패킹(상위 1~20건 요약 1,000자·메모 300자)을 수행합니다.
 - `[scrapChatPrompts.js]` / `[scrapChatSession.js]` — `suggestedPrompts` 우선 및 6종 도메인 폴백 1클릭 칩 카탈로그와 브라우저 세션 20건 LRU 대화 캐시를 제공합니다.
 - `[spaceMeta.js]` / `[spaceSynthesizePresets.js]` / `[sharedSpaceSnapshot.js]` — 공간 아이콘/색상 테마(`MAX_SPACES = 30`), 5종 종합 프리셋 및 `contentType` 기반 자동 추천, 22자 무편향 Base62 ID 생성·이미지/메모 기본 제외 공개 스냅샷 빌더(`MAX_SHARED_ITEMS = 50`, `MAX_SHARED_ARTIFACTS = 5`)를 제공합니다.
+- `[markdown.js:parseMarkdownBlocks]` / `[markdown.js:hasMarkdownTable]` / `[markdown.js:tokenizeInlineMarkdown]` / `[markdown.js:splitTableCells]` / `[markdown.js:isTableSeparatorLine]` / `[markdown.js:parseTableAlignments]` — 채팅 버블(`ScrapChatPanel`, `AskArchiveModal`)과 공간 아티팩트(`SpaceArtifactView`)가 공용으로 사용하는 순수 마크다운 블록 파서, GFM 표(양 끝 `|` 생략·열 정렬·`\|` 이스케이프·행 열 수 정규화 지원) 감지기, 인라인 토큰 분리기(`<br>`, `` `code` ``, `**bold**`, `~~del~~`, `*em*`)를 제공합니다.
 
 ## Invariants
 - `[profileImage.js:compressProfileImage]` — `image/svg+xml` 및 비이미지 MIME 타입과 10MB 초과 파일은 거부하며(`INVALID_TYPE` / `FILE_TOO_LARGE`), 압축 결과는 항상 `isValidProfilePhotoDataUrl`을 통과해야 반환됩니다(`COMPRESS_FAILED`).
@@ -32,6 +33,7 @@
 - `[scrapSearch.js:parseSearchQuery]` — 불완전한 단독 접두어(`"-"`, `"#"`)나 공백/구분자만 남은 입력은 `null`을 반환해 입력 도중 빈 결과 깜박임을 방지합니다.
 - `[scrapSearch.js:matchScrapSearch]` — 다중 토큰 쿼리 내 1글자 영숫자(`a-z`, `0-9`)는 단어 시작 경계(`(?:^|[^a-z0-9])`)에서만 일치시켜 오탐을 방지합니다.
 - `[scrapSearch.js:findHighlightRanges]` — UTF-16 클러스터 매핑을 통해 원문 슬라이싱 시 서로게이트 페어나 결합 문자가 손상되지 않으며, 텀당 최대 20개 일치 구간으로 제한합니다.
+- `[markdown.js:parseMarkdownBlocks]` / `[markdown.js:tokenizeInlineMarkdown]` — Raw HTML 태그(`dangerouslySetInnerHTML`)를 허용하지 않으며(셀 내 `<br>`만 안전한 React 줄바꿈 토큰으로 변환), 양 끝 `|`가 생략된 GFM 표(`열1 | 열2` + `---|---`)도 구분선 판별을 통해 정상 파싱하고 단독 `---` 수평선 및 `2 * 3 * 4` 곱셈 표현식은 오탐하지 않습니다.
 
 ## Side Effects
 - `[externalLink.js:openExternalUrl]` — Capacitor `Browser.open` 또는 `window.open` / 임시 `<a>` 클릭을 통해 검증된 외부 URL을 엽니다.

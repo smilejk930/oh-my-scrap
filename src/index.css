@@ -2931,6 +2931,7 @@ input:focus {
 
 .ask-bubble-row {
   display: flex;
+  min-width: 0;
 }
 
 .ask-bubble-row.user {
@@ -2943,8 +2944,14 @@ input:focus {
 
 .ask-bubble {
   max-width: 90%;
+  min-width: 0;
   padding: 12px 14px;
   border-radius: var(--radius-lg);
+}
+
+.ask-bubble.assistant.has-table {
+  width: 100%;
+  max-width: 100%;
 }
 
 .ask-bubble.user {
@@ -5873,17 +5880,18 @@ input:focus {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  max-height: 340px;
+  max-height: 460px;
   overflow-y: auto;
   padding: 4px 2px;
 }
 
 .scrap-chat-panel.compact .scrap-chat-messages {
-  max-height: 260px;
+  max-height: min(60dvh, 480px);
 }
 
 .scrap-chat-msg-row {
   display: flex;
+  min-width: 0;
 }
 
 .scrap-chat-msg-row.user {
@@ -5896,6 +5904,7 @@ input:focus {
 
 .scrap-chat-bubble {
   max-width: 92%;
+  min-width: 0;
   border-radius: var(--radius-lg);
   padding: 10px 12px;
   font-family: var(--font-sans);
@@ -5904,6 +5913,11 @@ input:focus {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.scrap-chat-bubble.assistant.has-table {
+  width: 100%;
+  max-width: 100%;
 }
 
 .scrap-chat-bubble.user {
@@ -6077,6 +6091,217 @@ input:focus {
   font-size: 11px;
   line-height: 1.4;
   color: var(--text-subtle);
+}
+
+/* Shared Markdown & Table Renderer for Chat Bubbles */
+.md-content.is-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  font-size: inherit;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.md-content.is-chat .md-p {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.md-content.is-chat .md-h2,
+.md-content.is-chat .md-h3,
+.md-content.is-chat .md-h4 {
+  margin: 4px 0 0;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.md-content.is-chat .md-h2 {
+  font-size: 14px;
+}
+
+.md-content.is-chat .md-h3,
+.md-content.is-chat .md-h4 {
+  font-size: 13.5px;
+}
+
+.md-content.is-chat .md-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.md-content.is-chat .md-list li {
+  overflow-wrap: break-word;
+}
+
+.md-content.is-chat .md-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.md-content.is-chat .md-checklist-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.md-content.is-chat .md-check-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--accent-color);
+}
+
+.md-content.is-chat .md-checklist-item.is-checked .md-check-text {
+  text-decoration: line-through;
+  color: var(--text-subtle);
+}
+
+.md-content.is-chat .md-quote {
+  margin: 2px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent-color);
+  background: var(--surface);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.md-content.is-chat .md-code-block {
+  margin: 2px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--hairline-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.md-content.is-chat .md-inline-code {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--hairline-soft);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.md-content.is-chat .md-divider {
+  border: none;
+  border-top: 1px solid var(--hairline);
+  margin: 4px 0;
+}
+
+.md-content.is-chat .md-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  scrollbar-width: thin;
+}
+
+.md-content.is-chat .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.md-content.is-chat .md-table th {
+  text-align: left;
+  padding: 7px 9px;
+  background: var(--toggle-track);
+  border-bottom: 1px solid var(--hairline);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.md-content.is-chat .md-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--hairline-soft);
+  vertical-align: top;
+  color: var(--text-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.md-content.is-chat .md-table th:not(:last-child),
+.md-content.is-chat .md-table td:not(:last-child) {
+  border-right: 1px solid var(--hairline-soft);
+}
+
+.md-content.is-chat .md-table tbody tr:nth-child(even) td {
+  background: rgba(243, 243, 243, 0.45);
+}
+
+.md-content.is-chat .md-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.md-content.is-chat .md-table.cols-2 th:first-child,
+.md-content.is-chat .md-table.cols-2 td:first-child {
+  min-width: 82px;
+  width: 28%;
+}
+
+.md-content.is-chat .md-table.cols-2 td:first-child {
+  font-weight: 500;
+}
+
+.md-content.is-chat .md-table.cols-2 td:nth-child(2) {
+  min-width: 150px;
+}
+
+.md-content.is-chat .md-table.cols-many {
+  width: max-content;
+  min-width: 100%;
+}
+
+.md-content.is-chat .md-table.cols-many th,
+.md-content.is-chat .md-table.cols-many td {
+  min-width: 96px;
+  max-width: 240px;
+}
+
+@media (max-width: 768px) {
+  .scrap-chat-bubble.assistant.has-table,
+  .ask-bubble.assistant.has-table {
+    padding: 10px;
+  }
+
+  .md-content.is-chat .md-table th,
+  .md-content.is-chat .md-table td {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  .md-content.is-chat .md-table.cols-2 th:first-child,
+  .md-content.is-chat .md-table.cols-2 td:first-child {
+    min-width: 76px;
+    width: 30%;
+  }
 }
 
 /* Activation Telemetry Metrics Tab (AdminPage) */
@@ -7984,7 +8209,9 @@ input:focus {
 
 .artifact-table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--radius-md);
   border: 1px solid var(--hairline);
 }
@@ -8010,6 +8237,8 @@ input:focus {
   border-bottom: 1px solid var(--hairline-soft);
   vertical-align: top;
   color: var(--text-primary);
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .artifact-table tr:last-child td {

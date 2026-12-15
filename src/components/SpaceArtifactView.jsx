@@ -13,13 +13,13 @@ import {
   PenLine,
   Loader2,
   ExternalLink,
-  Square,
-  CheckSquare,
 } from "lucide-react";
 import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { trackEvent } from "../services/telemetry";
+import { parseMarkdownBlocks } from "../utils/markdown";
 import { getPresetMeta } from "../utils/spaceSynthesizePresets";
+import MarkdownContent, { InlineMarkdown } from "./MarkdownContent";
 
 const PresetBadgeIcon = ({ iconKey, size = 13 }) => {
   switch (iconKey) {
@@ -36,199 +36,9 @@ const PresetBadgeIcon = ({ iconKey, size = 13 }) => {
   }
 };
 
-const isTableRowLine = (line) => {
-  const trimmed = line.trim();
-  return trimmed.startsWith("|") && trimmed.includes("|", 1);
-};
-
-const isTableSeparatorLine = (line) => {
-  const trimmed = line.trim();
-  return /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?$/.test(trimmed);
-};
-
-const splitTableCells = (line) => {
-  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
-  return trimmed.split("|").map((cell) => cell.trim());
-};
-
-const TASK_ITEM_RE = /^(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.*)$/;
-const UNORDERED_ITEM_RE = /^[-*+]\s+(.*)$/;
-const ORDERED_ITEM_RE = /^\d+[.)]\s+(.*)$/;
-const HEADING_RE = /^(#{1,4})\s+(.*)$/;
-const HR_RE = /^(?:[-*_]\s*){3,}$/;
-const BLOCKQUOTE_RE = /^>\s?(.*)$/;
-const FENCE_RE = /^```/;
-
-/**
- * Raw HTML을 허용하지 않는 안전한 순수 마크다운 블록 파서
- */
-const parseMarkdownBlocks = (markdown) => {
-  const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
-  const blocks = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const raw = lines[i];
-    const trimmed = raw.trim();
-
-    if (!trimmed) {
-      i += 1;
-      continue;
-    }
-
-    if (FENCE_RE.test(trimmed)) {
-      const codeLines = [];
-      i += 1;
-      while (i < lines.length && !FENCE_RE.test(lines[i].trim())) {
-        codeLines.push(lines[i]);
-        i += 1;
-      }
-      if (i < lines.length) i += 1;
-      blocks.push({ type: "code", text: codeLines.join("\n") });
-      continue;
-    }
-
-    const headingMatch = trimmed.match(HEADING_RE);
-    if (headingMatch) {
-      blocks.push({
-        type: "heading",
-        level: Math.min(4, Math.max(2, headingMatch[1].length + 1)),
-        text: headingMatch[2].trim(),
-      });
-      i += 1;
-      continue;
-    }
-
-    if (HR_RE.test(trimmed) && !isTableRowLine(trimmed)) {
-      blocks.push({ type: "hr" });
-      i += 1;
-      continue;
-    }
-
-    if (
-      isTableRowLine(trimmed) &&
-      i + 1 < lines.length &&
-      isTableSeparatorLine(lines[i + 1])
-    ) {
-      const headers = splitTableCells(trimmed);
-      i += 2;
-      const rows = [];
-      while (i < lines.length && isTableRowLine(lines[i].trim())) {
-        rows.push(splitTableCells(lines[i].trim()));
-        i += 1;
-      }
-      blocks.push({ type: "table", headers, rows });
-      continue;
-    }
-
-    if (TASK_ITEM_RE.test(trimmed)) {
-      const items = [];
-      while (i < lines.length) {
-        const m = lines[i].trim().match(TASK_ITEM_RE);
-        if (!m) break;
-        items.push({ lineIdx: i, checked: m[1].toLowerCase() === "x", text: m[2].trim() });
-        i += 1;
-      }
-      blocks.push({ type: "checklist", items });
-      continue;
-    }
-
-    if (UNORDERED_ITEM_RE.test(trimmed)) {
-      const items = [];
-      while (i < lines.length) {
-        const tLine = lines[i].trim();
-        if (TASK_ITEM_RE.test(tLine)) break;
-        const m = tLine.match(UNORDERED_ITEM_RE);
-        if (!m) break;
-        items.push(m[1].trim());
-        i += 1;
-      }
-      blocks.push({ type: "ul", items });
-      continue;
-    }
-
-    if (ORDERED_ITEM_RE.test(trimmed)) {
-      const items = [];
-      while (i < lines.length) {
-        const tLine = lines[i].trim();
-        if (TASK_ITEM_RE.test(tLine)) break;
-        const m = tLine.match(ORDERED_ITEM_RE);
-        if (!m) break;
-        items.push(m[1].trim());
-        i += 1;
-      }
-      blocks.push({ type: "ol", items });
-      continue;
-    }
-
-    if (BLOCKQUOTE_RE.test(trimmed)) {
-      const quoteLines = [];
-      while (i < lines.length) {
-        const m = lines[i].trim().match(BLOCKQUOTE_RE);
-        if (!m) break;
-        quoteLines.push(m[1].trim());
-        i += 1;
-      }
-      blocks.push({ type: "quote", text: quoteLines.join(" ") });
-      continue;
-    }
-
-    const paraLines = [];
-    while (i < lines.length) {
-      const tLine = lines[i].trim();
-      if (
-        !tLine ||
-        FENCE_RE.test(tLine) ||
-        HEADING_RE.test(tLine) ||
-        HR_RE.test(tLine) ||
-        TASK_ITEM_RE.test(tLine) ||
-        UNORDERED_ITEM_RE.test(tLine) ||
-        ORDERED_ITEM_RE.test(tLine) ||
-        BLOCKQUOTE_RE.test(tLine) ||
-        (isTableRowLine(tLine) && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1]))
-      ) {
-        break;
-      }
-      paraLines.push(tLine);
-      i += 1;
-    }
-    if (paraLines.length > 0) {
-      blocks.push({ type: "p", text: paraLines.join(" ") });
-    } else {
-      i += 1;
-    }
-  }
-
-  return blocks;
-};
-
-const INLINE_FORMAT_RE = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
 const CITATION_SPLIT_RE = /(\[(?:Source|출처|出典|来源|S)\s*\d+\]|\[ID:[A-Za-z0-9_-]{1,128}\])/gi;
 const SOURCE_NUM_RE = /^\[(?:Source|출처|出典|来源|S)\s*(\d+)\]$/i;
 const DIRECT_ID_RE = /^\[ID:([A-Za-z0-9_-]{1,128})\]$/;
-
-const renderFormattedPlainChunk = (text, keyPrefix) => {
-  if (!text) return null;
-  const parts = String(text).split(INLINE_FORMAT_RE);
-  return parts.map((part, idx) => {
-    if (!part) return null;
-    const key = `${keyPrefix}-${idx}`;
-    if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
-      return (
-        <code key={key} className="artifact-inline-code">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
-      return <strong key={key}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith("*") && part.endsWith("*") && part.length >= 2) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-    return <React.Fragment key={key}>{part}</React.Fragment>;
-  });
-};
 
 const formatDateShort = (val) => {
   if (!val) return "";
@@ -402,7 +212,7 @@ const SpaceArtifactView = ({
       }
       return (
         <React.Fragment key={key}>
-          {renderFormattedPlainChunk(seg, key)}
+          <InlineMarkdown text={seg} codeClassName="artifact-inline-code" />
         </React.Fragment>
       );
     });
@@ -463,121 +273,16 @@ const SpaceArtifactView = ({
         <h3 className="artifact-title">{typeof artifact?.title === "string" ? artifact.title : ""}</h3>
       </div>
 
-      <div className="artifact-body">
-        {blocks.map((block, bIdx) => {
-          const bKey = `blk-${bIdx}`;
-          if (block.type === "heading") {
-            if (block.level <= 2) {
-              return <h4 key={bKey} className="artifact-h2">{renderInlineWithCitations(block.text, bKey)}</h4>;
-            }
-            if (block.level === 3) {
-              return <h5 key={bKey} className="artifact-h3">{renderInlineWithCitations(block.text, bKey)}</h5>;
-            }
-            return <h6 key={bKey} className="artifact-h4">{renderInlineWithCitations(block.text, bKey)}</h6>;
-          }
-          if (block.type === "hr") {
-            return <hr key={bKey} className="artifact-divider" />;
-          }
-          if (block.type === "code") {
-            return (
-              <pre key={bKey} className="artifact-code-block">
-                <code>{block.text}</code>
-              </pre>
-            );
-          }
-          if (block.type === "quote") {
-            return (
-              <blockquote key={bKey} className="artifact-quote">
-                {renderInlineWithCitations(block.text, bKey)}
-              </blockquote>
-            );
-          }
-          if (block.type === "table") {
-            return (
-              <div key={bKey} className="artifact-table-wrap">
-                <table className="artifact-table">
-                  <thead>
-                    <tr>
-                      {block.headers.map((h, hIdx) => (
-                        <th key={`${bKey}-th-${hIdx}`}>
-                          {renderInlineWithCitations(h, `${bKey}-th-${hIdx}`)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {block.rows.map((row, rIdx) => (
-                      <tr key={`${bKey}-tr-${rIdx}`}>
-                        {block.headers.map((_, cIdx) => (
-                          <td key={`${bKey}-td-${rIdx}-${cIdx}`}>
-                            {renderInlineWithCitations(row[cIdx] || "", `${bKey}-td-${rIdx}-${cIdx}`)}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            );
-          }
-          if (block.type === "checklist") {
-            return (
-              <ul key={bKey} className="artifact-checklist">
-                {block.items.map((item) => {
-                  const toggleKey = `${artifactKey}::${item.lineIdx}`;
-                  const checked =
-                    toggleKey in checkedOverrides ? checkedOverrides[toggleKey] : item.checked;
-                  return (
-                    <li key={`${bKey}-chk-${item.lineIdx}`}>
-                      <button
-                        type="button"
-                        className={`artifact-checklist-item ${checked ? "is-checked" : ""}`}
-                        onClick={() => handleToggleChecklist(item.lineIdx, item.checked)}
-                      >
-                        {checked ? (
-                          <CheckSquare size={15} className="artifact-check-icon" aria-hidden="true" />
-                        ) : (
-                          <Square size={15} className="artifact-check-icon" aria-hidden="true" />
-                        )}
-                        <span className="artifact-check-text">
-                          {renderInlineWithCitations(item.text, `${bKey}-chk-${item.lineIdx}`)}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            );
-          }
-          if (block.type === "ul") {
-            return (
-              <ul key={bKey} className="artifact-list">
-                {block.items.map((item, idx) => (
-                  <li key={`${bKey}-li-${idx}`}>
-                    {renderInlineWithCitations(item, `${bKey}-li-${idx}`)}
-                  </li>
-                ))}
-              </ul>
-            );
-          }
-          if (block.type === "ol") {
-            return (
-              <ol key={bKey} className="artifact-list is-ordered">
-                {block.items.map((item, idx) => (
-                  <li key={`${bKey}-oli-${idx}`}>
-                    {renderInlineWithCitations(item, `${bKey}-oli-${idx}`)}
-                  </li>
-                ))}
-              </ol>
-            );
-          }
-          return (
-            <p key={bKey} className="artifact-p">
-              {renderInlineWithCitations(block.text, bKey)}
-            </p>
-          );
-        })}
-      </div>
+      <MarkdownContent
+        blocks={blocks}
+        variant="artifact"
+        renderInline={renderInlineWithCitations}
+        getChecklistChecked={(item) => {
+          const toggleKey = `${artifactKey}::${item.lineIdx}`;
+          return toggleKey in checkedOverrides ? checkedOverrides[toggleKey] : item.checked;
+        }}
+        onToggleChecklist={handleToggleChecklist}
+      />
 
       {sourceList.length > 0 && (
         <div className="artifact-sources-section">
