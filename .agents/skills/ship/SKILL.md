@@ -1,0 +1,131 @@
+---
+name: ship
+description: git-commit-message → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. ship, /ship, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
+---
+
+# 일괄 출하 파이프라인 (`ship`: Commit → Sync Branches → Deploy)
+
+로컬 변경사항 커밋부터 브랜치 수렴 동기화(`main`), 사전 검증 및 운영 배포까지 3단계를 순서대로 안전하게 연결해 실행하는 프로젝트 로컬 오케스트레이션 스킬입니다.
+
+> **정본(Single Source of Truth) 원칙**: 각 단계의 세부 규칙과 명령은 아래 3개 하위 스킬을 정본으로 따릅니다. 실행 전 해당 `SKILL.md`를 반드시 준수하세요.
+> - **Stage 1 (커밋)**: `C:\Users\KJK\.agents\skills\git-commit-message\SKILL.md`
+> - **Stage 2 (브랜치 동기화)**: `C:\Users\KJK\.agents\skills\sync-branches\SKILL.md`
+> - **Stage 3 (운영 배포)**: [../deploy/SKILL.md](../deploy/SKILL.md)
+>
+> **Windows PowerShell 규칙**: 여러 명령어를 한 줄로 연결할 때는 반드시 세미콜론(`;`)을 사용합니다.
+
+---
+
+## 1. 실행 모드
+
+| 모드 | 트리거 예시 | 동작 방식 |
+| --- | --- | --- |
+| **기본 모드** | `/ship`, `ship` | 각 단계에서 드라이런·미리보기 결과를 제시하고 명시적 승인(`ask_question` 또는 대화 답변) 후 진행 |
+| **자동 실행 모드** | `/ship -f`, `/ship -y`, `/ship --yes`, "바로 출하해줘" | 3단계 모두 대화형 승인 없이 순차 자동 실행 (`commit -f` → `sync-branches -y` → `deploy -f`)<br>※ 단, 드라이런 사전 진단 및 안전장치(충돌·`main` 오염·린트/빌드 실패 차단)는 동일하게 강제 |
+| **드라이런 모드** | `/ship -n`, `/ship --dry-run` | 실제 커밋·병합·배포 없이 3단계 예정 작업(초안 커밋 메시지, `sync-branches.mjs --dry-run`, `npm run deploy:dry`)만 시뮬레이션해 요약 보고 |
+
+---
+
+## 2. 단계별 실행 절차
+
+### Stage 1: 변경사항 커밋 (`git-commit-message`)
+
+1. **작업 상태 확인**:
+   ```powershell
+   git status --short ; git branch --show-current
+   ```
+2. **변경사항이 없는 경우**:
+   - `Skipped (변경사항 없음)`으로 기록하고 즉시 Stage 2로 넘어갑니다.
+3. **변경사항이 있는 경우**:
+   - `git-commit-message` 규칙에 따라 작업 단위 분리 필요 여부, 한국어 명사형 종결체 메시지 작성, `Co-Authored-By` 트레일러 금지, 목적 미확인 untracked 파일 미포함 원칙을 적용합니다.
+   - **기본 모드**: 대상 파일과 커밋 메시지 전문을 제시하고 승인(`ask_question` 단일 선택) 후 커밋합니다.
+   - **자동 모드 (`-f` / `-y`)**: 승인 질문을 생략하고 작업 단위별로 즉시 커밋합니다.
+   - **드라이런 모드 (`-n`)**: staging·커밋 없이 제안할 커밋 메시지와 대상 파일 목록만 기록하고 Stage 2 드라이런으로 넘어갑니다.
+4. **Stage 1 검증 및 중단 조건**:
+   - 실제 커밋 수행 후 `git status --short`와 `git log -1 --format=%B`로 검증합니다.
+   - 사용자가 취소했거나 커밋/hook이 실패하거나 의도하지 않은 tracked 변경이 남아 있으면 **즉시 파이프라인을 중단**합니다.
+
+---
+
+### Stage 2: 브랜치 · 워크트리 수렴 동기화 (`sync-branches`)
+
+1. **사전 진단 (드라이런 필수)**:
+   ```powershell
+   node "C:\Users\KJK\.agents\skills\sync-branches\scripts\sync-branches.mjs" --dry-run
+   ```
+   - 사용자가 `--push`, `--rebase`, `--no-ff`, `--no-pull`, `--fetch`, `--down-only` 등 `sync-branches` 옵션을 전달했다면 함께 붙여 실행합니다.
+   - 드라이런에서 기준 브랜치(`main`) 워크트리에 미커밋 변경, 잠금(`locked`), 진행 중인 merge/rebase가 감지되면 **즉시 중단**하고 사용자에게 정리를 안내합니다.
+   - **드라이런 모드 (`-n`)**라면 이 출력만 요약 보관하고 Stage 3 드라이런으로 넘어갑니다.
+2. **동기화 실행**:
+   - **기본 모드**: 드라이런 결과 `main`에 통합할 작업 브랜치가 1개 이상 있거나 `--push`가 포함된 경우 통합 요약과 함께 `ask_question`으로 승인을 받은 뒤 `-y`를 붙여 실행합니다(단순 하향 `fast-forward`만 예정된 경우 바로 실행 가능).
+   - **자동 모드 (`-f` / `-y`)**: 확인 질문 없이 `-y`를 포함해 즉시 실행합니다.
+   ```powershell
+   node "C:\Users\KJK\.agents\skills\sync-branches\scripts\sync-branches.mjs" -y
+   ```
+   > `--push` 옵션은 사용자가 명시적으로 요청/전달한 경우에만 추가합니다.
+3. **Stage 2 검증 및 중단 조건**:
+   ```powershell
+   git status --short --branch ; git branch -vv
+   ```
+   - 병합 충돌(`exit code 1`)이나 오류 발생 시 스크립트가 자동 `--abort` 원복한 상태를 보고하고 수동 충돌 해결 방법을 안내한 뒤 **즉시 중단**합니다(Stage 3 미실행).
+
+---
+
+### Stage 3: 사전 검증 및 운영 배포 (`deploy`)
+
+1. **실행 브랜치(`main`) · 워크트리 확인**:
+   - 현재 브랜치가 `main`이 아닌 경우(`--preview` 단독 요청 제외):
+     - `git worktree list --porcelain`으로 `main` 브랜치가 체크아웃된 워크트리 경로를 확인합니다.
+     - `main` 워크트리가 존재하고 깨끗하면 해당 워크트리 경로에서 Stage 3을 실행합니다.
+     - 단일 워크트리 저장소이고 현재 작업 트리가 깨끗하면 `git switch main` 후 진행합니다.
+     - `main` 워크트리가 dirty이거나 안전하게 전환할 수 없으면 `--allow-branch` / `--allow-dirty`로 우회하지 말고 **즉시 중단**합니다.
+2. **배포 드라이런 (필수)**:
+   ```powershell
+   npm run deploy:dry
+   ```
+   - 사용자가 `--all`, `--workers`, `--hosting`, `--firestore`, `--rules`, `--indexes`, `--preview [채널]`, `--check` 등 `deploy` 옵션을 전달한 경우:
+     ```powershell
+     node scripts/deploy.mjs <전달 옵션> --dry-run
+     ```
+   - **드라이런 모드 (`-n`)**라면 3단계 드라이런 결과를 종합 보고하고 종료합니다.
+   - **변경 대상이 없는 경우**(`--all`이나 개별 타겟 플래그 미지정 시): Stage 1·2 완료 + `Skipped (마지막 배포 이후 변경된 타겟 없음)`으로 정상 종료합니다.
+3. **배포 실행**:
+   - **기본 모드**: `deploy` 스킬 형식대로 브랜치·배포 대상·의존성 동기화·사전 검증 예정 내역을 제시하고 `ask_question`(단일 선택)으로 승인을 받은 뒤 `node scripts/deploy.mjs <전달 옵션> -f`를 실행합니다.
+   - **자동 모드 (`-f` / `-y`)**: 확인 질문 없이 `node scripts/deploy.mjs <전달 옵션> -f`를 즉시 실행합니다(`--check` 전용 지정 시 `-f` 불필요).
+4. **배포 후 검증**:
+   - `npm run deploy:dry`로 방금 배포한 타겟에 변경 없음이 기록되는지 확인합니다.
+   - 배포 대상에 따라 운영 엔드포인트 HTTP 200 응답을 확인합니다:
+     - Workers 포함 시: `https://api.ohmyscrap.app/health` (`{"status":"ok","service":"oh-my-scrap-proxy"}`)
+     - Hosting 포함 시: `https://ohmyscrap.app`
+
+---
+
+## 3. 옵션 전달 규칙
+
+| 구분 | 지원 옵션 | 전달 대상 |
+| --- | --- | --- |
+| **파이프라인 공통** | `-f`, `-y`, `--yes` | Stage 1(`-f`) · Stage 2(`-y`) · Stage 3(`-f`) 모두 자동 승인 |
+| **시뮬레이션** | `-n`, `--dry-run` | 3단계 모두 드라이런만 수행 (커밋·병합·배포 미실행) |
+| **브랜치 동기화** | `--push`, `--rebase`, `--no-ff`, `--no-pull`, `--fetch`, `--down-only` | Stage 2 `sync-branches.mjs`로 전달 |
+| **배포 제어** | `--all`, `--firebase`, `--workers`, `--hosting`, `--firestore`, `--rules`, `--indexes`, `--preview [채널]`, `--expires <기간>`, `--check`, `--no-install`, `--no-health-check` | Stage 3 `scripts/deploy.mjs`로 전달 |
+
+---
+
+## 4. 불변 안전장치
+
+1. **Fail-Fast**: 앞 단계의 실패·사용자 취소·충돌 발생 시 후속 단계는 절대 실행하지 않습니다.
+2. **보호 플래그 임의 추가 금지**: `-f`/`-y` 자동 모드라도 `--allow-branch`, `--allow-dirty`, `--no-abort`는 사용자가 명시적으로 요청하지 않는 한 절대 추가하지 않습니다.
+3. **원격 푸시 보수성**: `--push`가 명시되지 않으면 `sync-branches`에서 임의로 `git push`를 수행하지 않습니다.
+4. **AI 트레일러 금지**: 커밋 메시지에 `Co-Authored-By` 등 AI 공동 작성자 표기를 넣지 않습니다.
+
+---
+
+## 5. 최종 결과 보고 형식
+
+실행 종료 후 아래 항목을 한눈에 보이게 요약합니다.
+
+- **실행 모드**: 기본 / 자동(`-f`) / 드라이런(`-n`)
+- **Stage 1 (커밋)**: 커밋 해시·제목(또는 `Skipped: 변경사항 없음`)
+- **Stage 2 (브랜치 동기화)**: 동기화된 브랜치 목록, 최종 `main` HEAD, 원격 푸시 여부
+- **Stage 3 (운영 배포)**: 배포 대상, 서비스/API URL 및 헬스체크 결과(또는 `Skipped: 변경 타겟 없음`)
+- **중단 시(해당하는 경우)**: 실패한 단계, 원인, 현재 Git/워크트리 상태, 수동 조치 후 이어서 실행할 단일 스킬(`/sync-branches` 또는 `/deploy`) 안내

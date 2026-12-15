@@ -26,6 +26,7 @@
   - [src/services/README.md](./src/services/README.md) — 클라이언트 스크래퍼(`scraper.js`) 및 Worker AI 호출(`gemini.js`)
 - [workers/scrape-proxy/README.md](./workers/scrape-proxy/README.md) — Cloudflare Workers 엔드포인트, 보안·SSRF·인코딩·AI 모델 폴백 정책
 - `.agents/skills/deploy/SKILL.md` — 통합 운영 배포(`npm run deploy` / `scripts/deploy.mjs`) 사전 검증 및 승인 절차
+- `.agents/skills/ship/SKILL.md` — 커밋(`git-commit-message`) → 브랜치 동기화(`sync-branches`) → 운영 배포(`deploy`) 3단계 원샷 파이프라인 절차(`-f`/`-y` 자동 실행 지원)
 
 ### 주의할 파일/디렉터리
 - `src/App.css`, `src/assets/*`(`hero.png`, `react.svg`, `vite.svg`)는 미사용 Vite 스캐폴드 파일입니다.
