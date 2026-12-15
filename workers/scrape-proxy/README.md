@@ -48,7 +48,14 @@
 - `POST /spaces/synthesize`: (인증 필요) `{ space, presetType, customInstruction?, scraps, language }` 기반 5종 프리셋 2차 가공 인사이트 생성(최대 30건·45,000자 비례 패킹, `ask` 쿼터 사용·실패 시 환불 및 `space_synthesize` 메트릭 기록)
 - `POST /telemetry/events`: (인증 필요 + 격리 `ip-tel:` 60 RPM IP 제한) `{ events }` 화이트리스트(`ALLOWED_CLIENT_METRIC_EVENTS`, 1~20건) 클라이언트 전환/재사용 비콘 수신 (`202 Accepted`)
 - `POST /telemetry/public`: (Strict Origin + 격리 `ip-pub:` 20 RPM IP 제한, 비인증 허용) `/s/:shareId` 열람 비콘(`event: "public_share_viewed"`, 유효 `shareId`) 수신 (`202 Accepted`)
-- `GET /admin/metrics?days=7|14|30`: (관리자 인증 필요) `QuotaGuard` `metrics:global` SQLite 테이블(90일 롤링 보존)에서 14일/선택 기간별 KPI, 기능별 호출·지연·재사용률, `space_synthesize` 분포 및 전환 퍼널 집계 반환
+- `GET /admin/metrics?days=7|14|30`: (관리자 인증 필요) `QuotaGuard` `metrics:global` SQLite 테이블에서 14일/선택 기간별 KPI, 기능별 호출·지연·재사용률, `space_synthesize` 분포 및 전환 퍼널 집계 반환
+- 지표 보관 정책(`QuotaGuard` `metrics:global`):
+  - `metric_daily_totals`(uid 없는 일별 이벤트 합계): 무기한 보관
+  - `metric_cohort_retention`(주별 `week`·월별 `month` 코호트별 활성 사용자 수, uid 없음): 무기한 보관. 같은 주/월은 사용자당 1회만 집계하며, 도입 시점에 `metric_user_daily`(최근 90일)로 1회 백필합니다. 코호트 시작 이전 이력이 없어 도입 이전 사용자의 코호트는 근사치입니다.
+  - `metric_user_daily`(`uid_hash`별 일별 이벤트 횟수): 90일 후 삭제
+  - `metric_user_cohort`(`uid_hash`별 첫 활동일·마지막 집계 오프셋): 마지막 활동 후 400일 지나면 삭제. 삭제 후 다시 활동하면 새 코호트로 집계됩니다.
+  - 계정 탈퇴 시 `/metrics/wipe-user`가 해당 `uid_hash`의 `metric_user_daily`·`metric_user_cohort` 행을 삭제하며, 익명 집계는 유지됩니다.
+  - `console.log` 구조화 로그(`ai_metric`, uid 미포함)는 `wrangler.toml`에 `[observability]` 설정이 없어 영구 저장되지 않고 `wrangler tail` 실시간 스트림으로만 확인합니다.
 - 허용되지 않은 HTTP 메서드는 `405 Method Not Allowed`를 반환합니다.
 
 ## 환경 변수 및 시크릿 (`[wrangler.toml:vars]`)

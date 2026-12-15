@@ -953,7 +953,34 @@ const ALLOWED_METRIC_OUTCOMES = new Set(["ok", "error", "blocked", "skip_ai"]);
 const METRIC_SUBKEY_REGEX = /^[a-z0-9_-]{0,40}$/;
 const ACTION_CHIP_ID_REGEX = /^[a-z0-9_]{1,40}$/;
 const UID_HASH_REGEX = /^[a-f0-9]{16,64}$/;
-const METRIC_RETENTION_DAYS = 90;
+// 보관 정책: metric_daily_totals·metric_cohort_retention(uid 없는 집계)은 무기한 보관합니다.
+// uid_hash가 포함된 metric_user_daily는 90일, metric_user_cohort는 마지막 활동 후 400일 뒤 삭제합니다.
+const METRIC_USER_DAILY_RETENTION_DAYS = 90;
+const METRIC_COHORT_USER_INACTIVE_DAYS = 400;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const parseUtcDayKeyMs = (dayKey) => {
+  const [y, m, d] = String(dayKey).split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+
+/** UTC 날짜 키(YYYY-MM-DD)가 속한 ISO 주의 월요일 날짜 키를 반환합니다. */
+const getUtcWeekStartKey = (dayKey) => {
+  const ms = parseUtcDayKeyMs(dayKey);
+  const daysSinceMonday = (new Date(ms).getUTCDay() + 6) % 7;
+  return new Date(ms - daysSinceMonday * DAY_MS).toISOString().slice(0, 10);
+};
+
+const getCohortOffsets = (cohortDayKey, dayKey) => {
+  const weekOffset = Math.round(
+    (parseUtcDayKeyMs(getUtcWeekStartKey(dayKey)) -
+      parseUtcDayKeyMs(getUtcWeekStartKey(cohortDayKey))) /
+      (7 * DAY_MS)
+  );
+  const [cy, cm] = cohortDayKey.split("-").map(Number);
+  const [y, m] = dayKey.split("-").map(Number);
+  return { weekOffset, monthOffset: (y - cy) * 12 + (m - cm) };
+};
 const SUMMARY_FEATURE_EVENTS = [
   "scrap_ingest",
   "archive_ask",
@@ -1347,6 +1374,7 @@ export class QuotaGuard extends DurableObject {
     this.sql = ctx.storage.sql;
     this.policyRecordCache = null;
     this.lastMetricPruneMs = 0;
+    this.cohortBackfillChecked = false;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS policy_config (
         key TEXT PRIMARY KEY,
@@ -1406,7 +1434,96 @@ export class QuotaGuard extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS idx_metric_user_daily_uid ON metric_user_daily (uid_hash, day_key);
       CREATE INDEX IF NOT EXISTS idx_metric_user_daily_event ON metric_user_daily (event_name, day_key);
+      CREATE TABLE IF NOT EXISTS metric_user_cohort (
+        uid_hash TEXT PRIMARY KEY,
+        cohort_day TEXT NOT NULL,
+        last_seen_day TEXT NOT NULL,
+        last_week_offset INTEGER NOT NULL DEFAULT -1,
+        last_month_offset INTEGER NOT NULL DEFAULT -1
+      );
+      CREATE INDEX IF NOT EXISTS idx_metric_user_cohort_seen ON metric_user_cohort (last_seen_day);
+      CREATE TABLE IF NOT EXISTS metric_cohort_retention (
+        period TEXT NOT NULL,
+        cohort_key TEXT NOT NULL,
+        period_offset INTEGER NOT NULL,
+        active_users INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (period, cohort_key, period_offset)
+      );
     `);
+  }
+
+  /**
+   * 사용자의 활동일을 주별·월별 코호트 리텐션 집계(metric_cohort_retention)에 반영합니다.
+   * metric_user_cohort의 마지막 반영 오프셋으로 같은 주/월 중복 집계를 방지합니다.
+   */
+  applyCohortActivity(uidHash, dayKey) {
+    let row = this.sql
+      .exec(
+        "SELECT cohort_day, last_seen_day, last_week_offset, last_month_offset FROM metric_user_cohort WHERE uid_hash = ?",
+        uidHash
+      )
+      .toArray()[0];
+    if (!row) {
+      row = { cohort_day: dayKey, last_seen_day: dayKey, last_week_offset: -1, last_month_offset: -1 };
+      this.sql.exec(
+        "INSERT INTO metric_user_cohort (uid_hash, cohort_day, last_seen_day, last_week_offset, last_month_offset) VALUES (?, ?, ?, -1, -1)",
+        uidHash,
+        dayKey,
+        dayKey
+      );
+    }
+
+    const cohortDay = row.cohort_day;
+    const { weekOffset, monthOffset } = getCohortOffsets(cohortDay, dayKey);
+    let lastWeek = Number(row.last_week_offset);
+    let lastMonth = Number(row.last_month_offset);
+    const bump = (period, cohortKey, offset) => {
+      this.sql.exec(
+        `INSERT INTO metric_cohort_retention (period, cohort_key, period_offset, active_users)
+         VALUES (?, ?, ?, 1)
+         ON CONFLICT(period, cohort_key, period_offset) DO UPDATE SET
+           active_users = metric_cohort_retention.active_users + 1`,
+        period,
+        cohortKey,
+        offset
+      );
+    };
+    if (weekOffset > lastWeek) {
+      bump("week", getUtcWeekStartKey(cohortDay), weekOffset);
+      lastWeek = weekOffset;
+    }
+    if (monthOffset > lastMonth) {
+      bump("month", cohortDay.slice(0, 7), monthOffset);
+      lastMonth = monthOffset;
+    }
+    const lastSeen = dayKey > row.last_seen_day ? dayKey : row.last_seen_day;
+    this.sql.exec(
+      "UPDATE metric_user_cohort SET last_seen_day = ?, last_week_offset = ?, last_month_offset = ? WHERE uid_hash = ?",
+      lastSeen,
+      lastWeek,
+      lastMonth,
+      uidHash
+    );
+  }
+
+  /**
+   * 코호트 테이블 도입 이전에 쌓인 metric_user_daily(최근 90일)로 코호트 집계를 1회 백필합니다.
+   */
+  backfillCohortsIfNeeded() {
+    if (this.cohortBackfillChecked) return;
+    this.cohortBackfillChecked = true;
+    const hasCohort = this.sql.exec("SELECT 1 FROM metric_user_cohort LIMIT 1").toArray().length > 0;
+    if (hasCohort) return;
+    const rows = this.sql
+      .exec(
+        "SELECT uid_hash, day_key FROM metric_user_daily GROUP BY uid_hash, day_key ORDER BY uid_hash, day_key"
+      )
+      .toArray();
+    for (const r of rows) {
+      if (UID_HASH_REGEX.test(r.uid_hash)) {
+        this.applyCohortActivity(r.uid_hash, r.day_key);
+      }
+    }
   }
 
   readPolicyRecord() {
@@ -2020,13 +2137,18 @@ export class QuotaGuard extends DurableObject {
       const rawEvents = Array.isArray(body?.events) ? body.events.slice(0, 50) : [];
       const dayKey = getUtcDateOffsetKey(now, 0);
 
+      this.backfillCohortsIfNeeded();
+
       if (now - this.lastMetricPruneMs > 3600000) {
-        const cutoffKey = getUtcDateOffsetKey(now, METRIC_RETENTION_DAYS);
-        this.sql.exec("DELETE FROM metric_daily_totals WHERE day_key < ?", cutoffKey);
-        this.sql.exec("DELETE FROM metric_user_daily WHERE day_key < ?", cutoffKey);
+        // metric_daily_totals·metric_cohort_retention은 무기한 보관하며, uid_hash 포함 테이블만 정리합니다.
+        const userDailyCutoff = getUtcDateOffsetKey(now, METRIC_USER_DAILY_RETENTION_DAYS);
+        const cohortUserCutoff = getUtcDateOffsetKey(now, METRIC_COHORT_USER_INACTIVE_DAYS);
+        this.sql.exec("DELETE FROM metric_user_daily WHERE day_key < ?", userDailyCutoff);
+        this.sql.exec("DELETE FROM metric_user_cohort WHERE last_seen_day < ?", cohortUserCutoff);
         this.lastMetricPruneMs = now;
       }
 
+      const cohortTouched = new Set();
       let recorded = 0;
       for (const ev of rawEvents) {
         const eventName = typeof ev?.eventName === "string" ? ev.eventName.trim() : "";
@@ -2069,6 +2191,10 @@ export class QuotaGuard extends DurableObject {
             eventName,
             plan
           );
+          if (!cohortTouched.has(uidHash)) {
+            cohortTouched.add(uidHash);
+            this.applyCohortActivity(uidHash, dayKey);
+          }
         }
 
         recorded += 1;
@@ -2081,6 +2207,7 @@ export class QuotaGuard extends DurableObject {
       const uidHash = (reqUrl.searchParams.get("uidHash") || "").trim();
       if (UID_HASH_REGEX.test(uidHash)) {
         this.sql.exec("DELETE FROM metric_user_daily WHERE uid_hash = ?", uidHash);
+        this.sql.exec("DELETE FROM metric_user_cohort WHERE uid_hash = ?", uidHash);
       }
       return jsonResponse({ ok: true }, 200);
     }
