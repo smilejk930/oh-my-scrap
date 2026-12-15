@@ -1,6 +1,6 @@
 import { normalizeLanguage } from "./translations";
 
-export const LEGAL_EFFECTIVE_DATE = "2026-12-11";
+export const LEGAL_EFFECTIVE_DATE = "2026-12-15";
 
 const LEGAL_DOCUMENTS = {
   en: {
@@ -54,7 +54,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. Contact",
           paragraphs: [
-            "For support, legal inquiries, or copyright concerns, please contact smilejk930@gmail.com.",
+            "For support, legal inquiries, or copyright concerns, please contact moarbit.dev@gmail.com.",
           ],
         },
       ],
@@ -96,7 +96,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "5. Contact",
           paragraphs: [
-            "If you have any questions about this Privacy Policy or data deletion requests, contact smilejk930@gmail.com.",
+            "If you have any questions about this Privacy Policy or data deletion requests, contact moarbit.dev@gmail.com.",
           ],
         },
       ],
@@ -153,7 +153,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. 문의처",
           paragraphs: [
-            "서비스 이용, 약관 및 저작권 관련 문의는 smilejk930@gmail.com으로 연락해 주세요.",
+            "서비스 이용, 약관 및 저작권 관련 문의는 moarbit.dev@gmail.com으로 연락해 주세요.",
           ],
         },
       ],
@@ -195,7 +195,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "5. 문의처",
           paragraphs: [
-            "개인정보 보호 및 계정 삭제 관련 문의는 smilejk930@gmail.com으로 연락해 주세요.",
+            "개인정보 보호 및 계정 삭제 관련 문의는 moarbit.dev@gmail.com으로 연락해 주세요.",
           ],
         },
       ],
@@ -251,7 +251,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. お問い合わせ",
           paragraphs: [
-            "本規約やサービスに関するお問い合わせは smilejk930@gmail.com までご連絡ください。",
+            "本規約やサービスに関するお問い合わせは moarbit.dev@gmail.com までご連絡ください。",
           ],
         },
       ],
@@ -292,7 +292,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "5. お問い合わせ",
           paragraphs: [
-            "プライバシーやデータ削除に関するお問い合わせは smilejk930@gmail.com までご連絡ください。",
+            "プライバシーやデータ削除に関するお問い合わせは moarbit.dev@gmail.com までご連絡ください。",
           ],
         },
       ],
@@ -348,7 +348,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. 联系方式",
           paragraphs: [
-            "如有服务、条款或版权相关问题，请联系 smilejk930@gmail.com。",
+            "如有服务、条款或版权相关问题，请联系 moarbit.dev@gmail.com。",
           ],
         },
       ],
@@ -389,7 +389,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "5. 联系方式",
           paragraphs: [
-            "如对本隐私政策或数据删除有任何疑问，请联系 smilejk930@gmail.com。",
+            "如对本隐私政策或数据删除有任何疑问，请联系 moarbit.dev@gmail.com。",
           ],
         },
       ],

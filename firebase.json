@@ -66,7 +66,7 @@
     "providers": {
       "googleSignIn": {
         "oAuthBrandDisplayName": "oh-my-scrap",
-        "supportEmail": "smilejk930@gmail.com"
+        "supportEmail": "moarbit.dev@gmail.com"
       }
     }
   }
