@@ -22,7 +22,7 @@ import SpaceAutoOrganizeModal from "./SpaceAutoOrganizeModal";
 import SpaceSynthesizeModal from "./SpaceSynthesizeModal";
 import ShareSpaceModal from "./ShareSpaceModal";
 import SpaceIcon from "./SpaceIcon";
-import { getSpaceColorTheme } from "../utils/spaceMeta";
+import { getSpaceColorTheme, readRailCollapsed, writeRailCollapsed } from "../utils/spaceMeta";
 import {
   Search,
   LayoutGrid,
@@ -104,7 +104,16 @@ const ScrapList = ({
     typeof window !== "undefined" ? window.innerWidth >= WIDE_DESKTOP_BREAKPOINT : true
   );
   const [isDetailExpanded, setIsDetailExpanded] = useState(false);
+  const [isRailCollapsed, setIsRailCollapsed] = useState(readRailCollapsed);
   const [listPaneWidth, setListPaneWidth] = useState(readStoredListWidth);
+
+  const toggleRailCollapsed = useCallback(() => {
+    setIsRailCollapsed((prev) => {
+      const next = !prev;
+      writeRailCollapsed(next);
+      return next;
+    });
+  }, []);
   const [isResizing, setIsResizing] = useState(false);
   const [splitContainerWidth, setSplitContainerWidth] = useState(0);
 
@@ -1082,7 +1091,7 @@ const ScrapList = ({
   };
 
   const renderDateAndStatusPills = () => (
-    <div style={{ display: "flex", gap: "6px", overflowX: "auto", alignItems: "center", paddingBottom: "2px", minWidth: 0 }}>
+    <div className="date-status-filter-row">
       {[
         { key: "all", labelKey: "list.filterAll" },
         { key: "today", labelKey: "list.filterToday" },
@@ -1209,88 +1218,95 @@ const ScrapList = ({
   };
 
   if (isDesktop) {
+    const showDesktopRail = isWideDesktop && !effectiveDetailExpanded;
+    const showTopBarBrand = !showDesktopRail || isRailCollapsed;
+
     return (
       <div
         className={`scrap-workspace ${selectedScrap ? "has-detail" : ""} ${
           effectiveDetailExpanded ? "is-focus-mode" : ""
         }`}
       >
-        {/* 고정 상단 데스크톱 크롬 (헤더 + 검색 + 필터) */}
-        <div className="desktop-chrome">
-          <div className="desktop-top-bar">
-            <div className="brand-lockup">
-              <img src="/icon-oh-my-scrap.png" alt="" className="brand-logo-mark" />
-              <h1 className="desktop-brand-title">Oh My Scrap</h1>
-            </div>
+        {showDesktopRail && (
+          <SpaceRail
+            counts={spaceCounts}
+            collapsed={isRailCollapsed}
+            onToggleCollapse={toggleRailCollapsed}
+            onOpenCreateSpace={openCreateSpaceModal}
+            onEditSpace={openEditSpaceModal}
+            onOpenAutoOrganize={openAutoOrganizeModal}
+          />
+        )}
 
-            {renderSearchBar("desktop-search-bar")}
-
-            <div className="desktop-top-controls">
-              <div className="desktop-view-toggle">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("list")}
-                  className={`desktop-view-btn ${viewMode === "list" ? "active" : ""}`}
-                  title={t("nav.listView")}
-                  aria-label={t("nav.listView")}
-                >
-                  <ListIcon size={17} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("card")}
-                  className={`desktop-view-btn ${viewMode === "card" ? "active" : ""}`}
-                  title={t("nav.cardView")}
-                  aria-label={t("nav.cardView")}
-                >
-                  <LayoutGrid size={17} />
-                </button>
-              </div>
-
-              {onAddClick && (
-                <motion.button
-                  whileTap={{ scale: 0.94 }}
-                  type="button"
-                  onClick={onAddClick}
-                  className="desktop-add-btn"
-                  title={t("nav.addScrap")}
-                >
-                  <Plus size={15} />
-                  <span>{t("nav.add")}</span>
-                </motion.button>
+        <div className="desktop-main-column">
+          {/* 고정 상단 데스크톱 크롬 (헤더 + 검색 + 필터) */}
+          <div className="desktop-chrome">
+            <div className="desktop-top-bar">
+              {showTopBarBrand && (
+                <div className="brand-lockup">
+                  <img src="/icon-oh-my-scrap.png" alt="" className="brand-logo-mark" />
+                  <h1 className="desktop-brand-title">Oh My Scrap</h1>
+                </div>
               )}
 
-              {desktopHeaderActions}
-            </div>
-          </div>
+              {renderSearchBar("desktop-search-bar")}
 
-          {!effectiveDetailExpanded && (
-            <div className="desktop-filter-rows">
-              <div className="desktop-filter-first-row">
-                {!isWideDesktop && (
-                  <SpaceFilterDropdown
-                    counts={spaceCounts}
-                    onOpenCreateSpace={openCreateSpaceModal}
-                    onEditSpace={openEditSpaceModal}
-                    onOpenAutoOrganize={openAutoOrganizeModal}
-                  />
+              <div className="desktop-top-controls">
+                <div className="desktop-view-toggle">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("list")}
+                    className={`desktop-view-btn ${viewMode === "list" ? "active" : ""}`}
+                    title={t("nav.listView")}
+                    aria-label={t("nav.listView")}
+                  >
+                    <ListIcon size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("card")}
+                    className={`desktop-view-btn ${viewMode === "card" ? "active" : ""}`}
+                    title={t("nav.cardView")}
+                    aria-label={t("nav.cardView")}
+                  >
+                    <LayoutGrid size={17} />
+                  </button>
+                </div>
+
+                {onAddClick && (
+                  <motion.button
+                    whileTap={{ scale: 0.94 }}
+                    type="button"
+                    onClick={onAddClick}
+                    className="desktop-add-btn"
+                    title={t("nav.addScrap")}
+                  >
+                    <Plus size={15} />
+                    <span>{t("nav.add")}</span>
+                  </motion.button>
                 )}
-                {renderDateAndStatusPills()}
-              </div>
-              {renderTagFilterBar()}
-            </div>
-          )}
-        </div>
 
-        <div className="desktop-workspace-body">
-          {isWideDesktop && !effectiveDetailExpanded && (
-            <SpaceRail
-              counts={spaceCounts}
-              onOpenCreateSpace={openCreateSpaceModal}
-              onEditSpace={openEditSpaceModal}
-              onOpenAutoOrganize={openAutoOrganizeModal}
-            />
-          )}
+                {desktopHeaderActions}
+              </div>
+            </div>
+
+            {!effectiveDetailExpanded && (
+              <div className="desktop-filter-rows">
+                <div className="desktop-filter-first-row">
+                  {!isWideDesktop && (
+                    <SpaceFilterDropdown
+                      counts={spaceCounts}
+                      onOpenCreateSpace={openCreateSpaceModal}
+                      onEditSpace={openEditSpaceModal}
+                      onOpenAutoOrganize={openAutoOrganizeModal}
+                    />
+                  )}
+                  {renderDateAndStatusPills()}
+                </div>
+                {renderTagFilterBar()}
+              </div>
+            )}
+          </div>
 
           {/* 독립 스크롤 2단 분할 본문 */}
           <div

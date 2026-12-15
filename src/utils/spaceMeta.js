@@ -67,3 +67,23 @@ export const buildAvailableSpacesPayload = (spaces = [], { autoOnly = true } = {
   }
   return result;
 };
+
+export const RAIL_COLLAPSED_STORAGE_KEY = "oms_space_rail_collapsed";
+
+export const readRailCollapsed = () => {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+export const writeRailCollapsed = (collapsed) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RAIL_COLLAPSED_STORAGE_KEY, collapsed ? "1" : "0");
+  } catch {
+    // ignore storage failures
+  }
+};

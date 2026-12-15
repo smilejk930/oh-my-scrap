@@ -19,7 +19,7 @@ URL 스크랩의 비동기 즉시 저장(중복 감지·공유 컨텍스트 보�
 - `[AdminPage.jsx:AdminPage]` — `/admin` 경로 전용 관리자 콘솔 페이지(`{ onBack }`)로 `ADMIN_EMAILS` 검증 실패 시 `403` 접근 제한 안내를 표시하고, 정책·한도 탭, 사용자 플랜 탭, 그리고 활성화 지표(Metrics) 탭(`fetchAdminMetrics`)을 제공합니다.
 - `[LegalModal.jsx:LegalPage]` / `[LegalModal.jsx:LegalModal]` — 로그인 전 공개 경로(`/terms`, `/privacy`, `/bot`)용 독립 페이지(`LegalPage`)와 앱 내부 모달(`LegalModal`)로 4개 국어 이용약관·개인정보처리방침(Google Gemini AI 데이터 전송 및 원문 비보관 고지 포함)·수집 봇 정책(`OhMyScrapBot` `robots.txt` 예시 포함)을 렌더링합니다.
 - `[ScrapChatPanel.jsx]` — 상세 패널 내 단일 스크랩 AI 챗 UI(도메인/AI 추천 1클릭 액션 칩, 세션 LRU 캐시, `[+ 내 노트에 추가]` 5,000자 가드 핸드오프)를 제공합니다.
-- `[SpaceRail.jsx]` / `[SpaceModal.jsx]` / `[SpaceAutoOrganizeModal.jsx]` / `[SpaceAssignPopover.jsx]` / `[SpaceIcon.jsx]` — 와이드 데스크톱(`>= 1100px`) 접이식 공간 레일(`oms_space_rail_collapsed`), 태블릿 드롭다운, 모바일 바·시트, 공간 생성/수정(최대 30개), 미분류 일괄 AI 정리, AI 추천 배지 수락/거절 팝오버를 제공합니다.
+- `[SpaceRail.jsx]` / `[SpaceModal.jsx]` / `[SpaceAutoOrganizeModal.jsx]` / `[SpaceAssignPopover.jsx]` / `[SpaceIcon.jsx]` — 와이드 데스크톱(`>= 1100px`) 전체 높이 접이식 왼쪽 공간 레일(`oms_space_rail_collapsed`), 태블릿 드롭다운, 모바일 바·시트(공간 0개일 때 `새 공간`·`AI 정리` 직접 실행, 1개 이상일 때 `공간 관리` 시트), 공간 생성/수정(최대 30개), 미분류 일괄 AI 정리, AI 추천 배지 수락/거절 팝오버를 제공합니다.
 - `[SpaceSynthesizeModal.jsx]` / `[SpaceArtifactView.jsx]` — 공간 내 2건 이상 완료 스크랩 대상 5종 프리셋(추천 배지·커스텀 300자) AI 종합 생성, 저장된 인사이트 목록(최대 10개), HTML 미사용 순수 React 마크다운·표·체크리스트·출처 칩 뷰어를 제공합니다.
 - `[ShareSpaceModal.jsx]` / `[PublicSpacePage.jsx]` / `[CloneSpaceModal.jsx]` — 22자 Base62 공개 링크 생성·수동 스냅샷 최신화·공유 중지(개인 메모 기본 제외, 이미지 스크랩 제외), `/s/:shareId` 비인증 공개 큐레이션 뷰어, 0회 AI 호출 공간 복제 모달을 제공합니다.
 
