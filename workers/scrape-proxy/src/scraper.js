@@ -676,6 +676,7 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
       isYoutubeVideo: false,
       useVideoMultimodal: false,
       lowResVideo: false,
+      skipCode: null,
       contentTypeHint: siteMeta?.contentTypeHint || null,
     };
   }
@@ -687,6 +688,7 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
     description: shareText || "",
     skipAi: true,
     skipReason: getMessage(language, "contentRestrictedSkip"),
+    skipCode: "CONTENT_RESTRICTED",
     contentRestricted: true,
     usedShareText: false,
     fallbackSiteLabel: siteLabel,
@@ -829,6 +831,7 @@ const scrapeGithubOnServer = async (url, { owner, repo }, language = "en", share
     isYoutubeVideo: false,
     useVideoMultimodal: false,
     lowResVideo: false,
+    skipCode: null,
     contentTypeHint: "tech",
   };
 };
@@ -855,6 +858,7 @@ export const scrapeUrlOnServer = async ({
 
       let skipAi = false;
       let skipReason = "";
+      let skipCode = null;
       let useVideoMultimodal = true;
       let lowResVideo = false;
       let content = `Title: ${ytTitle}\nChannel: ${ytChannel}`;
@@ -885,6 +889,7 @@ export const scrapeUrlOnServer = async ({
             skipAi = true;
             useVideoMultimodal = false;
             lowResVideo = false;
+            skipCode = "YOUTUBE_CIRCUIT_OPEN";
             skipReason = getMessage(language, "youtubeCircuitOpenSkip");
           } else if (seconds <= YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS) {
             skipAi = false;
@@ -894,6 +899,7 @@ export const scrapeUrlOnServer = async ({
             skipAi = true;
             useVideoMultimodal = false;
             lowResVideo = false;
+            skipCode = "LONG_VIDEO_NO_CAPTIONS";
             skipReason = getMessage(language, "longVideoNoCaptionsSkip", { min: mm, sec: ss });
           }
         }
@@ -906,6 +912,7 @@ export const scrapeUrlOnServer = async ({
         description: ytChannel ? getMessage(language, "channelPrefix", { name: ytChannel }) : "",
         skipAi,
         skipReason,
+        skipCode,
         contentRestricted: false,
         isYoutubeVideo: true,
         useVideoMultimodal,
@@ -971,6 +978,7 @@ export const scrapeUrlOnServer = async ({
       description,
       skipAi: false,
       skipReason: "",
+      skipCode: null,
       contentRestricted: false,
       isYoutubeVideo: false,
       useVideoMultimodal: false,
