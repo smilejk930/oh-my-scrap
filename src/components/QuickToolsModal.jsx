@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Smartphone, Bookmark, Copy, Check, Download, Globe, FileText, ShieldCheck } from "lucide-react";
+import { X, Smartphone, Bookmark, Copy, Check, Download, Globe, FileText, ShieldCheck, Bot } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
 import { useFeedback } from "../context/FeedbackContext";
 import { getOrderedLanguageOptions } from "../i18n/translations";
@@ -195,6 +195,14 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
             >
               <ShieldCheck size={12} aria-hidden="true" />
               <span>{t("legal.privacy")}</span>
+            </button>
+            <button
+              type="button"
+              className="legal-inline-link"
+              onClick={() => onOpenLegal("bot")}
+            >
+              <Bot size={12} aria-hidden="true" />
+              <span>{t("legal.botPolicy")}</span>
             </button>
           </div>
         )}

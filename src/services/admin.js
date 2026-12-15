@@ -7,10 +7,47 @@ export const ADMIN_POLICY_BOUNDS = {
   dailyLimit: { min: 0, max: 10000 },
   rpm: { min: 1, max: 1000 },
   ipRpm: { min: 1, max: 1000 },
-  ytWindowSeconds: { min: 30, max: 3600 },
-  ytMinSamples: { min: 1, max: 1000 },
-  ytBlockRatePercent: { min: 1, max: 100 },
-  ytCooldownMinutes: { min: 1, max: 1440 },
+  blockedDomainsMax: 200,
+};
+
+const HOSTNAME_REGEX =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * 관리자 입력 도메인 목록 텍스트(줄바꿈·쉼표 구분)를 정규화하고 오류 항목을 검사합니다.
+ */
+export const parseBlockedDomainsText = (rawText = "") => {
+  const entries = String(rawText || "")
+    .split(/[\r\n,]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const validSet = new Set();
+  const invalidEntries = [];
+
+  for (const entry of entries) {
+    const cleaned = entry
+      .toLowerCase()
+      .replace(/^https?:\/\//i, "")
+      .replace(/[/?#].*$/, "")
+      .replace(/:\d+$/, "")
+      .replace(/^\*\./, "")
+      .replace(/^www\./, "")
+      .replace(/\.+$/, "");
+
+    if (!cleaned || cleaned.length > 253 || !HOSTNAME_REGEX.test(cleaned)) {
+      invalidEntries.push(entry);
+    } else {
+      validSet.add(cleaned);
+    }
+  }
+
+  const domains = Array.from(validSet).sort();
+  return {
+    domains,
+    invalidEntries,
+    tooMany: domains.length > ADMIN_POLICY_BOUNDS.blockedDomainsMax,
+  };
 };
 
 const ADMIN_TIMEOUT_MS = 8000;
@@ -71,14 +108,6 @@ export const updateAdminPolicy = (policy) =>
 export const resetAdminPolicy = () =>
   adminRequest("/admin/policy", {
     method: "DELETE",
-  });
-
-/**
- * 열려 있는 YouTube 자막 서킷브레이커 상태를 즉시 초기화합니다.
- */
-export const resetYoutubeCircuit = () =>
-  adminRequest("/admin/youtube-circuit/reset", {
-    method: "POST",
   });
 
 /**

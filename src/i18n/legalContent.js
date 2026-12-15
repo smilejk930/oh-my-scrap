@@ -26,7 +26,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI-Generated Content Disclaimer",
           paragraphs: [
-            "Summaries, tags, content classifications, and Ask AI answers are generated automatically using Google Gemini AI based on extracted page text, video transcripts, or video streams.",
+            "Summaries, tags, content classifications, and Ask AI answers are generated automatically using Google Gemini AI based on extracted page text, official video metadata/descriptions, or video streams.",
             "AI outputs may contain inaccuracies, omissions, or misinterpretations. Always verify important details against the original source page before relying on them for critical decisions.",
           ],
         },
@@ -75,7 +75,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. Third-Party AI Processing (Google Gemini API)",
           paragraphs: [
-            "When you enable AI analysis or use Ask AI, the extracted webpage text, YouTube URL or transcript, relevant archive excerpts, and your question are transmitted securely through our Cloudflare Workers proxy (api.ohmyscrap.app) to the Google Gemini API solely to generate your requested summary or answer.",
+            "When you enable AI analysis or use Ask AI, the extracted webpage text, YouTube URL or official video metadata/description, relevant archive excerpts, and your question are transmitted securely through our Cloudflare Workers proxy (api.ohmyscrap.app) to the Google Gemini API solely to generate your requested summary or answer.",
             "You may turn AI analysis OFF at any time in the Add Scrap or Re-analyze dialog to save links using basic metadata without sending page content to Gemini AI.",
           ],
         },
@@ -83,7 +83,7 @@ const LEGAL_DOCUMENTS = {
           heading: "3. Data Storage & Infrastructure",
           paragraphs: [
             "Authentication is managed by Firebase Authentication. Your user settings and saved scraps are stored in Google Cloud Firestore (asia-northeast3 region) with strict owner-only access rules.",
-            "Our Cloudflare Workers proxy temporarily caches publicly fetched webpage HTML/transcripts at the edge to improve speed and maintains minimal daily AI usage counters per user ID for quota enforcement.",
+            "Fetched webpage HTML is processed in memory and discarded immediately after generating your summary—it is not stored permanently or placed in a shared public edge cache (we only retain per-site robots.txt policies, short-lived block statuses, and per-UID daily AI usage counters).",
           ],
         },
         {
@@ -98,6 +98,36 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "If you have any questions about this Privacy Policy or data deletion requests, contact support@ohmyscrap.app.",
           ],
+        },
+      ],
+    },
+    bot: {
+      title: "Crawler & Bot Policy",
+      subtitle: "How OhMyScrapBot operates and how publishers can opt out",
+      updatedLabel: `Effective Date: ${LEGAL_EFFECTIVE_DATE}`,
+      sections: [
+        {
+          heading: "1. User-Triggered Fetcher Identity",
+          paragraphs: [
+            "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot) is NOT an autonomous bulk web crawler, search indexer, or AI model training scraper.",
+            "It fetches a single publicly accessible URL once—and only when a signed-in user explicitly requests to save and summarize that link in their private bookmark archive.",
+          ],
+        },
+        {
+          heading: "2. Zero Source Retention & Attribution",
+          paragraphs: [
+            "Extracted webpage HTML is processed transiently in server memory solely to create a concise structured summary and is discarded immediately afterward. We do not archive, cache, or redistribute full source HTML.",
+            "Every saved item stays isolated in the requesting user's private account and links directly back to the original publisher page.",
+          ],
+        },
+        {
+          heading: "3. How to Block or Opt Out",
+          paragraphs: [
+            "OhMyScrapBot strictly honors robots.txt rules for both User-agent: OhMyScrapBot and User-agent: *. To disallow fetching via robots.txt, add:",
+            "We also honor HTTP X-Robots-Tag (noai, noimageai, nosnippet, none, max-snippet:0), W3C TDM-Reservation: 1, and HTML <meta name=\"robots\" content=\"noai\"> directives by skipping AI text processing.",
+            "Publishers or copyright holders may also request immediate domain-wide opt-out at any time by emailing support@ohmyscrap.app.",
+          ],
+          codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",
         },
       ],
     },
@@ -125,7 +155,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI 생성 콘텐츠 면책",
           paragraphs: [
-            "요약, 태그, 콘텐츠 유형 분류 및 Ask AI 답변은 추출된 본문 텍스트, 영상 자막 또는 영상 스트림을 바탕으로 Google Gemini AI가 자동 생성합니다.",
+            "요약, 태그, 콘텐츠 유형 분류 및 Ask AI 답변은 추출된 본문 텍스트, 공식 영상 메타데이터·설명 또는 영상 스트림을 바탕으로 Google Gemini AI가 자동 생성합니다.",
             "AI가 생성한 결과에는 부정확하거나 누락된 정보가 포함될 수 있으므로, 중요한 판단 전에는 반드시 원문 페이지를 직접 확인하시기 바랍니다.",
           ],
         },
@@ -174,7 +204,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. 제3자 AI 처리(Google Gemini API) 안내",
           paragraphs: [
-            "사용자가 AI 요약 분석 또는 Ask AI 기능을 사용할 때, 추출된 웹페이지 본문, YouTube URL 또는 자막, 보관함 요약 발췌문 및 질문 내용은 Cloudflare Workers 프록시(api.ohmyscrap.app)를 거쳐 Google Gemini API로 전송됩니다.",
+            "사용자가 AI 요약 분석 또는 Ask AI 기능을 사용할 때, 추출된 웹페이지 본문, YouTube URL 또는 공식 영상 메타데이터·설명, 보관함 요약 발췌문 및 질문 내용은 Cloudflare Workers 프록시(api.ohmyscrap.app)를 거쳐 Google Gemini API로 전송됩니다.",
             "전송된 데이터는 요청한 요약 및 답변 생성 목적으로만 처리되며, 스크랩 추가/재분석 창에서 AI 스위치를 OFF로 전환하면 Gemini AI로 본문을 전송하지 않고 기본 링크 정보만 저장할 수 있습니다.",
           ],
         },
@@ -182,7 +212,7 @@ const LEGAL_DOCUMENTS = {
           heading: "3. 보관 위치 및 보안 인프라",
           paragraphs: [
             "인증은 Firebase Authentication으로 처리되며, 사용자 설정과 스크랩 데이터는 소유자 본인만 접근 가능한 보안 규칙이 적용된 Cloud Firestore(asia-northeast3 서울 리전)에 저장됩니다.",
-            "Cloudflare Workers 프록시는 응답 속도 개선을 위해 공개 웹페이지 HTML/자막을 단기 엣지 캐시할 수 있으며, 일일 AI 한도 및 속도 제한 적용을 위해 사용자 UID 기준 사용량 카운터를 관리합니다.",
+            "수집한 웹페이지 원문 HTML은 요약 생성 직후 서버 메모리에서 즉시 파기하며 별도 저장하거나 공용 엣지 캐시에 보관하지 않습니다(단, 사이트별 robots.txt 정책과 단기 차단 상태, UID별 일일 AI 사용량 카운터만 유지합니다).",
           ],
         },
         {
@@ -197,6 +227,36 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "개인정보 보호 및 계정 삭제 관련 문의는 support@ohmyscrap.app으로 연락해 주세요.",
           ],
+        },
+      ],
+    },
+    bot: {
+      title: "수집 봇 운영 정책 (Bot Policy)",
+      subtitle: "OhMyScrapBot의 동작 방식 및 사이트 운영자 수집 거부 안내",
+      updatedLabel: `시행일: ${LEGAL_EFFECTIVE_DATE}`,
+      sections: [
+        {
+          heading: "1. 사용자 요청 대행 페처(User-Triggered Fetcher)",
+          paragraphs: [
+            "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)은 웹을 자동으로 대량 크롤링하거나 검색 색인·AI 학습 데이터를 수집하는 크롤러가 아닙니다.",
+            "로그인한 사용자가 자신의 비공개 보관함에 특정 URL을 직접 저장·요약하도록 요청한 경우에만 해당 공개 URL을 1회 조회합니다.",
+          ],
+        },
+        {
+          heading: "2. 원문 미보관·미캐싱·출처 링크 원칙",
+          paragraphs: [
+            "추출한 웹페이지 HTML은 서버 메모리에서 간결한 요약을 생성한 직후 즉시 폐기하며, 원문 HTML을 DB나 공용 엣지 캐시에 저장·재배포하지 않습니다.",
+            "저장된 모든 요약은 요청한 사용자 본인의 비공개 보관함에만 격리되며, 원문 출처 페이지로의 직접 링크를 유지합니다.",
+          ],
+        },
+        {
+          heading: "3. 수집 거부(Opt-Out) 및 차단 방법",
+          paragraphs: [
+            "OhMyScrapBot은 User-agent: OhMyScrapBot과 User-agent: *의 robots.txt Disallow 지침을 모두 준수합니다. robots.txt로 수집을 차단하려면 아래 규칙을 추가해 주세요.",
+            "또한 HTTP X-Robots-Tag(noai, noimageai, nosnippet, none, max-snippet:0), W3C TDM-Reservation: 1, HTML <meta name=\"robots\" content=\"noai\"> 신호가 감지되면 본문 AI 요약을 수행하지 않습니다.",
+            "언론사·블로거 등 권리자가 도메인 전체의 즉시 수집 중단을 원하시면 support@ohmyscrap.app으로 도메인을 알려주시기 바랍니다.",
+          ],
+          codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",
         },
       ],
     },
@@ -224,7 +284,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI 生成コンテンツに関する免責",
           paragraphs: [
-            "要約、タグ、コンテンツ種別判定、および Ask AI の回答は、抽出された本文・字幕・動画ストリームをもとに Google Gemini AI によって自動生成されます。",
+            "要約、タグ、コンテンツ種別判定、および Ask AI の回答は、抽出された本文・公式動画メタデータや説明文・動画ストリームをもとに Google Gemini AI によって自動生成されます。",
             "AI の出力には誤りや欠落が含まれる場合があるため、重要な判断の際は必ず元ページをご確認ください。",
           ],
         },
@@ -272,7 +332,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. 第三者 AI 処理 (Google Gemini API) について",
           paragraphs: [
-            "AI 分析または Ask AI を利用する場合、抽出されたウェブページ本文、YouTube URL または字幕、関連スクラップの抜粋、および質問内容が Cloudflare Workers プロキシ (api.ohmyscrap.app) を経由して Google Gemini API へ送信されます。",
+            "AI 分析または Ask AI を利用する場合、抽出されたウェブページ本文、YouTube URL または公式動画メタデータ・説明文、関連スクラップの抜粋、および質問内容が Cloudflare Workers プロキシ (api.ohmyscrap.app) を経由して Google Gemini API へ送信されます。",
             "スクラップ追加・再分析ダイアログで AI を OFF にすると、Gemini API へ本文を送信せず基本情報のみを保存できます。",
           ],
         },
@@ -280,7 +340,7 @@ const LEGAL_DOCUMENTS = {
           heading: "3. 保管場所とセキュリティ",
           paragraphs: [
             "認証は Firebase Authentication、データ保存は本人限定アクセスルールを備えた Cloud Firestore (asia-northeast3) を使用しています。",
-            "Cloudflare Workers は公開ページ HTML/字幕を短期エッジキャッシュし、日次クォータ管理のために UID 単位の利用回数を保持します。",
+            "取得したウェブページ HTML は要約生成後にサーバーメモリから即時破棄され、永続保存や共有エッジキャッシュへの保管は行いません（サイトごとの robots.txt ポリシー、短期ブロック状態、および UID 単位の日次 AI 利用回数のみ保持します）。",
           ],
         },
         {
@@ -294,6 +354,36 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "プライバシーやデータ削除に関するお問い合わせは support@ohmyscrap.app までご連絡ください。",
           ],
+        },
+      ],
+    },
+    bot: {
+      title: "クローラー・ボットポリシー",
+      subtitle: "OhMyScrapBot の動作仕様とサイト運営者向けオプトアウト方法",
+      updatedLabel: `発効日: ${LEGAL_EFFECTIVE_DATE}`,
+      sections: [
+        {
+          heading: "1. ユーザー操作に基づく単発フェッチャー",
+          paragraphs: [
+            "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot) は、自動巡回や検索インデックス作成、AI 学習データ収集を行うクローラーではありません。",
+            "ログイン済みユーザーが自身の非公開ブックマークに特定の URL を保存・要約するよう操作したときのみ、その公開 URL を 1 回だけ取得します。",
+          ],
+        },
+        {
+          heading: "2. 原文非保持・非キャッシュ・出典リンク原則",
+          paragraphs: [
+            "取得したウェブページの HTML はサーバーメモリ上で構造化要約を作成した直後に破棄され、DB や共有エッジキャッシュに保存・再配布されることはありません。",
+            "生成された要約はユーザー本人の非公開アカウント内にのみ保存され、常に元記事への直接リンクを保持します。",
+          ],
+        },
+        {
+          heading: "3. 取得拒否 (Opt-Out) の設定方法",
+          paragraphs: [
+            "OhMyScrapBot は User-agent: OhMyScrapBot および User-agent: * の robots.txt Disallow 指定を尊重します。robots.txt で拒否する場合は以下を追記してください。",
+            "また、HTTP X-Robots-Tag（noai, noimageai, nosnippet, none, max-snippet:0）、W3C TDM-Reservation: 1、HTML <meta name=\"robots\" content=\"noai\"> を検知した場合も AI 本文処理を行いません。",
+            "権利者・サイト運営者からのドメイン単位の即時停止依頼は support@ohmyscrap.app までご連絡ください。",
+          ],
+          codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",
         },
       ],
     },
@@ -321,7 +411,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI 生成内容免责声明",
           paragraphs: [
-            "摘要、标签、内容分类及 Ask AI 回答均由 Google Gemini AI 基于提取的网页正文、视频字幕或视频流自动生成。",
+            "摘要、标签、内容分类及 Ask AI 回答均由 Google Gemini AI 基于提取的网页正文、官方视频元数据与简介或视频流自动生成。",
             "AI 输出可能存在不准确或遗漏之处，在做出重要决策前请务必核对原始页面。",
           ],
         },
@@ -369,7 +459,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. 第三方 AI 处理说明 (Google Gemini API)",
           paragraphs: [
-            "当您使用 AI 摘要分析或 Ask AI 功能时，提取的网页正文、YouTube 链接或字幕、相关收藏摘要片段及您的提问将通过 Cloudflare Workers 代理 (api.ohmyscrap.app) 安全发送至 Google Gemini API，仅用于生成您请求的摘要或回答。",
+            "当您使用 AI 摘要分析或 Ask AI 功能时，提取的网页正文、YouTube 链接或官方视频元数据与简介、相关收藏摘要片段及您的提问将通过 Cloudflare Workers 代理 (api.ohmyscrap.app) 安全发送至 Google Gemini API，仅用于生成您请求的摘要或回答。",
             "您可随时在添加或重新分析弹窗中关闭 AI 开关，仅保存基础链接信息而不向 Gemini AI 发送内容。",
           ],
         },
@@ -377,7 +467,7 @@ const LEGAL_DOCUMENTS = {
           heading: "3. 数据存储与安全",
           paragraphs: [
             "身份认证由 Firebase Authentication 提供，您的设置与收藏数据保存在受严格仅限本人访问规则保护的 Cloud Firestore（asia-northeast3 区域）中。",
-            "Cloudflare Workers 会在边缘短期缓存公开网页 HTML/字幕以提升速度，并按 UID 维护每日 AI 用量计数以执行限额控制。",
+            "抓取的网页原文 HTML 在内存中生成摘要后即刻销毁，不会持久存储或写入公共边缘缓存（系统仅保留站点 robots.txt 策略、短期拦截状态及按 UID 统计的每日 AI 用量计数）。",
           ],
         },
         {
@@ -394,12 +484,42 @@ const LEGAL_DOCUMENTS = {
         },
       ],
     },
+    bot: {
+      title: "爬虫与机器人政策",
+      subtitle: "OhMyScrapBot 的工作原理及站点屏蔽方式说明",
+      updatedLabel: `生效日期：${LEGAL_EFFECTIVE_DATE}`,
+      sections: [
+        {
+          heading: "1. 由用户触发的单次抓取器",
+          paragraphs: [
+            "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot) 不是自动批量爬虫、搜索引擎索引器或 AI 模型训练采集器。",
+            "仅当已登录用户主动将某个公开链接保存到其个人私密收藏夹并请求摘要时，才会单次访问该 URL。",
+          ],
+        },
+        {
+          heading: "2. 原文不留存、不缓存与来源链接原则",
+          paragraphs: [
+            "提取的网页 HTML 仅在服务端内存中用于生成简洁的结构化摘要，随后立即销毁，绝不保存或写入公共边缘缓存，也不对外再分发。",
+            "每条收藏均严格隔离在请求用户本人账号内，并保留直达原始页面的来源链接。",
+          ],
+        },
+        {
+          heading: "3. 如何拒绝抓取 (Opt-Out)",
+          paragraphs: [
+            "OhMyScrapBot 严格遵守针对 User-agent: OhMyScrapBot 与 User-agent: * 的 robots.txt 禁止规则。如需禁止抓取，请在 robots.txt 中添加：",
+            "若页面包含 HTTP X-Robots-Tag（noai, noimageai, nosnippet, none, max-snippet:0）、W3C TDM-Reservation: 1 或 HTML <meta name=\"robots\" content=\"noai\"> 信号，系统也会跳过 AI 正文分析。",
+            "站点管理员或版权方如需立即全域名屏蔽，请随时发送邮件至 support@ohmyscrap.app。",
+          ],
+          codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",
+        },
+      ],
+    },
   },
 };
 
 export const getLegalDocument = (docType, language = "en") => {
   const normalizedLang = normalizeLanguage(language);
-  const key = docType === "terms" ? "terms" : "privacy";
+  const key = docType === "terms" ? "terms" : docType === "bot" ? "bot" : "privacy";
   const langDocs = LEGAL_DOCUMENTS[normalizedLang] || LEGAL_DOCUMENTS.en;
   return langDocs[key] || LEGAL_DOCUMENTS.en[key];
 };

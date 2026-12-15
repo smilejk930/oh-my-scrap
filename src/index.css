@@ -3937,6 +3937,20 @@ input:focus {
   margin-bottom: 0;
 }
 
+.legal-code-block {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline-soft);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
 @media (max-width: 480px) {
   .profile-quota-grid {
     grid-template-columns: 1fr;
@@ -4744,56 +4758,51 @@ input:focus {
   white-space: nowrap;
 }
 
-.admin-circuit-status {
+.admin-domain-header-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 14px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--hairline-soft);
-  background: var(--bg-color);
-}
-
-.admin-circuit-status.is-open {
-  background: var(--warning-bg);
-  border-color: var(--warning-border);
-}
-
-.admin-circuit-status-info {
-  display: flex;
-  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.admin-circuit-badge {
-  font-size: 12px;
-  font-weight: 600;
+.admin-domain-count-pill {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
   padding: 3px 9px;
   border-radius: var(--radius-full);
-  background: var(--positive-tint);
-  color: var(--positive);
+  background: var(--accent-tint);
+  color: var(--accent-color);
 }
 
-.admin-circuit-status.is-open .admin-circuit-badge {
-  background: var(--warning-border);
-  color: var(--warning-color);
-}
-
-.admin-circuit-samples {
+.admin-domain-textarea {
+  width: 100%;
+  min-height: 108px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: vertical;
 }
 
-.admin-circuit-reset-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  font-size: 12.5px;
+.admin-domain-textarea:focus {
+  outline: none;
+  border-color: var(--accent-color);
+}
+
+.admin-domain-textarea.is-invalid {
+  border-color: var(--negative);
+  background: var(--negative-tint);
+}
+
+.admin-domain-error {
+  font-size: 12px;
+  color: var(--negative);
 }
 
 .admin-action-bar {

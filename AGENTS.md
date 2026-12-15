@@ -8,7 +8,7 @@
 
 - **프론트엔드 (`src/`)**: React 19 + Vite 8 기반 SPA (JavaScript/JSX, TypeScript 미사용), Framer Motion, `lucide-react`, `date-fns`, 단일 전역 CSS(`src/index.css`)
 - **인증·DB·호스팅**: Firebase Authentication(Google OAuth), Cloud Firestore(`asia-northeast3`), Firebase Hosting(`dist/`), PWA(`public/manifest.json` Web Share Target + `public/sw.js`)
-- **백엔드 프록시 (`workers/scrape-proxy/`)**: Cloudflare Workers(`wrangler`) 기반 URL 스크래핑, YouTube 영상 길이/자막 추출, Gemini AI 콘텐츠 분석(`/analyze`) 및 보관함 질의응답(`/ask`) 프록시 서버
+- **백엔드 프록시 (`workers/scrape-proxy/`)**: Cloudflare Workers(`wrangler`) 기반 비동기 URL 수집·요약(`/scraps/ingest`), `robots.txt`·AI 거부 신호·도메인 옵트아웃 컴플라이언스, 공식 YouTube Data API v3 메타데이터 조회, Gemini AI 콘텐츠 분석(`/analyze`) 및 보관함 질의응답(`/ask`) 프록시 서버
 
 ---
 
@@ -90,13 +90,15 @@
 - AI 프롬프트는 `systemInstruction`과 `<document>`(또는 `<archive>`/`<question>`) 경계 태그로 사용자 입력을 분리하며, `videoUrl`은 `YT_ID_REGEX`로 정규화해 임의 `fileUri` 주입을 차단합니다.
 - 클라이언트에서 외부 링크를 열 때는 반드시 `src/services/scraper.js`의 `sanitizeHttpUrl` / `openSafeUrl`을 사용합니다(`javascript:` URL 금지; 북마클릿 `href`는 `QuickToolsModal`처럼 DOM ref를 통해 설정).
 
-### 4.4 AI 쿼터 보호 및 YouTube 파이프라인
-- `AddScrapDialog`의 전역 `useAi === false` 또는 `ReAnalyzeDialog`의 `localUseAi === false` 상태에서는 `analyzeContent` 호출 및 YouTube 재생시간/자막 조회(`checkDuration: false`)를 모두 건너뜁니다. (단, 미분석 항목의 `ScrapItem.handleDelayedAnalysis`는 항상 AI 분석 수행)
-- YouTube 영상 분석 분기(`src/services/scraper.js`):
+### 4.4 AI 쿼터 보호, YouTube 파이프라인 및 수집·캐싱 컴플라이언스
+- `AddScrapDialog`의 전역 `useAi === false` 또는 `ReAnalyzeDialog`의 `localUseAi === false` 상태에서는 `analyzeContent` 호출 및 YouTube 메타데이터 조회(`checkDuration: false`)를 모두 건너뜁니다. (단, 미분석 항목의 `ScrapItem.handleDelayedAnalysis`는 항상 AI 분석 수행)
+- YouTube 영상 분석 분기(`workers/scrape-proxy/src/scraper.js`, 비공식 InnerTube 미사용):
   1. `≤ 180초` (`YOUTUBE_AI_MAX_SECONDS`): 기본 멀티모달 분석
-  2. `> 180초`: `GET /youtube-transcript` 자막(최소 30자, 최대 11,000자 균등 샘플링) 기반 텍스트 분석 우선
-  3. 자막 없음 & `≤ 1,200초` (`YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS`, 20분): 저해상도 멀티모달 폴백(`lowResVideo: true` → `MEDIA_RESOLUTION_LOW`)
-  4. 자막 없음 & `> 1,200초`: `skipAi: true`, 기본 태그 `["YouTube", "Video"]` 저장
+  2. `181 ~ 1,200초` (`YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS`, 20분): 저해상도 멀티모달 분석(`lowResVideo: true` → `MEDIA_RESOLUTION_LOW`)
+  3. `> 1,200초`: 공식 YouTube Data API v3(`part=snippet,contentDetails`)의 영상 설명(`snippet.description` 80자 이상)이 있으면 텍스트 기반 요약, 없으면 `skipAi: true` 및 기본 태그 `["YouTube", "Video"]` 저장
+- 수집·캐싱 컴플라이언스(`workers/scrape-proxy/src/compliance.js`):
+  - 공식 `User-Agent` (`OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)`)를 사용하며, 관리자 도메인 차단(`blockedDomains`), `robots.txt`(`OhMyScrapBot` 및 `*`), 허용 `Content-Type`(`text/html`·`application/xhtml+xml`·`text/plain`), AI 거부 신호(`X-Robots-Tag`, `TDM-Reservation: 1`, `<meta name="robots|ohmyscrapbot|ai">`)를 준수합니다.
+  - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트는 `410 Gone`으로 차단).
 - AI 입력 제한: `/analyze` 본문 최대 12,000자, `/ask` 질문 최대 500자·스크랩 최대 120건·컨텍스트 최대 38,000자.
 - AI 모델 폴백 체인(`workers/scrape-proxy/src/index.js`): `gemini-4-hydrogen`(`thinkingLevel: "low"`) → `gemini-3.8-flash` → `gemini-flash-latest`.
 

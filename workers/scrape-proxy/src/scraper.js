@@ -1,4 +1,5 @@
 import { createFirestoreTimestamp } from "./firestore.js";
+import { BOT_USER_AGENT, hasAiOptOutMeta, isDomainBlocked } from "./compliance.js";
 
 const YT_ID_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const YOUTUBE_AI_MAX_SECONDS = 180;
@@ -69,10 +70,14 @@ const SERVER_MESSAGES = {
     channelPrefix: "Channel: {{name}}",
     contentRestrictedSkip:
       "This page restricts automated content access. Please open the original link directly or edit the note.",
-    youtubeCircuitOpenSkip:
-      "YouTube caption extraction is temporarily throttled. Video was saved with basic info—please retry shortly.",
-    longVideoNoCaptionsSkip:
-      "No captions available for long video ({{min}}m {{sec}}s). Saved basic link info.",
+    robotsDisallowedSkip:
+      "This site's robots.txt policy restricts automated fetching. Saved basic bookmark link—open the original page or add notes directly.",
+    domainBlockedSkip:
+      "Automated fetching is disabled for this domain at the publisher's or administrator's request. Saved basic link only.",
+    aiOptOutSkip:
+      "This page opted out of AI processing (noai / TDM policy). Saved basic bookmark info only.",
+    longVideoBasicOnlySkip:
+      "Long video ({{min}}m {{sec}}s) without an official description for text summary. Saved basic link info.",
     dailyAnalyzeExceeded:
       "Daily AI analysis limit ({{limit}}) reached. Resets at {{resetTime}}.",
     dailyVideoExceeded:
@@ -81,8 +86,6 @@ const SERVER_MESSAGES = {
       "Too many AI requests. Please retry in about {{seconds}}s.",
     planRequired:
       "Pro plan is required to run AI analysis right now.",
-    youtubeCircuitOpen:
-      "YouTube multimodal analysis is temporarily paused due to upstream limits. Please retry later.",
     analyzeFailed:
       "AI analysis failed. Please try again.",
   },
@@ -94,10 +97,14 @@ const SERVER_MESSAGES = {
     channelPrefix: "채널: {{name}}",
     contentRestrictedSkip:
       "이 페이지는 자동화된 본문 접근이 제한되어 있습니다. 원문 링크를 직접 열거나 메모를 편집해 보세요.",
-    youtubeCircuitOpenSkip:
-      "YouTube 자막 요청 제한이 일시 감지되어 기본 정보로 저장되었습니다. 잠시 후 다시 분석해 주세요.",
-    longVideoNoCaptionsSkip:
-      "자막이 없는 장시간 영상({{min}}분 {{sec}}초)이라 기본 정보로 저장했습니다.",
+    robotsDisallowedSkip:
+      "이 사이트의 robots.txt 정책에 따라 자동 본문 수집을 건너뛰었습니다. 원문 링크를 직접 열거나 메모를 입력해 보세요.",
+    domainBlockedSkip:
+      "권리자 또는 관리자 요청으로 수집이 차단된 도메인입니다. 기본 북마크 정보만 저장되었습니다.",
+    aiOptOutSkip:
+      "이 페이지는 AI 요약 거부 신호(noai / TDM 정책)를 표시하여 본문을 분석하지 않고 기본 정보만 저장했습니다.",
+    longVideoBasicOnlySkip:
+      "요약에 활용할 공식 영상 설명이 없는 장시간 영상({{min}}분 {{sec}}초)이라 기본 정보만 저장했습니다.",
     dailyAnalyzeExceeded:
       "오늘의 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
     dailyVideoExceeded:
@@ -106,8 +113,6 @@ const SERVER_MESSAGES = {
       "요청이 너무 많습니다. 약 {{seconds}}초 후 다시 시도해 주세요.",
     planRequired:
       "현재 AI 분석 기능을 이용하려면 Pro 플랜이 필요합니다.",
-    youtubeCircuitOpen:
-      "YouTube 자막 추출이 일시 제한되어 영상 직접 분석이 중단되었습니다. 잠시 후 다시 시도해 주세요.",
     analyzeFailed:
       "AI 분석에 실패했습니다. 다시 시도해 주세요.",
   },
@@ -119,10 +124,14 @@ const SERVER_MESSAGES = {
     channelPrefix: "チャンネル: {{name}}",
     contentRestrictedSkip:
       "このページは自動での本文取得が制限されています。元のリンクを直接開くか、メモを編集してください。",
-    youtubeCircuitOpenSkip:
-      "YouTubeの字幕取得制限が一時的に検知されたため、基本情報のみ保存しました。しばらくしてから再分析してください。",
-    longVideoNoCaptionsSkip:
-      "字幕がない長尺動画（{{min}}分{{sec}}秒）のため、基本情報として保存しました。",
+    robotsDisallowedSkip:
+      "このサイトの robots.txt ポリシーにより自動取得をスキップしました。元のリンクを開くか、メモを直接入力してください。",
+    domainBlockedSkip:
+      "権利者または管理者の要請により自動取得が停止されているドメインです。基本ブックマーク情報のみ保存しました。",
+    aiOptOutSkip:
+      "このページには AI 要約の拒否設定（noai / TDM ポリシー）があるため、本文を送信せず基本情報のみ保存しました。",
+    longVideoBasicOnlySkip:
+      "要約に利用できる公式説明文がない長尺動画（{{min}}分{{sec}}秒）のため、基本情報として保存しました。",
     dailyAnalyzeExceeded:
       "本日のAI分析上限（{{limit}}回）に達しました。{{resetTime}}にリセットされます。",
     dailyVideoExceeded:
@@ -131,8 +140,6 @@ const SERVER_MESSAGES = {
       "リクエストが集中しています。約{{seconds}}秒後に再試行してください。",
     planRequired:
       "現在AI分析を利用するにはProプランが必要です。",
-    youtubeCircuitOpen:
-      "YouTubeの取得制限により動画AI分析を一時停止しています。しばらくしてから再試行してください。",
     analyzeFailed:
       "AI分析に失敗しました。もう一度お試しください。",
   },
@@ -144,10 +151,14 @@ const SERVER_MESSAGES = {
     channelPrefix: "频道: {{name}}",
     contentRestrictedSkip:
       "该页面限制自动获取正文内容。请直接打开原链接查看或编辑备注。",
-    youtubeCircuitOpenSkip:
-      "检测到 YouTube 字幕请求暂时受限，已先保存基础信息，请稍后重试分析。",
-    longVideoNoCaptionsSkip:
-      "长视频（{{min}}分{{sec}}秒）无可用字幕，已保存基础信息。",
+    robotsDisallowedSkip:
+      "根据该网站的 robots.txt 策略已跳过自动抓取。已保存基础书签信息，可直接打开原链接或编辑备注。",
+    domainBlockedSkip:
+      "应版权方或管理员要求，已停止抓取该域名。仅保存基础链接信息。",
+    aiOptOutSkip:
+      "该页面声明拒绝 AI 摘要/文本挖掘（noai / TDM），未发送正文分析，仅保存基础信息。",
+    longVideoBasicOnlySkip:
+      "长视频（{{min}}分{{sec}}秒）缺少可用于摘要的官方简介，已保存基础信息。",
     dailyAnalyzeExceeded:
       "今日 AI 分析额度（{{limit}}次）已用完，将于 {{resetTime}} 重置。",
     dailyVideoExceeded:
@@ -156,8 +167,6 @@ const SERVER_MESSAGES = {
       "请求过于频繁，请在约 {{seconds}} 秒后重试。",
     planRequired:
       "当前需要 Pro 套餐才能使用 AI 分析功能。",
-    youtubeCircuitOpen:
-      "YouTube 视频分析因上游限制暂时暂停，请稍后重试。",
     analyzeFailed:
       "AI 分析失败，请重试。",
   },
@@ -186,9 +195,6 @@ export const formatServerWorkerErrorMessage = (errResult, language = "en") => {
   }
   if (code === "PLAN_REQUIRED") {
     return getMessage(language, "planRequired");
-  }
-  if (code === "YOUTUBE_MULTIMODAL_CIRCUIT_OPEN") {
-    return getMessage(language, "youtubeCircuitOpen");
   }
   return errResult?.error || getMessage(language, "analyzeFailed");
 };
@@ -419,6 +425,22 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
     const ogTitleMatch = html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/i);
     const ogDescMatch = html.match(/<meta[^>]+(?:property|name)=["'](?:og:)?description["'][^>]+content=["']([^"']*)["']/i);
     const ogImgMatch = html.match(/<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']*)["']/i);
+    const robotsMetaEntries = [];
+    let tdmReservation = "";
+    const metaTagRegex = /<meta\b[^>]*>/gi;
+    for (const tagMatch of html.matchAll(metaTagRegex)) {
+      const tag = tagMatch[0];
+      const nameMatch = tag.match(/\bname=["']([^"']*)["']/i);
+      const contentMatch = tag.match(/\bcontent=["']([^"']*)["']/i);
+      if (!nameMatch || !contentMatch) continue;
+      const metaName = nameMatch[1].trim().toLowerCase();
+      const metaVal = decodeHtmlEntities(contentMatch[1]).trim();
+      if (metaName === "tdm-reservation") {
+        tdmReservation = metaVal;
+      } else if (metaName === "robots" || metaName === "ohmyscrapbot" || metaName === "ai") {
+        robotsMetaEntries.push({ name: metaName, content: metaVal });
+      }
+    }
     const stripped = html
       .replace(/<(script|style|noscript|template|svg)[\s\S]*?<\/\1>/gi, " ")
       .replace(/<[^>]+>/g, " ");
@@ -429,6 +451,7 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
       ogImage: sanitizeHttpUrl(decodeHtmlEntities(ogImgMatch?.[1] || ""), targetUrl),
       iconHref: null,
       bodyText: decodeHtmlEntities(stripped).replace(/\s+/g, " ").trim().slice(0, 15000),
+      aiOptOut: hasAiOptOutMeta(robotsMetaEntries, tdmReservation),
     };
   }
 
@@ -443,6 +466,8 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
   let appleIconRaw = "";
   let pngIconRaw = "";
   let genericIconRaw = "";
+  const robotsMetaEntries = [];
+  let tdmReservation = "";
   const preferredChunks = [];
   let preferredLength = 0;
   const fallbackChunks = [];
@@ -477,6 +502,10 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
         else if (prop === "twitter:description" && !twitterDesc) twitterDesc = content;
         else if (prop === "og:image" && !ogImageRaw) ogImageRaw = content;
         else if (prop === "twitter:image" && !twitterImageRaw) twitterImageRaw = content;
+        else if (prop === "tdm-reservation" && !tdmReservation) tdmReservation = content;
+        else if (prop === "robots" || prop === "ohmyscrapbot" || prop === "ai") {
+          robotsMetaEntries.push({ name: prop, content: decodeHtmlEntities(content) });
+        }
       },
     })
     .on("link", {
@@ -586,10 +615,16 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
     ogImage,
     iconHref,
     bodyText,
+    aiOptOut: hasAiOptOutMeta(robotsMetaEntries, tdmReservation),
   };
 };
 
-export const buildFallbackScrapOnServer = (url, language = "en", shareContext = null) => {
+export const buildFallbackScrapOnServer = (url, language = "en", shareContext = null, options = {}) => {
+  const {
+    skipCode = "CONTENT_RESTRICTED",
+    skipReasonKey = "contentRestrictedSkip",
+    allowShareTextAi = true,
+  } = options || {};
   const isYoutube = url.includes("youtube.com") || url.includes("youtu.be");
   const ytMatch = url.match(YT_ID_REGEX);
   const ghRepo = extractGithubOwnerRepo(url);
@@ -651,7 +686,7 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
   if (shareText && shareText !== shareTitle) combinedParts.push(shareText);
   const combinedShareText = combinedParts.join("\n").trim();
 
-  if (!isYoutube && combinedShareText.length >= 40) {
+  if (allowShareTextAi && !isYoutube && combinedShareText.length >= 40) {
     const content = [
       siteLabel ? `Site: ${siteLabel}` : "",
       `URL: ${url}`,
@@ -687,8 +722,8 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
     content: title,
     description: shareText || "",
     skipAi: true,
-    skipReason: getMessage(language, "contentRestrictedSkip"),
-    skipCode: "CONTENT_RESTRICTED",
+    skipReason: getMessage(language, skipReasonKey),
+    skipCode,
     contentRestricted: true,
     usedShareText: false,
     fallbackSiteLabel: siteLabel,
@@ -783,7 +818,7 @@ const scrapeGithubOnServer = async (url, { owner, repo }, language = "en", share
       const res = await fetch(apiUrl, {
         headers: {
           Accept: "application/vnd.github+json",
-          "User-Agent": "OhMyScrap/1.0",
+          "User-Agent": BOT_USER_AGENT,
         },
         signal: AbortSignal.timeout(5000),
       });
@@ -792,7 +827,7 @@ const scrapeGithubOnServer = async (url, { owner, repo }, language = "en", share
     })(),
     (async () => {
       const res = await fetch(rawReadmeUrl, {
-        headers: { "User-Agent": "OhMyScrap/1.0" },
+        headers: { "User-Agent": BOT_USER_AGENT },
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) throw new Error(`GitHub Raw README HTTP ${res.status}`);
@@ -841,73 +876,109 @@ export const scrapeUrlOnServer = async ({
   checkDuration = true,
   language = "en",
   shareContext = null,
+  blockedDomains = [],
   helpers,
 }) => {
+  // 0: 권리자·관리자 도메인 차단 목록 확인 (외부 요청 전 차단)
+  if (isDomainBlocked(url, blockedDomains)) {
+    return buildFallbackScrapOnServer(url, language, shareContext, {
+      skipCode: "DOMAIN_BLOCKED",
+      skipReasonKey: "domainBlockedSkip",
+      allowShareTextAi: false,
+    });
+  }
+
   const isYoutube = url.includes("youtube.com") || url.includes("youtu.be");
 
-  // 1A: YouTube
+  // 1A: YouTube (공식 oEmbed + 공식 YouTube Data API v3 메타데이터 + Gemini 공식 영상 이해)
   if (isYoutube) {
     try {
-      const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
-      const response = await fetch(oembedUrl, { signal: AbortSignal.timeout(5000) });
-      if (!response.ok) throw new Error(`YouTube oEmbed failed: HTTP ${response.status}`);
-      const data = await response.json();
-      const ytTitle = data.title || getMessage(language, "untitled");
-      const ytChannel = data.author_name || "";
       const videoId = extractYoutubeVideoId(url);
+      let ytTitle = "";
+      let ytChannel = "";
+      let ytThumbnail = "";
+
+      try {
+        const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
+        const response = await fetch(oembedUrl, {
+          headers: { "User-Agent": BOT_USER_AGENT },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.ok) {
+          const data = await response.json();
+          ytTitle = data?.title || "";
+          ytChannel = data?.author_name || "";
+          ytThumbnail = data?.thumbnail_url || "";
+        }
+      } catch {
+        // fallback to official Data API if enabled below
+      }
+
+      let ytMeta = null;
+      if (checkDuration && videoId && typeof helpers?.fetchYoutubeMetadata === "function") {
+        ytMeta = await helpers.fetchYoutubeMetadata(videoId);
+        if (ytMeta) {
+          if (!ytTitle && ytMeta.title) ytTitle = ytMeta.title;
+          if (!ytChannel && ytMeta.channelTitle) ytChannel = ytMeta.channelTitle;
+          if (!ytThumbnail && ytMeta.thumbnailUrl) ytThumbnail = ytMeta.thumbnailUrl;
+        }
+      }
+
+      if (!ytTitle) {
+        return buildFallbackScrapOnServer(url, language, shareContext);
+      }
+
+      const seconds = typeof ytMeta?.seconds === "number" ? ytMeta.seconds : null;
+      const officialDesc = typeof ytMeta?.description === "string" ? ytMeta.description.trim() : "";
+      const officialTags = Array.isArray(ytMeta?.tags) ? ytMeta.tags.slice(0, 10) : [];
 
       let skipAi = false;
       let skipReason = "";
       let skipCode = null;
       let useVideoMultimodal = true;
       let lowResVideo = false;
-      let content = `Title: ${ytTitle}\nChannel: ${ytChannel}`;
 
-      if (checkDuration && videoId) {
-        const seconds = await helpers.fetchYoutubeDuration(videoId);
-        if (seconds !== null && seconds > YOUTUBE_AI_MAX_SECONDS) {
-          const mm = Math.floor(seconds / 60);
-          const ss = seconds % 60;
-          const transcriptResult = await helpers.fetchYoutubeTranscript(videoId, language);
-          if (
-            typeof transcriptResult?.transcript === "string" &&
-            transcriptResult.transcript.trim().length >= 30
-          ) {
-            useVideoMultimodal = false;
-            lowResVideo = false;
-            content = [
-              `Title: ${ytTitle}`,
-              ytChannel ? `Channel: ${ytChannel}` : "",
-              `Duration: ${mm}:${String(ss).padStart(2, "0")}`,
-              "",
-              "[YouTube Video Transcript]",
-              transcriptResult.transcript,
-            ]
-              .filter((line) => line !== "")
-              .join("\n");
-          } else if (transcriptResult?.multimodalFallbackAllowed === false) {
-            skipAi = true;
-            useVideoMultimodal = false;
-            lowResVideo = false;
-            skipCode = "YOUTUBE_CIRCUIT_OPEN";
-            skipReason = getMessage(language, "youtubeCircuitOpenSkip");
-          } else if (seconds <= YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS) {
-            skipAi = false;
-            useVideoMultimodal = true;
-            lowResVideo = true;
-          } else {
-            skipAi = true;
-            useVideoMultimodal = false;
-            lowResVideo = false;
-            skipCode = "LONG_VIDEO_NO_CAPTIONS";
-            skipReason = getMessage(language, "longVideoNoCaptionsSkip", { min: mm, sec: ss });
-          }
+      const headerLines = [
+        `Title: ${ytTitle}`,
+        ytChannel ? `Channel: ${ytChannel}` : "",
+      ];
+      if (seconds !== null) {
+        const mm = Math.floor(seconds / 60);
+        const ss = seconds % 60;
+        headerLines.push(`Duration: ${mm}:${String(ss).padStart(2, "0")}`);
+      }
+      if (officialTags.length > 0) {
+        headerLines.push(`Tags: ${officialTags.join(", ")}`);
+      }
+      let content = headerLines.filter(Boolean).join("\n");
+      if (officialDesc) {
+        content += `\n\n[Official Video Description]\n${officialDesc.slice(0, 6000)}`;
+      }
+
+      if (checkDuration && seconds !== null && seconds > YOUTUBE_AI_MAX_SECONDS) {
+        const mm = Math.floor(seconds / 60);
+        const ss = seconds % 60;
+        if (seconds <= YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS) {
+          skipAi = false;
+          useVideoMultimodal = true;
+          lowResVideo = true;
+        } else if (officialDesc.length >= 80) {
+          // 20분 초과 영상도 공식 Data API 설명·챕터가 충분하면 텍스트 기반으로 요약
+          skipAi = false;
+          useVideoMultimodal = false;
+          lowResVideo = false;
+        } else {
+          skipAi = true;
+          useVideoMultimodal = false;
+          lowResVideo = false;
+          skipCode = "LONG_VIDEO_NO_DESCRIPTION";
+          skipReason = getMessage(language, "longVideoBasicOnlySkip", { min: mm, sec: ss });
         }
       }
 
       return {
         title: ytTitle,
-        thumbnail: data.thumbnail_url || getGoogleFaviconUrl(url),
+        thumbnail: ytThumbnail || getGoogleFaviconUrl(url),
         content,
         description: ytChannel ? getMessage(language, "channelPrefix", { name: ytChannel }) : "",
         skipAi,
@@ -938,6 +1009,27 @@ export const scrapeUrlOnServer = async ({
   try {
     const htmlResult = await helpers.fetchTargetHtml(url);
     if (!htmlResult?.ok || !htmlResult.html) {
+      if (htmlResult?.reason === "domain_blocked") {
+        return buildFallbackScrapOnServer(url, language, shareContext, {
+          skipCode: "DOMAIN_BLOCKED",
+          skipReasonKey: "domainBlockedSkip",
+          allowShareTextAi: false,
+        });
+      }
+      if (htmlResult?.reason === "robots_disallowed") {
+        return buildFallbackScrapOnServer(url, language, shareContext, {
+          skipCode: "ROBOTS_DISALLOWED",
+          skipReasonKey: "robotsDisallowedSkip",
+          allowShareTextAi: true,
+        });
+      }
+      if (htmlResult?.reason === "ai_opt_out") {
+        return buildFallbackScrapOnServer(url, language, shareContext, {
+          skipCode: "AI_OPT_OUT",
+          skipReasonKey: "aiOptOutSkip",
+          allowShareTextAi: false,
+        });
+      }
       return buildFallbackScrapOnServer(url, language, shareContext);
     }
 
@@ -962,14 +1054,33 @@ export const scrapeUrlOnServer = async ({
     }
 
     const thumbnail = parsed.ogImage || parsed.iconHref || getGoogleFaviconUrl(url);
+    const siteMeta = getSiteMetadata(url);
+
+    if (parsed.aiOptOut) {
+      const safeTitle = title || getMessage(language, "untitled");
+      return {
+        title: safeTitle,
+        thumbnail,
+        content: safeTitle,
+        description: "",
+        skipAi: true,
+        skipReason: getMessage(language, "aiOptOutSkip"),
+        skipCode: "AI_OPT_OUT",
+        contentRestricted: true,
+        usedShareText: false,
+        isYoutubeVideo: false,
+        useVideoMultimodal: false,
+        lowResVideo: false,
+        contentTypeHint: siteMeta?.contentTypeHint || null,
+      };
+    }
+
     const content =
       [title, description, parsed.bodyText]
         .map((s) => (s || "").trim())
         .filter(Boolean)
         .filter((s, i, arr) => arr.indexOf(s) === i)
         .join("\n\n") || title;
-
-    const siteMeta = getSiteMetadata(url);
 
     return {
       title,

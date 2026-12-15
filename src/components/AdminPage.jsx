@@ -27,9 +27,9 @@ import {
   fetchAdminPolicy,
   fetchAdminUserDetail,
   fetchAdminUsers,
+  parseBlockedDomainsText,
   resetAdminPolicy,
   resetAdminUserUsage,
-  resetYoutubeCircuit,
   updateAdminPolicy,
   updateAdminUserPlan,
 } from "../services/admin";
@@ -69,10 +69,9 @@ const policyToDraft = (policy) => ({
   proVideo: String(policy?.pro?.videoMultimodal ?? 30),
   rpm: String(policy?.rpm ?? 10),
   ipRpm: String(policy?.ipRpm ?? 30),
-  ytWindowSeconds: String(Math.round((policy?.youtubeCircuit?.windowMs ?? 300000) / 1000)),
-  ytMinSamples: String(policy?.youtubeCircuit?.minSamples ?? 5),
-  ytBlockRatePercent: String(Math.round((policy?.youtubeCircuit?.blockRate ?? 0.6) * 100)),
-  ytCooldownMinutes: String(Math.round((policy?.youtubeCircuit?.cooldownMs ?? 900000) / 60000)),
+  blockedDomainsText: Array.isArray(policy?.blockedDomains)
+    ? policy.blockedDomains.join("\n")
+    : "",
 });
 
 const parseIntInRange = (rawValue, min, max) => {
@@ -90,8 +89,7 @@ const validateDraft = (draft) => {
     : null;
   if (!serviceMode) errors.serviceMode = true;
 
-  const { dailyLimit, rpm: rpmBounds, ipRpm: ipRpmBounds, ytWindowSeconds, ytMinSamples, ytBlockRatePercent, ytCooldownMinutes } =
-    ADMIN_POLICY_BOUNDS;
+  const { dailyLimit, rpm: rpmBounds, ipRpm: ipRpmBounds } = ADMIN_POLICY_BOUNDS;
 
   const freeAnalyze = parseIntInRange(draft.freeAnalyze, dailyLimit.min, dailyLimit.max);
   if (freeAnalyze === null) errors.freeAnalyze = true;
@@ -117,31 +115,17 @@ const validateDraft = (draft) => {
   const ipRpm = parseIntInRange(draft.ipRpm, ipRpmBounds.min, ipRpmBounds.max);
   if (ipRpm === null) errors.ipRpm = true;
 
-  const windowSec = parseIntInRange(draft.ytWindowSeconds, ytWindowSeconds.min, ytWindowSeconds.max);
-  if (windowSec === null) errors.ytWindowSeconds = true;
-
-  const minSamples = parseIntInRange(draft.ytMinSamples, ytMinSamples.min, ytMinSamples.max);
-  if (minSamples === null) errors.ytMinSamples = true;
-
-  const blockRatePct = parseIntInRange(
-    draft.ytBlockRatePercent,
-    ytBlockRatePercent.min,
-    ytBlockRatePercent.max
-  );
-  if (blockRatePct === null) errors.ytBlockRatePercent = true;
-
-  const cooldownMin = parseIntInRange(
-    draft.ytCooldownMinutes,
-    ytCooldownMinutes.min,
-    ytCooldownMinutes.max
-  );
-  if (cooldownMin === null) errors.ytCooldownMinutes = true;
+  const domainParse = parseBlockedDomainsText(draft.blockedDomainsText);
+  if (domainParse.invalidEntries.length > 0 || domainParse.tooMany) {
+    errors.blockedDomains = true;
+  }
 
   const isValid = Object.keys(errors).length === 0;
 
   return {
     isValid,
     errors,
+    domainParse,
     payload: isValid
       ? {
           serviceMode,
@@ -157,12 +141,7 @@ const validateDraft = (draft) => {
           },
           rpm,
           ipRpm,
-          youtubeCircuit: {
-            windowMs: windowSec * 1000,
-            minSamples,
-            blockRate: Math.round(blockRatePct) / 100,
-            cooldownMs: cooldownMin * 60000,
-          },
+          blockedDomains: domainParse.domains,
         }
       : null,
   };
@@ -196,7 +175,6 @@ const AdminPage = ({ onBack }) => {
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [resettingPolicy, setResettingPolicy] = useState(false);
   const [confirmingResetDefaults, setConfirmingResetDefaults] = useState(false);
-  const [resettingCircuit, setResettingCircuit] = useState(false);
 
   const [usersList, setUsersList] = useState([]);
   const [totalUsers, setTotalUsers] = useState(0);
@@ -381,27 +359,6 @@ const AdminPage = ({ onBack }) => {
     }
   };
 
-  const handleResetCircuit = async () => {
-    if (resettingCircuit) return;
-    setResettingCircuit(true);
-    setBanner(null);
-    try {
-      const res = await resetYoutubeCircuit();
-      setPolicyState((prev) =>
-        prev ? { ...prev, youtubeCircuit: res.youtubeCircuit } : prev
-      );
-      setBanner({ type: "success", text: t("admin.circuitResetSuccess") });
-    } catch (err) {
-      if (err?.status === 403) {
-        setAccessDenied(true);
-      } else {
-        setBanner({ type: "error", text: err?.message || t("admin.saveError") });
-      }
-    } finally {
-      setResettingCircuit(false);
-    }
-  };
-
   const handleSelectUser = async (item) => {
     if (!item?.uid) return;
     setSelectedUser({
@@ -535,14 +492,7 @@ const AdminPage = ({ onBack }) => {
 
   const defaultPolicy = policyState?.defaultPolicy || null;
   const effectivePolicy = policyState?.effectivePolicy || null;
-  const ytCircuit = policyState?.youtubeCircuit || {
-    isOpen: false,
-    circuitOpenUntil: null,
-    recentTotal: 0,
-    recentFailures: 0,
-  };
   const updatedTimeLabel = formatDateTimeLocal(policyState?.updatedAt, language);
-  const circuitOpenUntilLabel = formatResetTimeLocal(ytCircuit.circuitOpenUntil, language);
   const selectedUserResetLabel = selectedUser?.quota?.resetAt
     ? formatResetTimeLocal(selectedUser.quota.resetAt, language) || "00:00 UTC"
     : "";
@@ -971,129 +921,53 @@ const AdminPage = ({ onBack }) => {
                   </div>
                 </section>
 
-                {/* YouTube Circuit Breaker Card */}
+                {/* Domain Opt-Out List Card */}
                 <section className="admin-card">
                   <div className="admin-card-head">
-                    <h2>{t("admin.ytCircuitTitle")}</h2>
-                    <p>{t("admin.ytCircuitDesc")}</p>
-                  </div>
-
-                  <div className={`admin-circuit-status ${ytCircuit.isOpen ? "is-open" : "is-closed"}`}>
-                    <div className="admin-circuit-status-info">
-                      <span className="admin-circuit-badge">
-                        {ytCircuit.isOpen ? t("admin.circuitOpen") : t("admin.circuitClosed")}
-                      </span>
-                      <span className="admin-circuit-samples">
-                        {t("admin.circuitSamples", {
-                          failures: ytCircuit.recentFailures ?? 0,
-                          total: ytCircuit.recentTotal ?? 0,
+                    <div className="admin-domain-header-row">
+                      <h2>{t("admin.blockedDomainsTitle")}</h2>
+                      <span className="admin-domain-count-pill">
+                        {t("admin.blockedDomainsCount", {
+                          count: validation.domainParse.domains.length,
+                          max: ADMIN_POLICY_BOUNDS.blockedDomainsMax,
                         })}
-                        {ytCircuit.isOpen && circuitOpenUntilLabel
-                          ? ` · ${t("admin.circuitOpenUntil", { time: circuitOpenUntilLabel })}`
-                          : ""}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary admin-circuit-reset-btn"
-                      onClick={handleResetCircuit}
-                      disabled={resettingCircuit}
-                    >
-                      {resettingCircuit ? (
-                        <Loader2 size={13} className="animate-spin" />
-                      ) : (
-                        <RotateCcw size={13} />
-                      )}
-                      <span>{t("admin.circuitResetBtn")}</span>
-                    </button>
+                    <p>{t("admin.blockedDomainsDesc")}</p>
                   </div>
 
-                  <div className="admin-two-col-fields">
-                    <label className="admin-field">
-                      <span className="admin-field-label">{t("admin.ytWindowLabel")}</span>
-                      <div className="admin-input-unit">
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min={ADMIN_POLICY_BOUNDS.ytWindowSeconds.min}
-                          max={ADMIN_POLICY_BOUNDS.ytWindowSeconds.max}
-                          step={1}
-                          value={draft.ytWindowSeconds}
-                          onChange={(e) => handleFieldChange("ytWindowSeconds", e.target.value)}
-                          className={validation.errors.ytWindowSeconds ? "is-invalid" : ""}
-                        />
-                        <span className="admin-unit-tag">{t("admin.secondsUnit")}</span>
-                      </div>
-                      <span className="admin-field-default">
-                        {t("admin.defaultValue", {
-                          value: `${Math.round((defaultPolicy?.youtubeCircuit?.windowMs ?? 300000) / 1000)}${t("admin.secondsUnit")}`,
+                  <label className="admin-field">
+                    <span className="admin-field-label">{t("admin.blockedDomainsLabel")}</span>
+                    <textarea
+                      rows={5}
+                      value={draft.blockedDomainsText}
+                      onChange={(e) => handleFieldChange("blockedDomainsText", e.target.value)}
+                      placeholder={t("admin.blockedDomainsPlaceholder")}
+                      className={`admin-domain-textarea ${validation.errors.blockedDomains ? "is-invalid" : ""}`}
+                      spellCheck={false}
+                    />
+                    {validation.domainParse.tooMany && (
+                      <span className="admin-domain-error">
+                        {t("admin.blockedDomainsTooMany", {
+                          max: ADMIN_POLICY_BOUNDS.blockedDomainsMax,
                         })}
                       </span>
-                    </label>
-
-                    <label className="admin-field">
-                      <span className="admin-field-label">{t("admin.ytMinSamplesLabel")}</span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={ADMIN_POLICY_BOUNDS.ytMinSamples.min}
-                        max={ADMIN_POLICY_BOUNDS.ytMinSamples.max}
-                        step={1}
-                        value={draft.ytMinSamples}
-                        onChange={(e) => handleFieldChange("ytMinSamples", e.target.value)}
-                        className={validation.errors.ytMinSamples ? "is-invalid" : ""}
-                      />
-                      <span className="admin-field-default">
-                        {t("admin.defaultValue", {
-                          value: defaultPolicy?.youtubeCircuit?.minSamples ?? 5,
+                    )}
+                    {validation.domainParse.invalidEntries.length > 0 && (
+                      <span className="admin-domain-error">
+                        {t("admin.blockedDomainsInvalid", {
+                          entries: validation.domainParse.invalidEntries.slice(0, 3).join(", "),
                         })}
                       </span>
-                    </label>
-
-                    <label className="admin-field">
-                      <span className="admin-field-label">{t("admin.ytBlockRateLabel")}</span>
-                      <div className="admin-input-unit">
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min={ADMIN_POLICY_BOUNDS.ytBlockRatePercent.min}
-                          max={ADMIN_POLICY_BOUNDS.ytBlockRatePercent.max}
-                          step={1}
-                          value={draft.ytBlockRatePercent}
-                          onChange={(e) => handleFieldChange("ytBlockRatePercent", e.target.value)}
-                          className={validation.errors.ytBlockRatePercent ? "is-invalid" : ""}
-                        />
-                        <span className="admin-unit-tag">{t("admin.percentUnit")}</span>
-                      </div>
-                      <span className="admin-field-default">
-                        {t("admin.defaultValue", {
-                          value: `${Math.round((defaultPolicy?.youtubeCircuit?.blockRate ?? 0.6) * 100)}%`,
-                        })}
-                      </span>
-                    </label>
-
-                    <label className="admin-field">
-                      <span className="admin-field-label">{t("admin.ytCooldownLabel")}</span>
-                      <div className="admin-input-unit">
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min={ADMIN_POLICY_BOUNDS.ytCooldownMinutes.min}
-                          max={ADMIN_POLICY_BOUNDS.ytCooldownMinutes.max}
-                          step={1}
-                          value={draft.ytCooldownMinutes}
-                          onChange={(e) => handleFieldChange("ytCooldownMinutes", e.target.value)}
-                          className={validation.errors.ytCooldownMinutes ? "is-invalid" : ""}
-                        />
-                        <span className="admin-unit-tag">{t("admin.minutesUnit")}</span>
-                      </div>
-                      <span className="admin-field-default">
-                        {t("admin.defaultValue", {
-                          value: `${Math.round((defaultPolicy?.youtubeCircuit?.cooldownMs ?? 900000) / 60000)}${t("admin.minutesUnit")}`,
-                        })}
-                      </span>
-                    </label>
-                  </div>
+                    )}
+                    <span className="admin-field-default">
+                      {t("admin.defaultValue", {
+                        value: Array.isArray(defaultPolicy?.blockedDomains)
+                          ? defaultPolicy.blockedDomains.length
+                          : 0,
+                      })}
+                    </span>
+                  </label>
                 </section>
 
                 {/* Action Footer Bar */}

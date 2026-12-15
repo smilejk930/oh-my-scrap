@@ -5,7 +5,7 @@ React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 
 
 ## Interface
 - `[App.jsx:App]` — `AuthProvider`, `FeedbackProvider`, `ScrapProvider` 내부에 `MainApp`을 감싸는 기본 내보내기(default export) 루트 React 컴포넌트입니다.
-- `[App.jsx:MainApp]` — 공개 약관 경로(`/terms`, `/privacy`) 라우팅, 인증 게이트(로그인 카드 + `<LoginOnboardingPreview />`), 관리자 콘솔 경로(`/admin`, 로그인 후 `<AdminPage />` 렌더링), 공유 URL 주입, `viewMode`/`selectedScrapId`/`isDialogOpen`/`isToolsOpen`/`isProfileOpen`/`legalRoute`/`isAdminRoute`/`legalModalDoc`/`deferredPrompt` 상태, 데스크톱 헤더 액션(프로필 버튼 포함), 모바일 하단 고정 내비게이션(뷰 전환·상단 스크롤·추가 버튼), `LegalPage`·`AdminPage`·`ScrapList`·`AddScrapDialog`·`QuickToolsModal`·`ProfileModal`·`LegalModal` 렌더링을 조율합니다.
+- `[App.jsx:MainApp]` — 공개 약관·봇 정책 경로(`/terms`, `/privacy`, `/bot`) 라우팅, 인증 게이트(로그인 카드 + `<LoginOnboardingPreview />`), 관리자 콘솔 경로(`/admin`, 로그인 후 `<AdminPage />` 렌더링), 공유 URL 주입, `viewMode`/`selectedScrapId`/`isDialogOpen`/`isToolsOpen`/`isProfileOpen`/`legalRoute`/`isAdminRoute`/`legalModalDoc`/`deferredPrompt` 상태, 데스크톱 헤더 액션(프로필 버튼 포함), 모바일 하단 고정 내비게이션(뷰 전환·상단 스크롤·추가 버튼), `LegalPage`·`AdminPage`·`ScrapList`·`AddScrapDialog`·`QuickToolsModal`·`ProfileModal`·`LegalModal` 렌더링을 조율합니다.
 - `[main.jsx:createRoot]` — 번들된 로컬 폰트(`@fontsource/inter`, `@fontsource/newsreader`, `@fontsource/jetbrains-mono`, `@fontsource-variable/noto-serif-kr`)와 `./index.css`를 로드하고 네이티브 Capacitor 환경이 아닌 경우에만 `/sw.js` Service Worker를 등록한 뒤 `#root` DOM 노드에 `<StrictMode>`로 감싼 `<App />`을 마운트하는 애플리케이션 부트스트랩 진입점입니다.
 - [components](./components/README.md) — 스크랩 추가·재분석·비동기 상태 표시/재시도·Ask AI·퀵 도구·프로필·이용약관/개인정보처리방침·관리자 콘솔(`/admin`), 로그인 온보딩 프리뷰, 리스트/카드 뷰, 스마트 요약, 상세 편집 패널, 타임캡슐 배너를 제공합니다.
 - [context](./context/README.md) — 인증 상태·사용자 설정·AI 쿼터·인앱 계정 탈퇴 프로바이더(`AuthProvider`, `useAuth`), 커스텀 토스트·확인 모달 프로바이더(`FeedbackProvider`, `useFeedback`), 그리고 캐시·증분 동기화·낙관적 변이 프로바이더(`ScrapProvider`, `useScraps`)입니다.
@@ -15,7 +15,7 @@ React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 
 - [utils](./utils/README.md) — 프로필 이미지 압축(`profileImage.js`), 스크린샷 압축(`scrapImage.js`), 다국어 검색·점수화·하이라이트(`scrapSearch.js`), 외부 링크 오픈 추상화(`externalLink.js`), 비동기 상태 판별(`scrapStatus.js`) 유틸리티입니다.
 
 ## Invariants
-- `[App.jsx:MainApp]` — `/terms` 및 `/privacy` 경로일 때는 비로그인 상태에서도 `<LegalPage />`를 우선 렌더링하며, 그 외 `!user` 상태일 때는 Google 로그인 카드와 도메인별 AI 요약 샘플 온보딩 프리뷰(`<LoginOnboardingPreview />`)만 렌더링되어(로그인 전 언어 전환기, 약관/개인정보처리방침 링크, 대기 중인 공유 링크/스크린샷 안내 배지 노출) 로그인 전까지 보관함·관리자 콘솔(`/admin`) 및 모달에 접근할 수 없습니다. 로그인 후 `/admin` 경로일 때는 `<AdminPage />`를 렌더링하고, 뒤로 돌아갈 때 `refreshAiQuota()`로 최신 정책·플랜 상태를 동기화합니다.
+- `[App.jsx:MainApp]` — `/terms`, `/privacy`, `/bot` 경로일 때는 비로그인 상태에서도 `<LegalPage />`를 우선 렌더링하며, 그 외 `!user` 상태일 때는 Google 로그인 카드와 도메인별 AI 요약 샘플 온보딩 프리뷰(`<LoginOnboardingPreview />`)만 렌더링되어(로그인 전 언어 전환기, 약관/개인정보/봇 정책 링크, 대기 중인 공유 링크/스크린샷 안내 배지 노출) 로그인 전까지 보관함·관리자 콘솔(`/admin`) 및 모달에 접근할 수 없습니다. 로그인 후 `/admin` 경로일 때는 `<AdminPage />`를 렌더링하고, 뒤로 돌아갈 때 `refreshAiQuota()`로 최신 정책·플랜 상태를 동기화합니다.
 - `[App.jsx:getInitialPendingShare]` — `/share-target` 또는 `?addUrl=`/`?url=`/`?text=`/`?title=`/`?sharedImage=1` 파라미터에서 `[scraper.js:extractSharePayload]`로 URL과 동반 제목·설명 텍스트를 추출해 `sessionStorage`(`oms_pending_share_url`, `oms_pending_share_meta`, `oms_pending_share_image`)에 보관하고, `sharedImage=1`일 때는 Cache Storage(`oms-share-target-v1`)의 공유 이미지를 비동기 복원해 로그인 직후 `AddScrapDialog`에 자동 주입합니다(`/share-target` 또는 공유 파라미터 유입 시 `cameFromUrlParams: true`).
 - `[App.jsx:MainApp]` — `viewMode` 상태는 `"list"`로 초기화되며 `"list"`와 `"card"` 사이에서 전환됩니다.
 - `[App.jsx:handleScrollToTop]` — `prefers-reduced-motion` 미디어 쿼리를 확인해 `window`와 `mainContentRef.current` 스크롤을 최상단으로 이동합니다.

@@ -27,6 +27,7 @@ const getLegalRouteFromPath = () => {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/privacy") return "privacy";
   if (path === "/terms") return "terms";
+  if (path === "/bot") return "bot";
   return null;
 };
 
@@ -203,12 +204,14 @@ const MainApp = () => {
   }, []);
 
   const navigateToLegalPage = useCallback((docType) => {
-    const nextPath = docType === "terms" ? "/terms" : "/privacy";
+    const resolvedDoc =
+      docType === "terms" ? "terms" : docType === "bot" ? "bot" : "privacy";
+    const nextPath = `/${resolvedDoc}`;
     if (typeof window !== "undefined" && window.location.pathname !== nextPath) {
       window.history.pushState({}, "", nextPath);
     }
     setIsAdminRoute(false);
-    setLegalRoute(docType === "terms" ? "terms" : "privacy");
+    setLegalRoute(resolvedDoc);
   }, []);
 
   const closeLegalPage = useCallback(() => {
@@ -421,6 +424,19 @@ const MainApp = () => {
                   }}
                 >
                   {t("legal.privacy")}
+                </a>
+                <span className="login-legal-dot" aria-hidden="true">·</span>
+                <a
+                  href="/bot"
+                  className="login-legal-link"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      navigateToLegalPage("bot");
+                    }
+                  }}
+                >
+                  {t("legal.botPolicy")}
                 </a>
               </nav>
               <p className="login-legal">Created by smilejk930</p>

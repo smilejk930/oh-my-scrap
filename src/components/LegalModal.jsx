@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, X, ShieldCheck, FileText } from "lucide-react";
+import { ArrowLeft, X, ShieldCheck, FileText, Bot } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
 import { getLegalDocument } from "../i18n/legalContent";
 import { getOrderedLanguageOptions } from "../i18n/translations";
@@ -17,6 +17,11 @@ const LegalDocumentSections = ({ doc }) => (
         {section.paragraphs.map((p, idx) => (
           <p key={idx}>{p}</p>
         ))}
+        {section.codeBlock && (
+          <pre className="legal-code-block">
+            <code>{section.codeBlock}</code>
+          </pre>
+        )}
       </section>
     ))}
   </div>
@@ -62,6 +67,16 @@ export const LegalPage = ({ docType = "privacy", onSwitchDoc, onBack }) => {
               >
                 <ShieldCheck size={13} />
                 <span>{t("legal.privacy")}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={docType === "bot"}
+                className={`legal-doc-tab ${docType === "bot" ? "active" : ""}`}
+                onClick={() => onSwitchDoc("bot")}
+              >
+                <Bot size={13} />
+                <span>{t("legal.botPolicy")}</span>
               </button>
             </div>
 
@@ -157,6 +172,16 @@ export const LegalModal = ({ docType = "privacy", onSwitchDoc, onClose }) => {
           >
             <ShieldCheck size={13} />
             <span>{t("legal.privacy")}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={docType === "bot"}
+            className={`legal-doc-tab ${docType === "bot" ? "active" : ""}`}
+            onClick={() => onSwitchDoc("bot")}
+          >
+            <Bot size={13} />
+            <span>{t("legal.botPolicy")}</span>
           </button>
         </div>
 

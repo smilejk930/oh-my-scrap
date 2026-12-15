@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck, Shield } from "lucide-react";
+import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck, Shield, Bot } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
@@ -625,6 +625,15 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
             >
               <ShieldCheck size={12} aria-hidden="true" />
               <span>{t("legal.privacy")}</span>
+            </button>
+            <button
+              type="button"
+              className="legal-inline-link"
+              onClick={() => onOpenLegal("bot")}
+              disabled={isBusy}
+            >
+              <Bot size={12} aria-hidden="true" />
+              <span>{t("legal.botPolicy")}</span>
             </button>
           </div>
         )}
