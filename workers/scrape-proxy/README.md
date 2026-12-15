@@ -46,8 +46,8 @@
 - `POST /scrap-chat`: (인증 필요) `{ scrap, message, actionChipId?, history?, language }` 기반 단일 스크랩 상세 심층 대화 및 노트 삽입 스니펫(`noteSnippet`) 반환 (`{ answer, noteSnippet, followUpSuggestions, quota? }`, `ask` 쿼터 사용 및 `scrap_chat` 메트릭 기록)
 - `POST /spaces/classify`: (인증 필요) `{ spaces, scraps, language }` 기반 미분류 스크랩(최대 40건) 기존 공간 배정 및 새 공간(최대 3개) 제안 반환 (`{ assignments, newSpaceSuggestions, quota? }`)
 - `POST /spaces/synthesize`: (인증 필요) `{ space, presetType, customInstruction?, scraps, language }` 기반 5종 프리셋 2차 가공 인사이트 생성(최대 30건·45,000자 비례 패킹, `ask` 쿼터 사용·실패 시 환불 및 `space_synthesize` 메트릭 기록)
-- `POST /telemetry/events`: (인증 필요) `{ events }` 화이트리스트(`ALLOWED_CLIENT_METRIC_EVENTS`, 1~20건) 클라이언트 전환/재사용 비콘 수신 (`202 Accepted`)
-- `POST /telemetry/public`: (Strict Origin + 20 RPM IP 제한, 비인증 허용) `/s/:shareId` 열람 비콘(`event: "public_share_viewed"`, 유효 `shareId`) 수신 (`202 Accepted`)
+- `POST /telemetry/events`: (인증 필요 + 격리 `ip-tel:` 60 RPM IP 제한) `{ events }` 화이트리스트(`ALLOWED_CLIENT_METRIC_EVENTS`, 1~20건) 클라이언트 전환/재사용 비콘 수신 (`202 Accepted`)
+- `POST /telemetry/public`: (Strict Origin + 격리 `ip-pub:` 20 RPM IP 제한, 비인증 허용) `/s/:shareId` 열람 비콘(`event: "public_share_viewed"`, 유효 `shareId`) 수신 (`202 Accepted`)
 - `GET /admin/metrics?days=7|14|30`: (관리자 인증 필요) `QuotaGuard` `metrics:global` SQLite 테이블(90일 롤링 보존)에서 14일/선택 기간별 KPI, 기능별 호출·지연·재사용률, `space_synthesize` 분포 및 전환 퍼널 집계 반환
 - 허용되지 않은 HTTP 메서드는 `405 Method Not Allowed`를 반환합니다.
 
