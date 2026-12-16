@@ -11,6 +11,7 @@ import {
 } from "../utils/scrapSearch";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
 import { subscribeSpaceArtifacts } from "../services/spaceArtifacts";
+import { trackEvent } from "../services/telemetry";
 import { MIN_READY_SCRAPS_FOR_SYNTHESIZE } from "../utils/spaceSynthesizePresets";
 import ScrapItem from "./ScrapItem";
 import ScrapDetailPane from "./ScrapDetailPane";
@@ -94,6 +95,29 @@ const ScrapList = ({
   const [mobileExpandedId, setMobileExpandedId] = useState(null);
   const [mobileFocusTick, setMobileFocusTick] = useState(0);
   const prevMobileExpandedIdRef = useRef(null);
+  const lastTrackedQueryRef = useRef("");
+
+  useEffect(() => {
+    const normalized = searchTerm.trim().toLowerCase();
+    if (!normalized) {
+      lastTrackedQueryRef.current = "";
+      return undefined;
+    }
+    if (normalized === lastTrackedQueryRef.current) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      lastTrackedQueryRef.current = normalized;
+      const hasFilter = Boolean(
+        selectedTag ||
+          filterDate !== "all" ||
+          statusFilter !== "all" ||
+          activeSpaceFilter !== "all"
+      );
+      trackEvent("archive_searched", { subKey: hasFilter ? "filtered" : "text" });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [searchTerm, selectedTag, filterDate, statusFilter, activeSpaceFilter]);
   const forceMobileScrollIdRef = useRef(null);
   const mobileFilterAnchorRef = useRef(null);
 

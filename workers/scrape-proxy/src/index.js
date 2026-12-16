@@ -24,6 +24,25 @@ import {
   parseRobotsTxt,
   validateBlockedDomainsInput,
 } from "./compliance.js";
+import {
+  ALLOWED_PLANS,
+  SHARE_ID_REGEX,
+  UID_HASH_REGEX,
+  parseMetricsDaysParam,
+  parseEmailList,
+  isAdminUser,
+  logWorkerEvent,
+  evaluateTelemetryEventsGate,
+  hashMetricUid,
+  dispatchMetricEvents,
+  ensureMetricsSchema,
+  runCohortsBackfillTx,
+  pruneExpiredMetrics,
+  recordMetricsBatch,
+  wipeUserMetrics,
+  lookupDirectoryUidsByEmails,
+  buildMetricsSummary,
+} from "./metrics.js";
 
 /**
  * oh-my-scrap 전용 Cloudflare Workers 백엔드/스크래핑 프록시 서버
@@ -219,25 +238,6 @@ const getGoogleSecureTokenJwks = async (forceRefresh = false) => {
   }
   jwksCache = { keysByKid, fetchedAt: now };
   return keysByKid;
-};
-
-const parseEmailList = (rawValue) => {
-  if (typeof rawValue !== "string" || !rawValue.trim()) return new Set();
-  return new Set(
-    rawValue
-      .split(",")
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean)
-  );
-};
-
-const isAdminUser = (authResult, env) => {
-  if (!authResult?.ok || authResult.emailVerified !== true || !authResult.email) {
-    return false;
-  }
-  const adminEmails = parseEmailList(env?.ADMIN_EMAILS);
-  if (adminEmails.size === 0) return false;
-  return adminEmails.has(authResult.email.trim().toLowerCase());
 };
 
 const requireAdmin = (authResult, env, corsHeaders) => {
@@ -908,7 +908,6 @@ export class GeminiRelay extends DurableObject {
 }
 
 const ALLOWED_SERVICE_MODES = new Set(["free_open", "freemium", "paid_only"]);
-const ALLOWED_PLANS = new Set(["free", "pro"]);
 const ALLOWED_THINKING_LEVELS = new Set(["low", "medium", "high", "xhigh"]);
 const DEFAULT_THINKING_LEVEL = "low";
 const THINKING_TIMEOUT_BONUS_MS = { low: 0, medium: 10000, high: 25000, xhigh: 35000 };
@@ -916,88 +915,7 @@ const MAX_GEMINI_TIMEOUT_MS = 85000;
 const UID_PARAM_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
 const POLICY_CACHE_TTL_MS = 60 * 1000;
 const DIRECTORY_TOUCH_TTL_MS = 5 * 60 * 1000;
-
-const ALLOWED_SERVER_METRIC_EVENTS = new Set([
-  "scrap_ingest",
-  "space_auto_match",
-  "archive_ask",
-  "scrap_chat",
-  "space_classify",
-  "space_synthesize",
-  "quota_exceeded",
-]);
-const ALLOWED_CLIENT_METRIC_EVENTS = new Set([
-  "scrap_detail_opened",
-  "chat_saved_to_note",
-  "chat_copied",
-  "space_created",
-  "space_suggestion_accepted",
-  "space_suggestion_dismissed",
-  "space_batch_applied",
-  "artifact_saved",
-  "artifact_reopened",
-  "artifact_copied",
-  "share_published",
-  "share_refreshed",
-  "share_revoked",
-  "public_share_cloned",
-]);
-const ALLOWED_PUBLIC_METRIC_EVENTS = new Set(["public_share_viewed"]);
-const ALLOWED_METRIC_EVENTS = new Set([
-  ...ALLOWED_SERVER_METRIC_EVENTS,
-  ...ALLOWED_CLIENT_METRIC_EVENTS,
-  ...ALLOWED_PUBLIC_METRIC_EVENTS,
-]);
-const SHARE_ID_REGEX = /^[A-Za-z0-9_-]{16,64}$/;
-const ALLOWED_METRIC_OUTCOMES = new Set(["ok", "error", "blocked", "skip_ai"]);
-const METRIC_SUBKEY_REGEX = /^[a-z0-9_-]{0,40}$/;
 const ACTION_CHIP_ID_REGEX = /^[a-z0-9_]{1,40}$/;
-const UID_HASH_REGEX = /^[a-f0-9]{16,64}$/;
-// 보관 정책: metric_daily_totals·metric_cohort_retention(uid 없는 집계)은 무기한 보관합니다.
-// uid_hash가 포함된 metric_user_daily는 90일, metric_user_cohort는 마지막 활동 후 400일 뒤 삭제합니다.
-const METRIC_USER_DAILY_RETENTION_DAYS = 90;
-const METRIC_COHORT_USER_INACTIVE_DAYS = 400;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const parseUtcDayKeyMs = (dayKey) => {
-  const [y, m, d] = String(dayKey).split("-").map(Number);
-  return Date.UTC(y, m - 1, d);
-};
-
-/** UTC 날짜 키(YYYY-MM-DD)가 속한 ISO 주의 월요일 날짜 키를 반환합니다. */
-const getUtcWeekStartKey = (dayKey) => {
-  const ms = parseUtcDayKeyMs(dayKey);
-  const daysSinceMonday = (new Date(ms).getUTCDay() + 6) % 7;
-  return new Date(ms - daysSinceMonday * DAY_MS).toISOString().slice(0, 10);
-};
-
-const getCohortOffsets = (cohortDayKey, dayKey) => {
-  const weekOffset = Math.round(
-    (parseUtcDayKeyMs(getUtcWeekStartKey(dayKey)) -
-      parseUtcDayKeyMs(getUtcWeekStartKey(cohortDayKey))) /
-      (7 * DAY_MS)
-  );
-  const [cy, cm] = cohortDayKey.split("-").map(Number);
-  const [y, m] = dayKey.split("-").map(Number);
-  return { weekOffset, monthOffset: (y - cy) * 12 + (m - cm) };
-};
-const SUMMARY_FEATURE_EVENTS = [
-  "scrap_ingest",
-  "archive_ask",
-  "scrap_chat",
-  "space_auto_match",
-  "space_classify",
-  "space_synthesize",
-  "scrap_detail_opened",
-  "chat_saved_to_note",
-  "chat_copied",
-  "space_suggestion_accepted",
-  "space_suggestion_dismissed",
-  "artifact_saved",
-  "artifact_reopened",
-  "public_share_viewed",
-  "public_share_cloned",
-];
 
 const normalizeThinkingLevel = (rawValue, fallback = DEFAULT_THINKING_LEVEL) => {
   if (typeof rawValue !== "string") return fallback;
@@ -1194,11 +1112,6 @@ const mergePolicyOverride = (basePolicy, overrideObj) => {
   return next;
 };
 
-const getUtcDateOffsetKey = (nowMs = Date.now(), offsetDays = 0) => {
-  const date = new Date(nowMs - offsetDays * 24 * 60 * 60 * 1000);
-  return date.toISOString().slice(0, 10);
-};
-
 const getUtcDayInfo = (nowMs = Date.now()) => {
   const nowDate = new Date(nowMs);
   const dayKey = nowDate.toISOString().slice(0, 10);
@@ -1219,84 +1132,11 @@ const getUtcDayInfo = (nowMs = Date.now()) => {
   };
 };
 
-const hashMetricUid = async (uid, env) => {
-  const cleanUid = typeof uid === "string" ? uid.trim() : "";
-  if (!cleanUid) return "";
-  const salt = String(env?.METRICS_HASH_SALT || env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`${cleanUid}:${salt}`)
-  );
-  const bytes = new Uint8Array(digest);
-  let hex = "";
-  for (let i = 0; i < 16; i += 1) {
-    hex += bytes[i].toString(16).padStart(2, "0");
-  }
-  return hex;
-};
-
-const recordMetricEvents = (env, ctx, events = []) => {
-  if (!Array.isArray(events) || events.length === 0) return Promise.resolve();
-
-  const workPromise = (async () => {
-    const uidHashCache = new Map();
-    const prepared = [];
-
-    for (const raw of events.slice(0, 50)) {
-      const eventName = typeof raw?.eventName === "string" ? raw.eventName.trim() : "";
-      if (!ALLOWED_METRIC_EVENTS.has(eventName)) continue;
-      const rawSubKey = typeof raw?.subKey === "string" ? raw.subKey.trim().toLowerCase() : "";
-      const subKey = METRIC_SUBKEY_REGEX.test(rawSubKey) ? rawSubKey : "";
-      const outcome = ALLOWED_METRIC_OUTCOMES.has(raw?.outcome) ? raw.outcome : "ok";
-      const rawLatency = Number(raw?.latencyMs);
-      const latencyMs =
-        Number.isFinite(rawLatency) && rawLatency > 0 ? Math.min(300000, Math.round(rawLatency)) : 0;
-      const plan = ALLOWED_PLANS.has(raw?.plan) ? raw.plan : "free";
-      const rawUid = typeof raw?.uid === "string" ? raw.uid.trim() : "";
-
-      let uidHash = "";
-      if (rawUid) {
-        if (uidHashCache.has(rawUid)) {
-          uidHash = uidHashCache.get(rawUid);
-        } else {
-          uidHash = await hashMetricUid(rawUid, env);
-          uidHashCache.set(rawUid, uidHash);
-        }
-      }
-
-      if (ALLOWED_SERVER_METRIC_EVENTS.has(eventName)) {
-        console.log(
-          JSON.stringify({
-            type: "ai_metric",
-            event: eventName,
-            subKey,
-            outcome,
-            latencyMs,
-            plan,
-          })
-        );
-      }
-
-      prepared.push({ eventName, subKey, outcome, latencyMs, uidHash, plan });
-    }
-
-    if (prepared.length === 0 || !env?.QUOTA_GUARD) return;
-
-    const stub = getQuotaStub(env, "metrics:global");
-    await stub.fetch("https://quota-guard.internal/metrics/record", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ events: prepared }),
-      signal: AbortSignal.timeout(2500),
-    });
-  })().catch(() => {});
-
-  if (typeof ctx?.waitUntil === "function") {
-    ctx.waitUntil(workPromise);
-    return Promise.resolve();
-  }
-  return workPromise;
-};
+const recordMetricEvents = (env, ctx, events = [], options = {}) =>
+  dispatchMetricEvents(env, ctx, events, {
+    ...options,
+    getQuotaStub,
+  });
 
 const getQuotaStub = (env, name) => {
   if (!env?.QUOTA_GUARD) return null;
@@ -1374,13 +1214,9 @@ export class QuotaGuard extends DurableObject {
     this.sql = ctx.storage.sql;
     this.policyRecordCache = null;
     this.lastMetricPruneMs = 0;
-    this.cohortBackfillChecked = false;
+    this.cohortBackfillDone = false;
+    this.cohortBackfillPromise = null;
     this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS policy_config (
-        key TEXT PRIMARY KEY,
-        value_json TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
       CREATE TABLE IF NOT EXISTS yt_transcript_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts_ms INTEGER NOT NULL,
@@ -1414,116 +1250,81 @@ export class QuotaGuard extends DurableObject {
         last_seen_at INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL DEFAULT 0
       );
-      CREATE TABLE IF NOT EXISTS metric_daily_totals (
-        day_key TEXT NOT NULL,
-        event_name TEXT NOT NULL,
-        sub_key TEXT NOT NULL DEFAULT '',
-        outcome TEXT NOT NULL DEFAULT 'ok',
-        count INTEGER NOT NULL DEFAULT 0,
-        total_latency_ms INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (day_key, event_name, sub_key, outcome)
-      );
-      CREATE TABLE IF NOT EXISTS metric_user_daily (
-        day_key TEXT NOT NULL,
-        uid_hash TEXT NOT NULL,
-        event_name TEXT NOT NULL,
-        plan TEXT NOT NULL DEFAULT 'free',
-        count INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (day_key, uid_hash, event_name)
-      );
-      CREATE INDEX IF NOT EXISTS idx_metric_user_daily_uid ON metric_user_daily (uid_hash, day_key);
-      CREATE INDEX IF NOT EXISTS idx_metric_user_daily_event ON metric_user_daily (event_name, day_key);
-      CREATE TABLE IF NOT EXISTS metric_user_cohort (
-        uid_hash TEXT PRIMARY KEY,
-        cohort_day TEXT NOT NULL,
-        last_seen_day TEXT NOT NULL,
-        last_week_offset INTEGER NOT NULL DEFAULT -1,
-        last_month_offset INTEGER NOT NULL DEFAULT -1
-      );
-      CREATE INDEX IF NOT EXISTS idx_metric_user_cohort_seen ON metric_user_cohort (last_seen_day);
-      CREATE TABLE IF NOT EXISTS metric_cohort_retention (
-        period TEXT NOT NULL,
-        cohort_key TEXT NOT NULL,
-        period_offset INTEGER NOT NULL,
-        active_users INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (period, cohort_key, period_offset)
-      );
     `);
+    ensureMetricsSchema({
+      sql: this.sql,
+      transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
+    });
   }
 
-  /**
-   * 사용자의 활동일을 주별·월별 코호트 리텐션 집계(metric_cohort_retention)에 반영합니다.
-   * metric_user_cohort의 마지막 반영 오프셋으로 같은 주/월 중복 집계를 방지합니다.
-   */
-  applyCohortActivity(uidHash, dayKey) {
-    let row = this.sql
-      .exec(
-        "SELECT cohort_day, last_seen_day, last_week_offset, last_month_offset FROM metric_user_cohort WHERE uid_hash = ?",
-        uidHash
-      )
-      .toArray()[0];
-    if (!row) {
-      row = { cohort_day: dayKey, last_seen_day: dayKey, last_week_offset: -1, last_month_offset: -1 };
-      this.sql.exec(
-        "INSERT INTO metric_user_cohort (uid_hash, cohort_day, last_seen_day, last_week_offset, last_month_offset) VALUES (?, ?, ?, -1, -1)",
-        uidHash,
-        dayKey,
-        dayKey
-      );
+  async ensureCohortsBackfilled() {
+    if (this.cohortBackfillDone) return;
+    if (this.cohortBackfillPromise) {
+      await this.cohortBackfillPromise;
+      return;
     }
 
-    const cohortDay = row.cohort_day;
-    const { weekOffset, monthOffset } = getCohortOffsets(cohortDay, dayKey);
-    let lastWeek = Number(row.last_week_offset);
-    let lastMonth = Number(row.last_month_offset);
-    const bump = (period, cohortKey, offset) => {
-      this.sql.exec(
-        `INSERT INTO metric_cohort_retention (period, cohort_key, period_offset, active_users)
-         VALUES (?, ?, ?, 1)
-         ON CONFLICT(period, cohort_key, period_offset) DO UPDATE SET
-           active_users = metric_cohort_retention.active_users + 1`,
-        period,
-        cohortKey,
-        offset
-      );
-    };
-    if (weekOffset > lastWeek) {
-      bump("week", getUtcWeekStartKey(cohortDay), weekOffset);
-      lastWeek = weekOffset;
-    }
-    if (monthOffset > lastMonth) {
-      bump("month", cohortDay.slice(0, 7), monthOffset);
-      lastMonth = monthOffset;
-    }
-    const lastSeen = dayKey > row.last_seen_day ? dayKey : row.last_seen_day;
-    this.sql.exec(
-      "UPDATE metric_user_cohort SET last_seen_day = ?, last_week_offset = ?, last_month_offset = ? WHERE uid_hash = ?",
-      lastSeen,
-      lastWeek,
-      lastMonth,
-      uidHash
-    );
-  }
-
-  /**
-   * 코호트 테이블 도입 이전에 쌓인 metric_user_daily(최근 90일)로 코호트 집계를 1회 백필합니다.
-   */
-  backfillCohortsIfNeeded() {
-    if (this.cohortBackfillChecked) return;
-    this.cohortBackfillChecked = true;
-    const hasCohort = this.sql.exec("SELECT 1 FROM metric_user_cohort LIMIT 1").toArray().length > 0;
-    if (hasCohort) return;
-    const rows = this.sql
-      .exec(
-        "SELECT uid_hash, day_key FROM metric_user_daily GROUP BY uid_hash, day_key ORDER BY uid_hash, day_key"
-      )
+    const existingMarker = this.sql
+      .exec("SELECT 1 FROM policy_config WHERE key = 'metrics_cohort_backfill_v2' LIMIT 1")
       .toArray();
-    for (const r of rows) {
-      if (UID_HASH_REGEX.test(r.uid_hash)) {
-        this.applyCohortActivity(r.uid_hash, r.day_key);
-      }
+    if (existingMarker.length > 0) {
+      this.cohortBackfillDone = true;
+      return;
     }
+
+    this.cohortBackfillPromise = (async () => {
+      try {
+        const adminUidHashes = new Set();
+        const adminEmails = Array.from(parseEmailList(this.env?.ADMIN_EMAILS));
+        if (adminEmails.length > 0 && this.env?.QUOTA_GUARD) {
+          let lookupRes;
+          try {
+            const policyStub = getQuotaStub(this.env, "policy:global");
+            lookupRes = await policyStub.fetch("https://quota-guard.internal/directory/uids-by-emails", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ emails: adminEmails }),
+              signal: AbortSignal.timeout(2500),
+            });
+          } catch (err) {
+            logWorkerEvent("error", "cohort_backfill_admin_lookup_error", {
+              status: err?.status || 0,
+              message: err?.message || String(err),
+            });
+            return;
+          }
+
+          if (!lookupRes.ok) {
+            logWorkerEvent("error", "cohort_backfill_admin_lookup_error", {
+              status: lookupRes.status,
+              message: `HTTP ${lookupRes.status}`,
+            });
+            return;
+          }
+
+          const lookupJson = await lookupRes.json().catch(() => null);
+          const uids = Array.isArray(lookupJson?.uids) ? lookupJson.uids : [];
+          for (const uid of uids) {
+            const h = await hashMetricUid(uid, this.env);
+            if (UID_HASH_REGEX.test(h)) {
+              adminUidHashes.add(h);
+            }
+          }
+        }
+
+        runCohortsBackfillTx({
+          sql: this.sql,
+          transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
+          adminUidHashes,
+          now: Date.now(),
+        });
+        this.cohortBackfillDone = true;
+      } finally {
+        this.cohortBackfillPromise = null;
+      }
+    })();
+
+    await this.cohortBackfillPromise;
   }
 
   readPolicyRecord() {
@@ -2117,6 +1918,12 @@ export class QuotaGuard extends DurableObject {
       );
     }
 
+    if (reqUrl.pathname === "/directory/uids-by-emails" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const uids = lookupDirectoryUidsByEmails(this.sql, body?.emails);
+      return jsonResponse({ uids }, 200);
+    }
+
     if (reqUrl.pathname === "/directory/user" && request.method === "DELETE") {
       const uid = (reqUrl.searchParams.get("uid") || "").trim();
       if (UID_PARAM_REGEX.test(uid)) {
@@ -2135,430 +1942,35 @@ export class QuotaGuard extends DurableObject {
     if (reqUrl.pathname === "/metrics/record" && request.method === "POST") {
       const body = await request.json().catch(() => null);
       const rawEvents = Array.isArray(body?.events) ? body.events.slice(0, 50) : [];
-      const dayKey = getUtcDateOffsetKey(now, 0);
 
-      this.backfillCohortsIfNeeded();
+      await this.ensureCohortsBackfilled();
 
       if (now - this.lastMetricPruneMs > 3600000) {
-        // metric_daily_totals·metric_cohort_retention은 무기한 보관하며, uid_hash 포함 테이블만 정리합니다.
-        const userDailyCutoff = getUtcDateOffsetKey(now, METRIC_USER_DAILY_RETENTION_DAYS);
-        const cohortUserCutoff = getUtcDateOffsetKey(now, METRIC_COHORT_USER_INACTIVE_DAYS);
-        this.sql.exec("DELETE FROM metric_user_daily WHERE day_key < ?", userDailyCutoff);
-        this.sql.exec("DELETE FROM metric_user_cohort WHERE last_seen_day < ?", cohortUserCutoff);
+        pruneExpiredMetrics(this.sql, now);
         this.lastMetricPruneMs = now;
       }
 
-      const cohortTouched = new Set();
-      let recorded = 0;
-      for (const ev of rawEvents) {
-        const eventName = typeof ev?.eventName === "string" ? ev.eventName.trim() : "";
-        if (!ALLOWED_METRIC_EVENTS.has(eventName)) continue;
-        const rawSubKey = typeof ev?.subKey === "string" ? ev.subKey.trim().toLowerCase() : "";
-        const subKey = METRIC_SUBKEY_REGEX.test(rawSubKey) ? rawSubKey : "";
-        const outcome = ALLOWED_METRIC_OUTCOMES.has(ev?.outcome) ? ev.outcome : "ok";
-        const rawLatency = Number(ev?.latencyMs);
-        const latencyMs =
-          Number.isFinite(rawLatency) && rawLatency > 0
-            ? Math.min(300000, Math.round(rawLatency))
-            : 0;
-        const uidHash = typeof ev?.uidHash === "string" ? ev.uidHash.trim() : "";
-        const plan = ALLOWED_PLANS.has(ev?.plan) ? ev.plan : "free";
-
-        this.sql.exec(
-          `INSERT INTO metric_daily_totals (day_key, event_name, sub_key, outcome, count, total_latency_ms, updated_at)
-           VALUES (?, ?, ?, ?, 1, ?, ?)
-           ON CONFLICT(day_key, event_name, sub_key, outcome) DO UPDATE SET
-             count = metric_daily_totals.count + 1,
-             total_latency_ms = metric_daily_totals.total_latency_ms + excluded.total_latency_ms,
-             updated_at = excluded.updated_at`,
-          dayKey,
-          eventName,
-          subKey,
-          outcome,
-          latencyMs,
-          now
-        );
-
-        if (UID_HASH_REGEX.test(uidHash)) {
-          this.sql.exec(
-            `INSERT INTO metric_user_daily (day_key, uid_hash, event_name, plan, count)
-             VALUES (?, ?, ?, ?, 1)
-             ON CONFLICT(day_key, uid_hash, event_name) DO UPDATE SET
-               count = metric_user_daily.count + 1,
-               plan = CASE WHEN excluded.plan IN ('free', 'pro') THEN excluded.plan ELSE metric_user_daily.plan END`,
-            dayKey,
-            uidHash,
-            eventName,
-            plan
-          );
-          if (!cohortTouched.has(uidHash)) {
-            cohortTouched.add(uidHash);
-            this.applyCohortActivity(uidHash, dayKey);
-          }
-        }
-
-        recorded += 1;
-      }
-
+      const recorded = recordMetricsBatch({ sql: this.sql, rawEvents, now });
       return jsonResponse({ ok: true, recorded }, 200);
     }
 
     if (reqUrl.pathname === "/metrics/wipe-user" && request.method === "DELETE") {
       const uidHash = (reqUrl.searchParams.get("uidHash") || "").trim();
-      if (UID_HASH_REGEX.test(uidHash)) {
-        this.sql.exec("DELETE FROM metric_user_daily WHERE uid_hash = ?", uidHash);
-        this.sql.exec("DELETE FROM metric_user_cohort WHERE uid_hash = ?", uidHash);
-      }
+      wipeUserMetrics(this.sql, uidHash);
       return jsonResponse({ ok: true }, 200);
     }
 
     if (reqUrl.pathname === "/metrics/summary" && request.method === "GET") {
-      const rawDays = Number(reqUrl.searchParams.get("days"));
-      const days = rawDays === 7 || rawDays === 14 || rawDays === 30 ? rawDays : 14;
-      const untilDayKey = getUtcDateOffsetKey(now, 0);
-      const sinceDayKey = getUtcDateOffsetKey(now, days - 1);
-      const since14dKey = getUtcDateOffsetKey(now, 13);
-
-      const totalsRows = this.sql
-        .exec(
-          `SELECT
-             event_name,
-             COALESCE(SUM(count), 0) AS total_calls,
-             COALESCE(SUM(CASE WHEN outcome = 'ok' THEN count ELSE 0 END), 0) AS ok_calls,
-             COALESCE(SUM(CASE WHEN outcome = 'error' THEN count ELSE 0 END), 0) AS error_calls,
-             COALESCE(SUM(CASE WHEN outcome = 'ok' THEN total_latency_ms ELSE 0 END), 0) AS ok_latency_ms
-           FROM metric_daily_totals
-           WHERE day_key >= ? AND day_key <= ?
-           GROUP BY event_name`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-
-      const totalsByEvent = new Map();
-      for (const r of totalsRows) {
-        totalsByEvent.set(r.event_name, {
-          totalCalls: Number(r.total_calls) || 0,
-          okCalls: Number(r.ok_calls) || 0,
-          errorCalls: Number(r.error_calls) || 0,
-          okLatencyMs: Number(r.ok_latency_ms) || 0,
-        });
-      }
-
-      const userStatsRows = this.sql
-        .exec(
-          `SELECT
-             event_name,
-             COUNT(*) AS unique_users,
-             COALESCE(SUM(CASE WHEN active_days >= 2 THEN 1 ELSE 0 END), 0) AS repeat_users,
-             COALESCE(SUM(CASE WHEN max_daily_count >= 2 THEN 1 ELSE 0 END), 0) AS same_day_multi_users
-           FROM (
-             SELECT
-               event_name,
-               uid_hash,
-               COUNT(DISTINCT day_key) AS active_days,
-               MAX(count) AS max_daily_count
-             FROM metric_user_daily
-             WHERE day_key >= ? AND day_key <= ?
-             GROUP BY event_name, uid_hash
-           )
-           GROUP BY event_name`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-
-      const userStatsByEvent = new Map();
-      for (const r of userStatsRows) {
-        userStatsByEvent.set(r.event_name, {
-          uniqueUsers: Number(r.unique_users) || 0,
-          repeatUsers: Number(r.repeat_users) || 0,
-          sameDayMultiUsers: Number(r.same_day_multi_users) || 0,
-        });
-      }
-
-      const activeUsersRows = this.sql
-        .exec(
-          "SELECT COUNT(DISTINCT uid_hash) AS cnt FROM metric_user_daily WHERE day_key >= ? AND day_key <= ?",
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-      const activeUsers = Number(activeUsersRows[0]?.cnt) || 0;
-
-      const synth14dRows = this.sql
-        .exec(
-          `SELECT
-             COUNT(*) AS total_users,
-             COALESCE(SUM(CASE WHEN active_days >= 2 THEN 1 ELSE 0 END), 0) AS repeat_users
-           FROM (
-             SELECT uid_hash, COUNT(DISTINCT day_key) AS active_days
-             FROM metric_user_daily
-             WHERE day_key >= ? AND day_key <= ? AND event_name = 'space_synthesize'
-             GROUP BY uid_hash
-           )`,
-          since14dKey,
-          untilDayKey
-        )
-        .toArray();
-      const synth14dUsers = Number(synth14dRows[0]?.total_users) || 0;
-      const synth14dRepeatUsers = Number(synth14dRows[0]?.repeat_users) || 0;
-      const synthesizeRepeatRate14d =
-        synth14dUsers > 0 ? Math.round((synth14dRepeatUsers / synth14dUsers) * 1000) / 10 : 0;
-
-      const getTotals = (name) =>
-        totalsByEvent.get(name) || { totalCalls: 0, okCalls: 0, errorCalls: 0, okLatencyMs: 0 };
-
-      const totalAiCalls =
-        getTotals("scrap_ingest").okCalls +
-        getTotals("archive_ask").totalCalls +
-        getTotals("scrap_chat").totalCalls +
-        getTotals("space_classify").totalCalls +
-        getTotals("space_synthesize").totalCalls;
-
-      const quotaExceededCount = getTotals("quota_exceeded").totalCalls;
-
-      const features = SUMMARY_FEATURE_EVENTS.map((eventName) => {
-        const tot = getTotals(eventName);
-        const usr = userStatsByEvent.get(eventName) || {
-          uniqueUsers: 0,
-          repeatUsers: 0,
-          sameDayMultiUsers: 0,
-        };
-        return {
-          eventName,
-          totalCalls: tot.totalCalls,
-          okCalls: tot.okCalls,
-          errorCalls: tot.errorCalls,
-          avgLatencyMs: tot.okCalls > 0 ? Math.round(tot.okLatencyMs / tot.okCalls) : 0,
-          uniqueUsers: usr.uniqueUsers,
-          repeatUsers: usr.repeatUsers,
-          sameDayMultiUsers: usr.sameDayMultiUsers,
-          repeatRate:
-            usr.uniqueUsers > 0 ? Math.round((usr.repeatUsers / usr.uniqueUsers) * 1000) / 10 : 0,
-          sameDayMultiRate:
-            usr.uniqueUsers > 0
-              ? Math.round((usr.sameDayMultiUsers / usr.uniqueUsers) * 1000) / 10
-              : 0,
-        };
+      await this.ensureCohortsBackfilled();
+      const summary = buildMetricsSummary({
+        sql: this.sql,
+        daysParam: reqUrl.searchParams.get("days"),
+        now,
+        saltConfigured: Boolean(
+          this.env?.METRICS_HASH_SALT && String(this.env.METRICS_HASH_SALT).trim()
+        ),
       });
-
-      const calcPct = (num, den) => (den > 0 ? Math.round((num / den) * 1000) / 10 : null);
-      const funnels = {
-        phase1NoteSaveRate: calcPct(
-          getTotals("chat_saved_to_note").okCalls,
-          getTotals("scrap_chat").okCalls
-        ),
-        phase2SpaceAcceptRate: calcPct(
-          getTotals("space_suggestion_accepted").okCalls,
-          getTotals("space_suggestion_accepted").okCalls +
-            getTotals("space_suggestion_dismissed").okCalls
-        ),
-        phase3ArtifactSaveRate: calcPct(
-          getTotals("artifact_saved").okCalls,
-          getTotals("space_synthesize").okCalls
-        ),
-        phase3ArtifactReopenRate: calcPct(
-          getTotals("artifact_reopened").okCalls,
-          getTotals("artifact_saved").okCalls
-        ),
-        phase4CloneRate: calcPct(
-          getTotals("public_share_cloned").okCalls,
-          getTotals("public_share_viewed").okCalls
-        ),
-      };
-
-      const topScrapChips = this.sql
-        .exec(
-          `SELECT sub_key, COALESCE(SUM(count), 0) AS cnt
-           FROM metric_daily_totals
-           WHERE day_key >= ? AND day_key <= ?
-             AND event_name = 'scrap_chat'
-             AND outcome = 'ok'
-             AND sub_key != ''
-           GROUP BY sub_key
-           ORDER BY cnt DESC, sub_key ASC
-           LIMIT 10`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray()
-        .map((r) => ({ subKey: r.sub_key, count: Number(r.cnt) || 0 }));
-
-      const topSynthesizePresets = this.sql
-        .exec(
-          `SELECT sub_key, COALESCE(SUM(count), 0) AS cnt
-           FROM metric_daily_totals
-           WHERE day_key >= ? AND day_key <= ?
-             AND event_name = 'space_synthesize'
-             AND outcome = 'ok'
-             AND sub_key != ''
-           GROUP BY sub_key
-           ORDER BY cnt DESC, sub_key ASC
-           LIMIT 10`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray()
-        .map((r) => ({ subKey: r.sub_key, count: Number(r.cnt) || 0 }));
-
-      const synthDistRows = this.sql
-        .exec(
-          `SELECT
-             COALESCE(SUM(CASE WHEN count = 1 THEN 1 ELSE 0 END), 0) AS d1,
-             COALESCE(SUM(CASE WHEN count BETWEEN 2 AND 4 THEN 1 ELSE 0 END), 0) AS d2_4,
-             COALESCE(SUM(CASE WHEN count BETWEEN 5 AND 9 THEN 1 ELSE 0 END), 0) AS d5_9,
-             COALESCE(SUM(CASE WHEN count >= 10 THEN 1 ELSE 0 END), 0) AS d10_plus,
-             COUNT(*) AS total_user_days
-           FROM metric_user_daily
-           WHERE day_key >= ? AND day_key <= ? AND event_name = 'space_synthesize'`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-      const synthPowerRows = this.sql
-        .exec(
-          `SELECT
-             COUNT(*) AS unique_users,
-             COALESCE(SUM(CASE WHEN max_count >= 5 THEN 1 ELSE 0 END), 0) AS power_users
-           FROM (
-             SELECT uid_hash, MAX(count) AS max_count
-             FROM metric_user_daily
-             WHERE day_key >= ? AND day_key <= ? AND event_name = 'space_synthesize'
-             GROUP BY uid_hash
-           )`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-      const quotaExceededUserRows = this.sql
-        .exec(
-          `SELECT COUNT(DISTINCT uid_hash) AS cnt
-           FROM metric_user_daily
-           WHERE day_key >= ? AND day_key <= ? AND event_name = 'quota_exceeded'`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-
-      const synthUniqueUsers = Number(synthPowerRows[0]?.unique_users) || 0;
-      const synthPowerUsers = Number(synthPowerRows[0]?.power_users) || 0;
-      const powerUserSharePct =
-        synthUniqueUsers > 0 ? Math.round((synthPowerUsers / synthUniqueUsers) * 1000) / 10 : 0;
-      const quotaExceededUsers = Number(quotaExceededUserRows[0]?.cnt) || 0;
-      const quotaExceededUserSharePct =
-        activeUsers > 0 ? Math.round((quotaExceededUsers / activeUsers) * 1000) / 10 : 0;
-
-      const synthesizeDistribution = {
-        d1: Number(synthDistRows[0]?.d1) || 0,
-        d2_4: Number(synthDistRows[0]?.d2_4) || 0,
-        d5_9: Number(synthDistRows[0]?.d5_9) || 0,
-        d10_plus: Number(synthDistRows[0]?.d10_plus) || 0,
-        totalUserDays: Number(synthDistRows[0]?.total_user_days) || 0,
-        uniqueUsers: synthUniqueUsers,
-        powerUsers: synthPowerUsers,
-        powerUserSharePct,
-        quotaExceededUsers,
-        quotaExceededUserSharePct,
-        shouldConsiderPlanB:
-          synthesizeRepeatRate14d >= 35 &&
-          (powerUserSharePct >= 10 || quotaExceededUserSharePct >= 5),
-      };
-
-      const quotaExceededTypeRows = this.sql
-        .exec(
-          `SELECT sub_key, COALESCE(SUM(count), 0) AS cnt
-           FROM metric_daily_totals
-           WHERE day_key >= ? AND day_key <= ? AND event_name = 'quota_exceeded'
-           GROUP BY sub_key`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-      const quotaExceededByType = { analyze: 0, ask: 0, video_multimodal: 0 };
-      for (const r of quotaExceededTypeRows) {
-        if (r.sub_key === "analyze" || r.sub_key === "ask" || r.sub_key === "video_multimodal") {
-          quotaExceededByType[r.sub_key] = Number(r.cnt) || 0;
-        }
-      }
-
-      const dailyTotalsRows = this.sql
-        .exec(
-          `SELECT
-             day_key,
-             COALESCE(SUM(CASE WHEN event_name = 'scrap_ingest' AND outcome = 'ok' THEN count ELSE 0 END), 0) AS scrap_ingest,
-             COALESCE(SUM(CASE WHEN event_name = 'archive_ask' THEN count ELSE 0 END), 0) AS archive_ask,
-             COALESCE(SUM(CASE WHEN event_name = 'scrap_chat' THEN count ELSE 0 END), 0) AS scrap_chat,
-             COALESCE(SUM(CASE WHEN event_name = 'space_classify' THEN count ELSE 0 END), 0) AS space_classify,
-             COALESCE(SUM(CASE WHEN event_name = 'space_synthesize' THEN count ELSE 0 END), 0) AS space_synthesize
-           FROM metric_daily_totals
-           WHERE day_key >= ? AND day_key <= ?
-           GROUP BY day_key`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-      const dailyTotalsMap = new Map(dailyTotalsRows.map((r) => [r.day_key, r]));
-
-      const dailyActiveRows = this.sql
-        .exec(
-          `SELECT day_key, COUNT(DISTINCT uid_hash) AS active_users
-           FROM metric_user_daily
-           WHERE day_key >= ? AND day_key <= ?
-           GROUP BY day_key`,
-          sinceDayKey,
-          untilDayKey
-        )
-        .toArray();
-      const dailyActiveMap = new Map(
-        dailyActiveRows.map((r) => [r.day_key, Number(r.active_users) || 0])
-      );
-
-      const dailySeries = [];
-      for (let offset = days - 1; offset >= 0; offset -= 1) {
-        const key = getUtcDateOffsetKey(now, offset);
-        const row = dailyTotalsMap.get(key);
-        const scrapIngest = Number(row?.scrap_ingest) || 0;
-        const archiveAsk = Number(row?.archive_ask) || 0;
-        const scrapChat = Number(row?.scrap_chat) || 0;
-        const spaceClassify = Number(row?.space_classify) || 0;
-        const spaceSynthesize = Number(row?.space_synthesize) || 0;
-        dailySeries.push({
-          dayKey: key,
-          totalAiCalls: scrapIngest + archiveAsk + scrapChat + spaceClassify + spaceSynthesize,
-          scrapIngest,
-          archiveAsk,
-          scrapChat,
-          spaceSynthesize,
-          activeUsers: dailyActiveMap.get(key) || 0,
-        });
-      }
-
-      return jsonResponse(
-        {
-          days,
-          sinceDayKey,
-          untilDayKey,
-          generatedAt: new Date(now).toISOString(),
-          overview: {
-            totalAiCalls,
-            activeUsers,
-            synthesizeRepeatRate14d,
-            synthesizeUsers14d: synth14dUsers,
-            quotaExceededCount,
-          },
-          features,
-          funnels,
-          topSubKeys: {
-            scrapChatChips: topScrapChips,
-            synthesizePresets: topSynthesizePresets,
-          },
-          synthesizeDistribution,
-          quotaExceededByType,
-          dailySeries,
-        },
-        200
-      );
+      return jsonResponse(summary, 200);
     }
 
     return jsonResponse({ error: "Not Found" }, 404);
@@ -2792,42 +2204,75 @@ const wipeUserQuota = async (env, uid) => {
     }
     try {
       const globalStub = getQuotaStub(env, "policy:global");
-      await globalStub.fetch(
+      const dirRes = await globalStub.fetch(
         `https://quota-guard.internal/directory/user?uid=${encodeURIComponent(uid)}`,
         {
           method: "DELETE",
           signal: AbortSignal.timeout(2000),
         }
       );
-    } catch {
-      // best-effort directory cleanup
+      if (!dirRes.ok) {
+        logWorkerEvent("warn", "wipe_cleanup_error", {
+          target: "directory",
+          status: dirRes.status,
+          message: `HTTP ${dirRes.status}`,
+        });
+      }
+    } catch (err) {
+      logWorkerEvent("warn", "wipe_cleanup_error", {
+        target: "directory",
+        status: err?.status || 0,
+        message: err?.message || String(err),
+      });
     }
     try {
       const uidHash = await hashMetricUid(uid, env);
       if (uidHash) {
         const metricsStub = getQuotaStub(env, "metrics:global");
-        await metricsStub.fetch(
+        const metricsRes = await metricsStub.fetch(
           `https://quota-guard.internal/metrics/wipe-user?uidHash=${encodeURIComponent(uidHash)}`,
           {
             method: "DELETE",
             signal: AbortSignal.timeout(2000),
           }
         );
+        if (!metricsRes.ok) {
+          logWorkerEvent("warn", "wipe_cleanup_error", {
+            target: "metrics",
+            status: metricsRes.status,
+            message: `HTTP ${metricsRes.status}`,
+          });
+        }
       }
-    } catch {
-      // best-effort telemetry cleanup
+    } catch (err) {
+      logWorkerEvent("warn", "wipe_cleanup_error", {
+        target: "metrics",
+        status: err?.status || 0,
+        message: err?.message || String(err),
+      });
     }
   }
   if (env?.SCRAP_INGEST) {
     try {
       const ingestId = env.SCRAP_INGEST.idFromName(`ingest:${uid}`);
       const ingestStub = env.SCRAP_INGEST.get(ingestId);
-      await ingestStub.fetch("https://scrap-ingest.internal/wipe", {
+      const ingestRes = await ingestStub.fetch("https://scrap-ingest.internal/wipe", {
         method: "DELETE",
         signal: AbortSignal.timeout(2000),
       });
-    } catch {
-      // best-effort ingest queue cleanup
+      if (!ingestRes.ok) {
+        logWorkerEvent("warn", "wipe_cleanup_error", {
+          target: "scrap_ingest",
+          status: ingestRes.status,
+          message: `HTTP ${ingestRes.status}`,
+        });
+      }
+    } catch (err) {
+      logWorkerEvent("warn", "wipe_cleanup_error", {
+        target: "scrap_ingest",
+        status: err?.status || 0,
+        message: err?.message || String(err),
+      });
     }
   }
 };
@@ -2928,7 +2373,8 @@ const callGeminiWithFallback = async ({
   const routePlan = buildGeminiRoutePlan(env, String(colo || "").toUpperCase());
   let routeIndex = 0;
 
-  for (const modelName of models) {
+  for (let modelIdx = 0; modelIdx < models.length; modelIdx += 1) {
+    const modelName = models[modelIdx];
     let useMediaResolution = Boolean(mediaResolution);
     const resolvedThinkingLevel = resolveModelThinkingLevel(modelName, thinkingLevel);
     let useThinkingConfig = Boolean(resolvedThinkingLevel);
@@ -3048,6 +2494,15 @@ const callGeminiWithFallback = async ({
         }
       }
     }
+
+    if (modelIdx + 1 < models.length) {
+      logWorkerEvent("warn", "ai_fallback", {
+        fromModel: modelName,
+        toModel: models[modelIdx + 1],
+        status: Number(lastError?.status) || 0,
+        reason: lastError?.message || lastError?.name || "model_failed",
+      });
+    }
   }
 
   throw lastError;
@@ -3083,6 +2538,7 @@ const runGeminiAnalyzeInternal = async ({
   colo = "",
   uid,
   email = "",
+  isAdmin = false,
   content = "",
   language = "en",
   videoUrl = null,
@@ -3142,16 +2598,21 @@ const runGeminiAnalyzeInternal = async ({
 
   if (!quotaResult.allowed) {
     if (quotaResult.code === "DAILY_LIMIT_EXCEEDED") {
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "quota_exceeded",
-          subKey: quotaResult.quotaType || "analyze",
-          outcome: "blocked",
-          latencyMs: 0,
-          uid,
-          plan: quotaResult.quota?.plan || "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "quota_exceeded",
+            subKey: quotaResult.quotaType || "analyze",
+            outcome: "blocked",
+            latencyMs: 0,
+            uid,
+            plan: quotaResult.quota?.plan || "free",
+          },
+        ],
+        { isAdmin }
+      );
     }
     return {
       ok: false,
@@ -3650,6 +3111,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     colo,
     uid: authResult?.uid,
     email: authResult?.email || "",
+    isAdmin: isAdminUser(authResult, env),
     content: typeof body?.content === "string" ? body.content : "",
     language: body?.language,
     videoUrl: body?.videoUrl || null,
@@ -3701,6 +3163,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
  */
 const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
   const startedAt = Date.now();
+  const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) {
     return jsonResponse({ error: "GEMINI_API_KEY is not configured" }, 500, corsHeaders);
@@ -3785,16 +3248,21 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
 
   if (!quotaResult.allowed) {
     if (quotaResult.code === "DAILY_LIMIT_EXCEEDED") {
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "quota_exceeded",
-          subKey: quotaResult.quotaType || "ask",
-          outcome: "blocked",
-          latencyMs: 0,
-          uid: authResult?.uid,
-          plan: quotaResult.quota?.plan || "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "quota_exceeded",
+            subKey: quotaResult.quotaType || "ask",
+            outcome: "blocked",
+            latencyMs: 0,
+            uid: authResult?.uid,
+            plan: quotaResult.quota?.plan || "free",
+          },
+        ],
+        { isAdmin }
+      );
     }
     const headers = new Headers(corsHeaders);
     attachQuotaHeaders(headers, quotaResult.quota, "ask");
@@ -3919,16 +3387,21 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
     attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "archive_ask",
-        subKey: body?.scope === "space" ? "space" : "all",
-        outcome: "ok",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "archive_ask",
+          subKey: body?.scope === "space" ? "space" : "all",
+          outcome: "ok",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { ...result, ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
       200,
@@ -3944,16 +3417,21 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
     } else {
       await refundPromise;
     }
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "archive_ask",
-        subKey: body?.scope === "space" ? "space" : "all",
-        outcome: "error",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "archive_ask",
+          subKey: body?.scope === "space" ? "space" : "all",
+          outcome: "error",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { error: error.message || "Ask AI failed" },
       502,
@@ -4101,6 +3579,7 @@ const truncateMarkdownAtLine = (markdown, maxLength) => {
  */
 const handleScrapChat = async (request, env, corsHeaders, authResult, ctx) => {
   const startedAt = Date.now();
+  const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) {
     return jsonResponse({ error: "GEMINI_API_KEY is not configured" }, 500, corsHeaders);
@@ -4220,16 +3699,21 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx) => {
 
   if (!quotaResult.allowed) {
     if (quotaResult.code === "DAILY_LIMIT_EXCEEDED") {
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "quota_exceeded",
-          subKey: quotaResult.quotaType || "ask",
-          outcome: "blocked",
-          latencyMs: 0,
-          uid: authResult?.uid,
-          plan: quotaResult.quota?.plan || "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "quota_exceeded",
+            subKey: quotaResult.quotaType || "ask",
+            outcome: "blocked",
+            latencyMs: 0,
+            uid: authResult?.uid,
+            plan: quotaResult.quota?.plan || "free",
+          },
+        ],
+        { isAdmin }
+      );
     }
     const headers = new Headers(corsHeaders);
     attachQuotaHeaders(headers, quotaResult.quota, "ask");
@@ -4346,16 +3830,21 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx) => {
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
     attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "scrap_chat",
-        subKey: metricSubKey,
-        outcome: "ok",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "scrap_chat",
+          subKey: metricSubKey,
+          outcome: "ok",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { ...result, ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
       200,
@@ -4371,16 +3860,21 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx) => {
     } else {
       await refundPromise;
     }
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "scrap_chat",
-        subKey: metricSubKey,
-        outcome: "error",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "scrap_chat",
+          subKey: metricSubKey,
+          outcome: "error",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { error: error.message || "Scrap chat AI failed" },
       502,
@@ -4397,66 +3891,55 @@ const handleTelemetryEvents = async (request, env, corsHeaders, authResult, ctx)
   try {
     body = await request.json();
   } catch {
+    logWorkerEvent("warn", "telemetry_rejected", {
+      endpoint: "/telemetry/events",
+      code: "INVALID_JSON",
+      status: 400,
+    });
     return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
   }
 
-  const rawEvents = Array.isArray(body?.events) ? body.events : null;
-  if (!rawEvents || rawEvents.length === 0 || rawEvents.length > 20) {
-    return jsonResponse(
-      { error: "events must be an array of 1 to 20 items", code: "INVALID_METRIC_PAYLOAD" },
-      400,
-      corsHeaders
-    );
-  }
+  const gate = await evaluateTelemetryEventsGate({
+    body,
+    authResult,
+    env,
+    checkIpRate: () => checkIpRateLimit(request, env, { ipRpm: 60 }, { bucketPrefix: "ip-tel" }),
+  });
 
-  const validated = [];
-  for (const item of rawEvents) {
-    if (!item || typeof item !== "object") {
-      return jsonResponse(
-        { error: "Invalid telemetry event item", code: "INVALID_METRIC_EVENT" },
-        400,
-        corsHeaders
-      );
-    }
-    const name = typeof item.name === "string" ? item.name.trim() : "";
-    if (!ALLOWED_CLIENT_METRIC_EVENTS.has(name)) {
-      return jsonResponse(
-        { error: "Invalid telemetry event", code: "INVALID_METRIC_EVENT" },
-        400,
-        corsHeaders
-      );
-    }
-    const rawSubKey = typeof item.subKey === "string" ? item.subKey.trim().toLowerCase() : "";
-    const subKey = METRIC_SUBKEY_REGEX.test(rawSubKey) ? rawSubKey : "";
-    const outcome =
-      item.outcome === "error" || item.outcome === "blocked" ? item.outcome : "ok";
-    validated.push({
-      eventName: name,
-      subKey,
-      outcome,
-      latencyMs: 0,
-      uid: authResult?.uid || "",
-      plan: "free",
+  if (gate.status === 400) {
+    logWorkerEvent("warn", "telemetry_rejected", {
+      endpoint: "/telemetry/events",
+      code: gate.code,
+      status: 400,
     });
+    return jsonResponse({ error: gate.error, code: gate.code }, 400, corsHeaders);
   }
 
-  const ipRate = await checkIpRateLimit(request, env, { ipRpm: 60 }, { bucketPrefix: "ip-tel" });
-  if (!ipRate.allowed) {
+  if (gate.status === 429) {
+    logWorkerEvent("warn", "telemetry_rejected", {
+      endpoint: "/telemetry/events",
+      code: gate.code,
+      status: 429,
+    });
     const headers = new Headers(corsHeaders);
-    headers.set("Retry-After", String(ipRate.retryAfterSeconds || 60));
+    headers.set("Retry-After", String(gate.retryAfterSeconds || 60));
     return jsonResponse(
       {
-        error: "Too many requests. Please wait a moment.",
-        code: "RATE_LIMITED",
-        retryAfterSeconds: ipRate.retryAfterSeconds || 60,
+        error: gate.error,
+        code: gate.code,
+        retryAfterSeconds: gate.retryAfterSeconds || 60,
       },
       429,
       headers
     );
   }
 
-  await recordMetricEvents(env, ctx, validated);
-  return jsonResponse({ accepted: validated.length }, 202, corsHeaders);
+  if (gate.ignoredAdmin) {
+    return jsonResponse({ accepted: 0, ignoredAdmin: true }, 202, corsHeaders);
+  }
+
+  await recordMetricEvents(env, ctx, gate.events, { isAdmin: false });
+  return jsonResponse({ accepted: gate.events.length }, 202, corsHeaders);
 };
 
 /**
@@ -4467,12 +3950,22 @@ const handlePublicTelemetry = async (request, env, corsHeaders, ctx) => {
   try {
     body = await request.json();
   } catch {
+    logWorkerEvent("warn", "telemetry_rejected", {
+      endpoint: "/telemetry/public",
+      code: "INVALID_JSON",
+      status: 400,
+    });
     return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
   }
 
   const eventName = typeof body?.event === "string" ? body.event.trim() : "";
   const shareId = typeof body?.shareId === "string" ? body.shareId.trim() : "";
   if (eventName !== "public_share_viewed" || !SHARE_ID_REGEX.test(shareId)) {
+    logWorkerEvent("warn", "telemetry_rejected", {
+      endpoint: "/telemetry/public",
+      code: "INVALID_METRIC_PAYLOAD",
+      status: 400,
+    });
     return jsonResponse(
       { error: "Invalid public telemetry payload", code: "INVALID_METRIC_PAYLOAD" },
       400,
@@ -4482,6 +3975,11 @@ const handlePublicTelemetry = async (request, env, corsHeaders, ctx) => {
 
   const ipRate = await checkIpRateLimit(request, env, { ipRpm: 20 }, { bucketPrefix: "ip-pub" });
   if (!ipRate.allowed) {
+    logWorkerEvent("warn", "telemetry_rejected", {
+      endpoint: "/telemetry/public",
+      code: "RATE_LIMITED",
+      status: 429,
+    });
     const headers = new Headers(corsHeaders);
     headers.set("Retry-After", String(ipRate.retryAfterSeconds || 60));
     return jsonResponse(
@@ -4568,6 +4066,7 @@ const resolveSpaceMatchFields = (analysisResult) => {
  */
 const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx) => {
   const startedAt = Date.now();
+  const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) {
     return jsonResponse({ error: "GEMINI_API_KEY is not configured" }, 500, corsHeaders);
@@ -4645,16 +4144,21 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx) 
 
   if (!quotaResult.allowed) {
     if (quotaResult.code === "DAILY_LIMIT_EXCEEDED") {
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "quota_exceeded",
-          subKey: quotaResult.quotaType || "ask",
-          outcome: "blocked",
-          latencyMs: 0,
-          uid: authResult?.uid,
-          plan: quotaResult.quota?.plan || "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "quota_exceeded",
+            subKey: quotaResult.quotaType || "ask",
+            outcome: "blocked",
+            latencyMs: 0,
+            uid: authResult?.uid,
+            plan: quotaResult.quota?.plan || "free",
+          },
+        ],
+        { isAdmin }
+      );
     }
     const headers = new Headers(corsHeaders);
     attachQuotaHeaders(headers, quotaResult.quota, "ask");
@@ -4829,16 +4333,21 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx) 
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
     attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "space_classify",
-        subKey: "batch",
-        outcome: "ok",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "space_classify",
+          subKey: "batch",
+          outcome: "ok",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { ...result, ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
       200,
@@ -4854,16 +4363,21 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx) 
     } else {
       await refundPromise;
     }
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "space_classify",
-        subKey: "batch",
-        outcome: "error",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "space_classify",
+          subKey: "batch",
+          outcome: "error",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { error: error.message || "Space classification failed" },
       502,
@@ -4902,6 +4416,7 @@ const SYNTHESIZE_PRESET_GUIDANCE = {
  */
 const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx) => {
   const startedAt = Date.now();
+  const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) {
     return jsonResponse({ error: "GEMINI_API_KEY is not configured" }, 500, corsHeaders);
@@ -5029,16 +4544,21 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
 
   if (!quotaResult.allowed) {
     if (quotaResult.code === "DAILY_LIMIT_EXCEEDED") {
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "quota_exceeded",
-          subKey: quotaResult.quotaType || "ask",
-          outcome: "blocked",
-          latencyMs: 0,
-          uid: authResult?.uid,
-          plan: quotaResult.quota?.plan || "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "quota_exceeded",
+            subKey: quotaResult.quotaType || "ask",
+            outcome: "blocked",
+            latencyMs: 0,
+            uid: authResult?.uid,
+            plan: quotaResult.quota?.plan || "free",
+          },
+        ],
+        { isAdmin }
+      );
     }
     const headers = new Headers(corsHeaders);
     attachQuotaHeaders(headers, quotaResult.quota, "ask");
@@ -5233,16 +4753,21 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
     attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "space_synthesize",
-        subKey: presetType,
-        outcome: "ok",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "space_synthesize",
+          subKey: presetType,
+          outcome: "ok",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { ...result, ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
       200,
@@ -5258,16 +4783,21 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
     } else {
       await refundPromise;
     }
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "space_synthesize",
-        subKey: presetType,
-        outcome: "error",
-        latencyMs: Date.now() - startedAt,
-        uid: authResult?.uid,
-        plan: quotaResult.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "space_synthesize",
+          subKey: presetType,
+          outcome: "error",
+          latencyMs: Date.now() - startedAt,
+          uid: authResult?.uid,
+          plan: quotaResult.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return jsonResponse(
       { error: error.message || "Space synthesis failed" },
       502,
@@ -5417,15 +4947,14 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
       return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
     }
     try {
-      const rawDays = Number(reqUrl.searchParams.get("days"));
-      const days = rawDays === 7 || rawDays === 14 || rawDays === 30 ? rawDays : 14;
+      const days = parseMetricsDaysParam(reqUrl.searchParams.get("days"));
       if (!env?.QUOTA_GUARD) {
         return jsonResponse({ error: "QUOTA_GUARD binding is not configured" }, 500, corsHeaders);
       }
       const stub = getQuotaStub(env, "metrics:global");
       const res = await stub.fetch(`https://quota-guard.internal/metrics/summary?days=${days}`, {
         method: "GET",
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(7000),
       });
       if (!res.ok) {
         throw new Error(`Failed to fetch metrics: HTTP ${res.status}`);
@@ -5698,6 +5227,7 @@ const pickSafeScrapThumbnailPatch = ({ mode, scraped }) => {
 
 const processScrapIngestJob = async (job, env, ctx = null) => {
   const startedAt = Date.now();
+  const isAdmin = Boolean(job?.isAdmin);
   const projectId = (env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
   const { scrapId, idToken } = job;
   if (!scrapId || !idToken) return;
@@ -5754,16 +5284,21 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
           updatedAt: createFirestoreTimestamp(),
         },
       });
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "scrap_ingest",
-          subKey: "image",
-          outcome: "skip_ai",
-          latencyMs: Date.now() - startedAt,
-          uid: job.uid,
-          plan: "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "scrap_ingest",
+            subKey: "image",
+            outcome: "skip_ai",
+            latencyMs: Date.now() - startedAt,
+            uid: job.uid,
+            plan: "free",
+          },
+        ],
+        { isAdmin }
+      );
       return;
     }
 
@@ -5777,6 +5312,7 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
       colo: job.colo || "",
       uid: job.uid,
       email: job.email || "",
+      isAdmin,
       content: contextParts.join("\n"),
       language,
       videoUrl: null,
@@ -5800,16 +5336,21 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
           updatedAt: createFirestoreTimestamp(),
         },
       });
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "scrap_ingest",
-          subKey: "image",
-          outcome: "error",
-          latencyMs: Date.now() - startedAt,
-          uid: job.uid,
-          plan: analysisRes.quota?.plan || "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "scrap_ingest",
+            subKey: "image",
+            outcome: "error",
+            latencyMs: Date.now() - startedAt,
+            uid: job.uid,
+            plan: analysisRes.quota?.plan || "free",
+          },
+        ],
+        { isAdmin }
+      );
       return;
     }
 
@@ -5872,7 +5413,7 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
         plan: analysisRes.quota?.plan || "free",
       });
     }
-    void recordMetricEvents(env, ctx, imageMetrics);
+    void recordMetricEvents(env, ctx, imageMetrics, { isAdmin });
     return;
   }
 
@@ -5930,16 +5471,21 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
         updatedAt: createFirestoreTimestamp(),
       },
     });
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "scrap_ingest",
-        subKey: ingestSubKey,
-        outcome: "skip_ai",
-        latencyMs: Date.now() - startedAt,
-        uid: job.uid,
-        plan: "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "scrap_ingest",
+          subKey: ingestSubKey,
+          outcome: "skip_ai",
+          latencyMs: Date.now() - startedAt,
+          uid: job.uid,
+          plan: "free",
+        },
+      ],
+      { isAdmin }
+    );
     return;
   }
 
@@ -5959,16 +5505,21 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
           updatedAt: createFirestoreTimestamp(),
         },
       });
-      void recordMetricEvents(env, ctx, [
-        {
-          eventName: "scrap_ingest",
-          subKey: ingestSubKey,
-          outcome: "error",
-          latencyMs: Date.now() - startedAt,
-          uid: job.uid,
-          plan: "free",
-        },
-      ]);
+      void recordMetricEvents(
+        env,
+        ctx,
+        [
+          {
+            eventName: "scrap_ingest",
+            subKey: ingestSubKey,
+            outcome: "error",
+            latencyMs: Date.now() - startedAt,
+            uid: job.uid,
+            plan: "free",
+          },
+        ],
+        { isAdmin }
+      );
       return;
     }
 
@@ -5988,16 +5539,21 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
         updatedAt: createFirestoreTimestamp(),
       },
     });
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "scrap_ingest",
-        subKey: ingestSubKey,
-        outcome: "skip_ai",
-        latencyMs: Date.now() - startedAt,
-        uid: job.uid,
-        plan: "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "scrap_ingest",
+          subKey: ingestSubKey,
+          outcome: "skip_ai",
+          latencyMs: Date.now() - startedAt,
+          uid: job.uid,
+          plan: "free",
+        },
+      ],
+      { isAdmin }
+    );
     return;
   }
 
@@ -6006,6 +5562,7 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
     colo: job.colo || "",
     uid: job.uid,
     email: job.email || "",
+    isAdmin,
     content: scraped.content || "",
     language,
     videoUrl: scraped.useVideoMultimodal ? job.url : null,
@@ -6042,16 +5599,21 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
       scrapId,
       fields: failedFields,
     });
-    void recordMetricEvents(env, ctx, [
-      {
-        eventName: "scrap_ingest",
-        subKey: ingestSubKey,
-        outcome: "error",
-        latencyMs: Date.now() - startedAt,
-        uid: job.uid,
-        plan: analysisRes.quota?.plan || "free",
-      },
-    ]);
+    void recordMetricEvents(
+      env,
+      ctx,
+      [
+        {
+          eventName: "scrap_ingest",
+          subKey: ingestSubKey,
+          outcome: "error",
+          latencyMs: Date.now() - startedAt,
+          uid: job.uid,
+          plan: analysisRes.quota?.plan || "free",
+        },
+      ],
+      { isAdmin }
+    );
     return;
   }
 
@@ -6104,7 +5666,7 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
       plan: analysisRes.quota?.plan || "free",
     });
   }
-  void recordMetricEvents(env, ctx, urlMetrics);
+  void recordMetricEvents(env, ctx, urlMetrics, { isAdmin });
 };
 
 const INGEST_QUEUE_MAX_PENDING = 15;
@@ -6175,7 +5737,13 @@ export class ScrapIngest extends DurableObject {
       job = JSON.parse(row.payload_json);
       await processScrapIngestJob(job, this.env, this.ctx);
     } catch (err) {
-      console.error("[ScrapIngest] Job failed:", row.scrap_id, err?.message || err);
+      logWorkerEvent("error", "ingest_error", {
+        scrapId: row.scrap_id,
+        sourceType: job?.sourceType || "unknown",
+        mode: job?.mode || "create",
+        errorName: err?.name || "Error",
+        message: err?.message || String(err),
+      });
       if (job?.uid) {
         const fallbackSubKey =
           job.sourceType === "image"
@@ -6183,16 +5751,21 @@ export class ScrapIngest extends DurableObject {
             : isYoutubeAiIngestJob(job)
               ? "youtube"
               : "url";
-        void recordMetricEvents(this.env, this.ctx, [
-          {
-            eventName: "scrap_ingest",
-            subKey: fallbackSubKey,
-            outcome: "error",
-            latencyMs: 0,
-            uid: job.uid,
-            plan: "free",
-          },
-        ]);
+        void recordMetricEvents(
+          this.env,
+          this.ctx,
+          [
+            {
+              eventName: "scrap_ingest",
+              subKey: fallbackSubKey,
+              outcome: "error",
+              latencyMs: 0,
+              uid: job.uid,
+              plan: "free",
+            },
+          ],
+          { isAdmin: Boolean(job?.isAdmin) }
+        );
       }
       if (job?.scrapId && job?.idToken) {
         const projectId = (this.env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
@@ -6520,6 +6093,7 @@ const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
         scrapId,
         uid: authResult.uid,
         email: authResult.email || "",
+        isAdmin: isAdminUser(authResult, env),
         idToken,
         origin: reqUrl.origin,
         colo: String(request.cf?.colo || "").toUpperCase(),

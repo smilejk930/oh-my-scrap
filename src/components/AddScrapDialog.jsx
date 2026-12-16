@@ -18,6 +18,7 @@ import {
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
 import { processScrapImage } from "../utils/scrapImage";
+import { trackEvent } from "../services/telemetry";
 import { useTranslation } from "../i18n/useTranslation";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import {
@@ -409,6 +410,7 @@ const AddScrapDialog = ({
           errorMessage: null,
         });
         toast.success(t("dialog.savedSuccess"));
+        trackEvent("scrap_added_manual", { subKey: "image" });
         onClose();
         return;
       }

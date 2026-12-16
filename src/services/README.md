@@ -17,8 +17,8 @@
 - `[scraper.js:normalizeUrlForDedup]` — YouTube ID 정규화, `www.` 제거, UTM/추적 파라미터 제거를 적용해 중복 판별용 정규 URL을 반환합니다.
 - `[scraper.js:applyRequiredTags]` — 강제 사이트 태그(`FORCED_SITE_TAGS`) 및 `"YouTube"` 태그를 중복 없이 맨 앞에 보장하고 최대 3개로 제한합니다.
 - `[gemini.js:chatWithScrap]` / `[gemini.js:classifyUnassignedScraps]` / `[gemini.js:synthesizeSpace]` — Worker `POST /scrap-chat`, `POST /spaces/classify`, `POST /spaces/synthesize` 호출 헬퍼이며, `askMyScraps`는 `[ragRetriever.js:selectAdaptiveAskContext]`로 Stage 3A 하이브리드 어휘 검색·공간 범위 필터링·3단계 적응형 패킹을 적용합니다.
-- `[admin.js:fetchAdminMetrics]` — `GET /admin/metrics?days=7|14|30` 활성화 지표·퍼널·재사용률 집계를 조회합니다.
-- `[telemetry.js]` — `trackEvent`/`flushTelemetry`/`clearTelemetryQueue`(`POST /telemetry/events`, 15초 디바운스·10건 배치·`keepalive`) 및 비인증 공개 페이지 전용 `trackPublicShareView`(`POST /telemetry/public`)를 제공합니다.
+- `[admin.js:fetchAdminMetrics]` — `GET /admin/metrics?days=7|14|30|90|365|all` 활성화 지표·차트 시계열·2축 코호트·건강 경보·스토리지 현황 집계를 조회합니다.
+- `[telemetry.js]` / `[telemetryCore.js]` — 순수 상태 머신 `createTelemetryClient` (`sessionEpoch` 격리, 만료 60초 초과 메모리 토큰 캐시 기반 동기 `pagehide` `keepalive`, 5xx/429/네트워크 1회 재시도 + `MAX_QUEUE_LENGTH = 40` 최신 보존, `_retried` 제거 직렬화 `serializeEvents`, 4xx 폐기, `clearTelemetryQueue`)를 래핑해 17종 클라이언트 이벤트(`app_opened`, `scrap_added_manual`, `archive_searched` 포함, `POST /telemetry/events`, 15초 디바운스·10건 배치) 및 비인증 공개 페이지 전용 `trackPublicShareView`(`POST /telemetry/public`)를 제공합니다.
 - `[spaceArtifacts.js]` — 공간별 `spaceArtifacts` 실시간 구독·목록·저장(공간당 최대 10개 가드)·삭제·일괄 정리를 제공합니다.
 - `[sharedSpaces.js]` — 공개 스냅샷 `sharedSpaces/{shareId}` 단건 조회 및 삭제 헬퍼를 제공합니다.
 - `[scraper.js:getProxyBaseUrl]`, `[scraper.js:getAuthHeaders]`, `[scraper.js:fetchWithTimeout]`, `[scraper.js:sanitizeHttpUrl]`, `[scraper.js:openSafeUrl]`, `[scraper.js:FORCED_SITE_TAGS]`, `[scraper.js:getForcedSiteTag]`, `[scraper.js:generateBasicTags]`
@@ -37,3 +37,4 @@
 
 ## Verification
 - Run: `npm run lint`
+- Unit test: `npm test` (`tests/telemetry-export.test.js` #9 `telemetryCore.js` 회귀 테스트 포함)

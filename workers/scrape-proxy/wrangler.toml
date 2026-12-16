@@ -7,6 +7,10 @@ routes = [
   { pattern = "api.ohmyscrap.app", custom_domain = true }
 ]
 
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 [vars]
 # 쉼표(,)로 구분된 허용 Origin 목록. 비워두면 기본값(커스텀 도메인 및 localhost)이 적용됩니다.
 ALLOWED_ORIGINS = "https://ohmyscrap.app,http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173"

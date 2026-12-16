@@ -48,14 +48,16 @@
 - `POST /spaces/synthesize`: (인증 필요) `{ space, presetType, customInstruction?, scraps, language }` 기반 5종 프리셋 2차 가공 인사이트 생성(최대 30건·45,000자 비례 패킹, `ask` 쿼터 사용·실패 시 환불 및 `space_synthesize` 메트릭 기록)
 - `POST /telemetry/events`: (인증 필요 + 격리 `ip-tel:` 60 RPM IP 제한) `{ events }` 화이트리스트(`ALLOWED_CLIENT_METRIC_EVENTS`, 1~20건) 클라이언트 전환/재사용 비콘 수신 (`202 Accepted`)
 - `POST /telemetry/public`: (Strict Origin + 격리 `ip-pub:` 20 RPM IP 제한, 비인증 허용) `/s/:shareId` 열람 비콘(`event: "public_share_viewed"`, 유효 `shareId`) 수신 (`202 Accepted`)
-- `GET /admin/metrics?days=7|14|30`: (관리자 인증 필요) `QuotaGuard` `metrics:global` SQLite 테이블에서 14일/선택 기간별 KPI, 기능별 호출·지연·재사용률, `space_synthesize` 분포 및 전환 퍼널 집계 반환
-- 지표 보관 정책(`QuotaGuard` `metrics:global`):
+- `GET /admin/metrics?days=7|14|30|90|365|all`: (관리자 인증 필요, DO 타임아웃 `7000ms`) `QuotaGuard` `metrics:global` SQLite 테이블에서 기간별 KPI(`errorRatePct` 포함), 일/주 롤업 시계열(`>90d` 시 ISO 주별 롤업 + `perUserWindowLimited`), 기능별 호출·에러율·지연·재사용률, `space_synthesize` 분포, 전환 퍼널, 주별(`week`)·월별(`month`) 2축(`any`/`core`) 코호트 리텐션 + 주별 `w1Avg`/`w4Avg`/`w12Avg` 가중 평균 + 전체 스캔 `periodActiveSeries`, 최근 2 UTC일 고정 창 기반 3종 건강 경보(`SALT_FALLBACK`, `HIGH_ERROR_RATE`, `NO_RECENT_EVENTS`), 4개 테이블 `storageStats` 반환
+- 지표 수집·보관·관리자 격리 정책(`[src/metrics.js]`, `QuotaGuard` `metrics:global`):
   - `metric_daily_totals`(uid 없는 일별 이벤트 합계): 무기한 보관
-  - `metric_cohort_retention`(주별 `week`·월별 `month` 코호트별 활성 사용자 수, uid 없음): 무기한 보관. 같은 주/월은 사용자당 1회만 집계하며, 도입 시점에 `metric_user_daily`(최근 90일)로 1회 백필합니다. 코호트 시작 이전 이력이 없어 도입 이전 사용자의 코호트는 근사치입니다.
-  - `metric_user_daily`(`uid_hash`별 일별 이벤트 횟수): 90일 후 삭제
-  - `metric_user_cohort`(`uid_hash`별 첫 활동일·마지막 집계 오프셋): 마지막 활동 후 400일 지나면 삭제. 삭제 후 다시 활동하면 새 코호트로 집계됩니다.
+  - `metric_cohort_retention`(주별 `week`·월별 `month` × `any`/`core` 2축 코호트 활성 사용자 수, uid 없음): 무기한 보관. 에러/`blocked`/`quota_exceeded` 이벤트는 코호트에서 제외하며, `metrics_cohort_backfill_v2` 마커로 v1→v2 1회 전환 백필(직전 `policy:global` 내부 `POST /directory/uids-by-emails` 최대 100명 상한 조회로 `ADMIN_EMAILS` UID 해시 제외, 실패 시 마커 미기록으로 재시도)을 수행합니다.
+  - `metric_user_daily`(`uid_hash`별 일별 이벤트 횟수): 90일 후 삭제 (`90d`)
+  - `metric_user_cohort`(`uid_hash`별 `(uid_hash, segment)` 첫 활동일·마지막 집계 오프셋): 마지막 활동 후 400일 지나면 삭제 (`400d_inactive`). 삭제 후 다시 활동하면 새 코호트로 집계됩니다.
+  - 관리자(`ADMIN_EMAILS`) 트래픽은 동기 AI, `runGeminiAnalyzeInternal`, `ScrapIngest` `payload_json.isAdmin`, `/telemetry/events`(입력 검증 및 `ip-tel:` 60 RPM 제한 후 `ignoredAdmin: true` 단락) 전 경로에서 지표 집계를 제외합니다.
   - 계정 탈퇴 시 `/metrics/wipe-user`가 해당 `uid_hash`의 `metric_user_daily`·`metric_user_cohort` 행을 삭제하며, 익명 집계는 유지됩니다.
-  - `console.log` 구조화 로그(`ai_metric`, uid 미포함)는 `wrangler.toml`에 `[observability]` 설정이 없어 영구 저장되지 않고 `wrangler tail` 실시간 스트림으로만 확인합니다.
+  - `[wrangler.toml]` `[observability]`(`enabled = true`, `head_sampling_rate = 1`)가 활성화되어 있으며, `redactLogText`·`logWorkerEvent`로 URL/이메일을 마스킹한 구조화 JSON 로그(`metric_write_error`, `ai_fallback`, `ingest_error`, `telemetry_rejected`, `wipe_cleanup_error`, `cohort_backfill_admin_lookup_error`)를 기록합니다.
+- 회귀 테스트: `cd workers/scrape-proxy ; npm test` (`test/metrics.test.js`, Node 24 `node:test` + `node:sqlite` 8개 스위트) 및 `npx wrangler deploy --dry-run --outdir .wrangler/dry`로 검증합니다.
 - 허용되지 않은 HTTP 메서드는 `405 Method Not Allowed`를 반환합니다.
 
 ## 환경 변수 및 시크릿 (`[wrangler.toml:vars]`)

@@ -1,147 +1,55 @@
 import { getProxyBaseUrl, getAuthHeaders, fetchWithTimeout } from "./scraper";
+import { ALLOWED_TELEMETRY_EVENTS, createTelemetryClient } from "./telemetryCore";
 
-export const ALLOWED_TELEMETRY_EVENTS = new Set([
-  "scrap_detail_opened",
-  "chat_saved_to_note",
-  "chat_copied",
-  "space_created",
-  "space_suggestion_accepted",
-  "space_suggestion_dismissed",
-  "space_batch_applied",
-  "artifact_saved",
-  "artifact_reopened",
-  "artifact_copied",
-  "share_published",
-  "share_refreshed",
-  "share_revoked",
-  "public_share_cloned",
-]);
+export { ALLOWED_TELEMETRY_EVENTS };
 
-const SUBKEY_REGEX = /^[a-z0-9_-]{0,40}$/;
-const ALLOWED_OUTCOMES = new Set(["ok", "error", "blocked"]);
-const MAX_QUEUE_LENGTH = 40;
-const MAX_BATCH_SIZE = 20;
-const FLUSH_THRESHOLD = 10;
-const DEBOUNCE_MS = 15000;
-const TELEMETRY_TIMEOUT_MS = 5000;
-
-let queue = [];
-let flushTimer = null;
 let listenersBound = false;
 
-const clearFlushTimer = () => {
-  if (flushTimer) {
-    clearTimeout(flushTimer);
-    flushTimer = null;
-  }
-};
+const client = createTelemetryClient({
+  fetchFn: (...args) => fetch(...args),
+  fetchWithTimeoutFn: fetchWithTimeout,
+  getBaseUrl: getProxyBaseUrl,
+  getAuthHeaders,
+  onBeforeQueue: () => {
+    if (listenersBound || typeof window === "undefined" || typeof document === "undefined") {
+      return;
+    }
+    listenersBound = true;
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && client.getQueueSnapshot().length > 0) {
+        void client.flushTelemetry({ keepalive: true });
+      }
+    });
+
+    window.addEventListener("pagehide", () => {
+      if (client.getQueueSnapshot().length > 0) {
+        void client.flushTelemetry({ keepalive: true });
+      }
+    });
+  },
+});
 
 /**
  * 대기 중인 활성화 행동 비콘을 Worker(POST /telemetry/events)로 일괄 전송합니다(best-effort).
  */
-export const flushTelemetry = async ({ keepalive = false } = {}) => {
-  clearFlushTimer();
-  if (queue.length === 0) return;
-
-  const batch = queue.splice(0, MAX_BATCH_SIZE);
-  if (queue.length > 0 && !keepalive) {
-    flushTimer = setTimeout(() => {
-      flushTimer = null;
-      void flushTelemetry();
-    }, DEBOUNCE_MS);
-  }
-
-  try {
-    const authHeaders = await getAuthHeaders();
-    if (!authHeaders.Authorization) {
-      return;
-    }
-
-    const baseUrl = getProxyBaseUrl();
-    const requestInit = {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...authHeaders,
-      },
-      body: JSON.stringify({ events: batch }),
-      ...(keepalive ? { keepalive: true } : {}),
-    };
-
-    if (keepalive) {
-      await fetch(`${baseUrl}/telemetry/events`, requestInit);
-    } else {
-      await fetchWithTimeout(`${baseUrl}/telemetry/events`, requestInit, TELEMETRY_TIMEOUT_MS);
-    }
-  } catch {
-    // best-effort telemetry: drop silently on transient network error
-  }
-};
-
-const ensureLifecycleListeners = () => {
-  if (listenersBound || typeof window === "undefined" || typeof document === "undefined") {
-    return;
-  }
-  listenersBound = true;
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && queue.length > 0) {
-      void flushTelemetry({ keepalive: true });
-    }
-  });
-
-  window.addEventListener("pagehide", () => {
-    if (queue.length > 0) {
-      void flushTelemetry({ keepalive: true });
-    }
-  });
-};
+export const flushTelemetry = (options) => client.flushTelemetry(options);
 
 /**
  * 화이트리스트된 클라이언트 전환·재사용 이벤트를 큐에 적재하고 디바운스 배치 전송합니다.
  */
-export const trackEvent = (name, { subKey = "", outcome = "ok" } = {}) => {
-  const cleanName = typeof name === "string" ? name.trim() : "";
-  if (!ALLOWED_TELEMETRY_EVENTS.has(cleanName)) {
-    return;
-  }
-
-  ensureLifecycleListeners();
-
-  const rawSubKey = typeof subKey === "string" ? subKey.trim().toLowerCase() : "";
-  const safeSubKey = SUBKEY_REGEX.test(rawSubKey) ? rawSubKey : "";
-  const safeOutcome = ALLOWED_OUTCOMES.has(outcome) ? outcome : "ok";
-
-  queue.push({
-    name: cleanName,
-    ...(safeSubKey ? { subKey: safeSubKey } : {}),
-    ...(safeOutcome !== "ok" ? { outcome: safeOutcome } : {}),
-  });
-
-  if (queue.length > MAX_QUEUE_LENGTH) {
-    queue = queue.slice(-MAX_QUEUE_LENGTH);
-  }
-
-  if (queue.length >= FLUSH_THRESHOLD) {
-    void flushTelemetry();
-    return;
-  }
-
-  if (!flushTimer) {
-    flushTimer = setTimeout(() => {
-      flushTimer = null;
-      void flushTelemetry();
-    }, DEBOUNCE_MS);
-  }
-};
+export const trackEvent = (name, options) => client.trackEvent(name, options);
 
 /**
- * 로그아웃·계정 탈퇴 시 메모리 내 미전송 텔레메트리 큐를 즉시 비웁니다.
+ * pagehide 동기 keepalive 전송에 사용할 ID 토큰을 메모리에만 보관합니다.
  */
-export const clearTelemetryQueue = () => {
-  clearFlushTimer();
-  queue = [];
-};
+export const setTelemetryAuthToken = (token, expiresAtMs) =>
+  client.setTelemetryAuthToken(token, expiresAtMs);
+
+/**
+ * 로그아웃·계정 탈퇴 시 메모리 내 미전송 텔레메트리 큐와 토큰 캐시를 즉시 비웁니다.
+ */
+export const clearTelemetryQueue = () => client.clearTelemetryQueue();
 
 const PUBLIC_SHARE_ID_REGEX = /^[A-Za-z0-9_-]{16,64}$/;
 

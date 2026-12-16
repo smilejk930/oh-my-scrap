@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   RefreshCw,
@@ -20,11 +20,19 @@ import {
   BarChart3,
   Activity,
   TrendingUp,
+  Download,
+  Database,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { formatResetTimeLocal } from "../services/gemini";
+import {
+  buildMetricsCsv,
+  buildMetricsJson,
+  getMetricsExportFilename,
+  triggerTextDownload,
+} from "../utils/metricsExport";
 import {
   ADMIN_POLICY_BOUNDS,
   ADMIN_SERVICE_MODES,
@@ -210,6 +218,9 @@ const AdminPage = ({ onBack }) => {
   const [metricsLoading, setMetricsLoading] = useState(false);
   const [metricsLoaded, setMetricsLoaded] = useState(false);
   const [metricsError, setMetricsError] = useState("");
+  const [cohortPeriod, setCohortPeriod] = useState("week");
+  const [cohortSegment, setCohortSegment] = useState("any");
+  const metricsReqIdRef = useRef(0);
 
   const applyServerPolicyState = useCallback((data) => {
     setPolicyState(data);
@@ -240,20 +251,25 @@ const AdminPage = ({ onBack }) => {
   }, [t]);
 
   const loadMetrics = useCallback(async (days = 14) => {
+    const reqId = ++metricsReqIdRef.current;
     setMetricsLoading(true);
     setMetricsError("");
     try {
       const data = await fetchAdminMetrics(days);
+      if (reqId !== metricsReqIdRef.current) return;
       setMetricsData(data);
       setMetricsLoaded(true);
     } catch (err) {
+      if (reqId !== metricsReqIdRef.current) return;
       if (err?.status === 403) {
         setAccessDenied(true);
       } else {
         setMetricsError(err?.message || t("admin.metricsLoadError"));
       }
     } finally {
-      setMetricsLoading(false);
+      if (reqId === metricsReqIdRef.current) {
+        setMetricsLoading(false);
+      }
     }
   }, [t]);
 
@@ -549,6 +565,47 @@ const AdminPage = ({ onBack }) => {
     if (subKey === "custom") return t("admin.metricsSubKeyCustom");
     if (subKey === "ai_suggested") return t("admin.metricsSubKeyAiSuggested");
     return subKey;
+  };
+
+  const handleExportMetrics = (format) => {
+    if (!metricsData || metricsLoading) return;
+    if (format === "csv") {
+      const csvText = buildMetricsCsv(metricsData, { cohortPeriod, cohortSegment });
+      triggerTextDownload(
+        csvText,
+        getMetricsExportFilename(metricsData, "csv"),
+        "text/csv;charset=utf-8"
+      );
+      return;
+    }
+    const jsonText = buildMetricsJson(metricsData);
+    triggerTextDownload(
+      jsonText,
+      getMetricsExportFilename(metricsData, "json"),
+      "application/json;charset=utf-8"
+    );
+  };
+
+  const getCohortTierClass = (ratePct) => {
+    const n = Number(ratePct) || 0;
+    if (n > 60) return "is-tier-4";
+    if (n > 40) return "is-tier-3";
+    if (n > 20) return "is-tier-2";
+    if (n > 0) return "is-tier-1";
+    return "is-tier-0";
+  };
+
+  const renderAlertMessage = (alert) => {
+    if (alert.code === "SALT_FALLBACK") return t("admin.metricsAlertSaltFallback");
+    if (alert.code === "HIGH_ERROR_RATE") {
+      return t("admin.metricsAlertHighErrorRate", {
+        rate: metricsData?.health?.recentErrorRatePct ?? alert.value ?? 0,
+        errors: metricsData?.health?.recentAiErrorCalls ?? 0,
+        attempts: metricsData?.health?.recentAiAttemptCalls ?? 0,
+      });
+    }
+    if (alert.code === "NO_RECENT_EVENTS") return t("admin.metricsAlertNoRecentEvents");
+    return alert.code;
   };
 
   return (
@@ -1453,31 +1510,60 @@ const AdminPage = ({ onBack }) => {
             ) : (
               <div className="admin-metrics-section">
                 <div className="admin-metrics-toolbar">
-                  <div className="admin-metrics-period-group" role="group" aria-label={t("admin.metricsPeriodLabel")}>
-                    {[7, 14, 30].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={`admin-metrics-period-btn ${metricsDays === d ? "is-active" : ""}`}
-                        onClick={() => handleMetricsDaysChange(d)}
-                        disabled={metricsLoading}
-                      >
-                        {t(`admin.metricsDays${d}`)}
-                      </button>
-                    ))}
+                  <div className="admin-metrics-toolbar-left">
+                    <div className="admin-metrics-period-group" role="group" aria-label={t("admin.metricsPeriodLabel")}>
+                      {[7, 14, 30, 90, 365, "all"].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`admin-metrics-period-btn ${metricsDays === d ? "is-active" : ""}`}
+                          onClick={() => handleMetricsDaysChange(d)}
+                        >
+                          {d === "all" ? t("admin.metricsDaysAll") : t(`admin.metricsDays${d}`)}
+                        </button>
+                      ))}
+                    </div>
+
+                    {metricsData && (
+                      <span className="admin-updated-meta">
+                        {metricsData.sinceDayKey} ~ {metricsData.untilDayKey} (UTC)
+                      </span>
+                    )}
                   </div>
 
-                  {metricsData && (
-                    <span className="admin-updated-meta">
-                      {metricsData.sinceDayKey} ~ {metricsData.untilDayKey} (UTC)
-                    </span>
-                  )}
+                  <div className="admin-metrics-toolbar-actions" role="group" aria-label={t("admin.metricsExportAria")}>
+                    <button
+                      type="button"
+                      className="admin-metrics-export-btn"
+                      onClick={() => handleExportMetrics("csv")}
+                      disabled={metricsLoading || !metricsData}
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      <span>{t("admin.metricsExportCsv")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-metrics-export-btn"
+                      onClick={() => handleExportMetrics("json")}
+                      disabled={metricsLoading || !metricsData}
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      <span>{t("admin.metricsExportJson")}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {metricsError && (
                   <div className="admin-banner is-error" role="alert">
                     <AlertCircle size={15} style={{ flexShrink: 0 }} />
                     <span className="admin-banner-text">{metricsError}</span>
+                    <button
+                      type="button"
+                      className="admin-metrics-retry-btn"
+                      onClick={() => loadMetrics(metricsDays)}
+                    >
+                      {t("admin.metricsRetry")}
+                    </button>
                   </div>
                 )}
 
@@ -1488,6 +1574,26 @@ const AdminPage = ({ onBack }) => {
                   </div>
                 ) : metricsData ? (
                   <>
+                    {/* Health Alerts Banner (3 approved alerts only) */}
+                    {(metricsData.health?.alerts || []).length > 0 && (
+                      <div className="admin-metrics-alerts">
+                        {metricsData.health.alerts.map((alert) => (
+                          <div
+                            key={alert.code}
+                            className={`admin-banner ${alert.severity === "error" ? "is-error" : "is-warn"}`}
+                            role={alert.severity === "error" ? "alert" : "status"}
+                          >
+                            {alert.severity === "error" ? (
+                              <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                            ) : (
+                              <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                            )}
+                            <span className="admin-banner-text">{renderAlertMessage(alert)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {/* KPI Summary 4 Cards */}
                     <div className="admin-metrics-kpi-grid">
                       <div className="admin-metric-card">
@@ -1495,12 +1601,22 @@ const AdminPage = ({ onBack }) => {
                         <span className="admin-metric-value">
                           {(metricsData.overview?.totalAiCalls ?? 0).toLocaleString()}
                         </span>
+                        <span className="admin-metric-subtext">
+                          {t("admin.metricsKpiErrorRateSub", {
+                            rate: metricsData.overview?.errorRatePct ?? 0,
+                            errors: (metricsData.overview?.aiErrorCalls ?? 0).toLocaleString(),
+                            attempts: (metricsData.overview?.aiAttemptCalls ?? 0).toLocaleString(),
+                          })}
+                        </span>
                       </div>
                       <div className="admin-metric-card">
                         <span className="admin-metric-label">{t("admin.metricsActiveUsers")}</span>
                         <span className="admin-metric-value">
                           {(metricsData.overview?.activeUsers ?? 0).toLocaleString()}
                         </span>
+                        {metricsData.perUserWindowLimited && (
+                          <span className="admin-metric-subtext">{t("admin.metricsWindow90dNote")}</span>
+                        )}
                       </div>
                       <div className="admin-metric-card">
                         <span className="admin-metric-label">{t("admin.metricsSynthRepeat14d")}</span>
@@ -1523,6 +1639,487 @@ const AdminPage = ({ onBack }) => {
                         </span>
                       </div>
                     </div>
+
+                    {/* Charts Grid: Daily/Weekly AI & Error Trend + WAU/MAU */}
+                    <div className="admin-metrics-charts-grid">
+                      <section className="admin-card">
+                        <div className="admin-card-head">
+                          <h2>
+                            {metricsData.seriesGranularity === "week"
+                              ? t("admin.metricsTrendTitleWeekly")
+                              : t("admin.metricsTrendTitleDaily")}
+                          </h2>
+                          <p>
+                            {metricsData.seriesGranularity === "week"
+                              ? t("admin.metricsTrendDescWeekly")
+                              : t("admin.metricsTrendDescDaily")}
+                          </p>
+                        </div>
+
+                        {(() => {
+                          const series = metricsData.dailySeries || [];
+                          if (series.length === 0) {
+                            return <p className="admin-field-default">{t("admin.metricsEmpty")}</p>;
+                          }
+                          const isDaily = metricsData.seriesGranularity !== "week";
+                          const width = 560;
+                          const height = 190;
+                          const padL = 36;
+                          const padR = 36;
+                          const padT = 14;
+                          const padB = 28;
+                          const plotW = width - padL - padR;
+                          const plotH = height - padT - padB;
+                          const maxCalls = Math.max(
+                            1,
+                            ...series.map((d) =>
+                              Math.max(Number(d.totalAiCalls) || 0, Number(d.errorCalls) || 0)
+                            )
+                          );
+                          const maxActive = isDaily
+                            ? Math.max(1, ...series.map((d) => Number(d.activeUsers) || 0))
+                            : 1;
+                          const stepX = plotW / series.length;
+                          const barW = Math.max(3, Math.min(18, stepX * 0.56));
+                          const errW = Math.max(2, barW * 0.36);
+                          const linePoints = isDaily
+                            ? series
+                                .map((d, idx) => {
+                                  const cx = padL + (idx + 0.5) * stepX;
+                                  const cy =
+                                    padT + plotH - ((Number(d.activeUsers) || 0) / maxActive) * plotH;
+                                  return `${cx.toFixed(1)},${cy.toFixed(1)}`;
+                                })
+                                .join(" ")
+                            : "";
+                          const labelIndices =
+                            series.length === 1
+                              ? [0]
+                              : series.length === 2
+                                ? [0, 1]
+                                : [0, Math.floor((series.length - 1) / 2), series.length - 1];
+
+                          return (
+                            <>
+                              <div className="admin-metrics-svg-wrap">
+                                <svg
+                                  viewBox={`0 0 ${width} ${height}`}
+                                  className="admin-metrics-svg"
+                                  role="img"
+                                  aria-label={
+                                    isDaily
+                                      ? t("admin.metricsTrendTitleDaily")
+                                      : t("admin.metricsTrendTitleWeekly")
+                                  }
+                                >
+                                  {[0, 0.5, 1].map((ratio) => {
+                                    const y = padT + plotH * (1 - ratio);
+                                    return (
+                                      <line
+                                        key={ratio}
+                                        x1={padL}
+                                        y1={y}
+                                        x2={width - padR}
+                                        y2={y}
+                                        stroke="var(--hairline-soft)"
+                                        strokeWidth="1"
+                                      />
+                                    );
+                                  })}
+                                  <text x={padL - 5} y={padT + 9} textAnchor="end" fontSize="10" fill="var(--text-subtle)">
+                                    {maxCalls}
+                                  </text>
+                                  <text x={padL - 5} y={padT + plotH} textAnchor="end" fontSize="10" fill="var(--text-subtle)">
+                                    0
+                                  </text>
+                                  {isDaily && (
+                                    <text x={width - padR + 5} y={padT + 9} textAnchor="start" fontSize="10" fill="var(--warning-color)">
+                                      {maxActive}
+                                    </text>
+                                  )}
+
+                                  {series.map((d, idx) => {
+                                    const aiVal = Number(d.totalAiCalls) || 0;
+                                    const errVal = Number(d.errorCalls) || 0;
+                                    const aiH = (aiVal / maxCalls) * plotH;
+                                    const errH = errVal > 0 ? Math.max(2, (errVal / maxCalls) * plotH) : 0;
+                                    const cx = padL + (idx + 0.5) * stepX;
+                                    return (
+                                      <g key={d.dayKey}>
+                                        <title>
+                                          {`${d.dayKey} · ${t("admin.metricsLegendAiCalls")}: ${aiVal}, ${t("admin.metricsLegendErrors")}: ${errVal}${isDaily ? `, ${t("admin.metricsLegendActiveUsers")}: ${d.activeUsers ?? 0}` : ""}`}
+                                        </title>
+                                        <rect
+                                          x={cx - barW / 2}
+                                          y={padT + plotH - aiH}
+                                          width={barW}
+                                          height={aiH}
+                                          rx="2"
+                                          fill="var(--accent-color)"
+                                          opacity="0.82"
+                                        />
+                                        {errH > 0 && (
+                                          <rect
+                                            x={cx + barW / 2 - errW}
+                                            y={padT + plotH - errH}
+                                            width={errW}
+                                            height={errH}
+                                            rx="1.5"
+                                            fill="var(--negative)"
+                                          />
+                                        )}
+                                      </g>
+                                    );
+                                  })}
+
+                                  {isDaily && linePoints && (
+                                    <polyline
+                                      points={linePoints}
+                                      fill="none"
+                                      stroke="var(--warning-color)"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+                                  )}
+
+                                  {isDaily &&
+                                    series.map((d, idx) => {
+                                      const cx = padL + (idx + 0.5) * stepX;
+                                      const cy =
+                                        padT + plotH - ((Number(d.activeUsers) || 0) / maxActive) * plotH;
+                                      return (
+                                        <circle
+                                          key={`u-${d.dayKey}`}
+                                          cx={cx}
+                                          cy={cy}
+                                          r="2.6"
+                                          fill="var(--surface)"
+                                          stroke="var(--warning-color)"
+                                          strokeWidth="1.6"
+                                        />
+                                      );
+                                    })}
+
+                                  {labelIndices.map((idx) => {
+                                    const cx = padL + (idx + 0.5) * stepX;
+                                    return (
+                                      <text
+                                        key={`lbl-${series[idx].dayKey}`}
+                                        x={cx}
+                                        y={height - 7}
+                                        textAnchor="middle"
+                                        fontSize="10"
+                                        fill="var(--text-subtle)"
+                                      >
+                                        {series[idx].dayKey.slice(5)}
+                                      </text>
+                                    );
+                                  })}
+                                </svg>
+                              </div>
+                              <div className="admin-metrics-chart-legend">
+                                <span className="admin-metrics-legend-item">
+                                  <span className="admin-metrics-legend-swatch" style={{ background: "var(--accent-color)" }} />
+                                  <span>{t("admin.metricsLegendAiCalls")}</span>
+                                </span>
+                                <span className="admin-metrics-legend-item">
+                                  <span className="admin-metrics-legend-swatch" style={{ background: "var(--negative)" }} />
+                                  <span>{t("admin.metricsLegendErrors")}</span>
+                                </span>
+                                {isDaily && (
+                                  <span className="admin-metrics-legend-item">
+                                    <span className="admin-metrics-legend-swatch" style={{ background: "var(--warning-color)" }} />
+                                    <span>{t("admin.metricsLegendActiveUsers")}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </section>
+
+                      <section className="admin-card">
+                        <div className="admin-card-head">
+                          <h2>
+                            {cohortPeriod === "month"
+                              ? t("admin.metricsActiveSeriesTitleMonth")
+                              : t("admin.metricsActiveSeriesTitleWeek")}
+                          </h2>
+                          <p>{t("admin.metricsActiveSeriesDesc")}</p>
+                        </div>
+
+                        {(() => {
+                          const activeSeries =
+                            cohortPeriod === "month"
+                              ? metricsData.cohorts?.periodActiveSeries?.monthly || []
+                              : metricsData.cohorts?.periodActiveSeries?.weekly || [];
+                          if (activeSeries.length === 0) {
+                            return <p className="admin-field-default">{t("admin.metricsEmpty")}</p>;
+                          }
+                          const activeKey = cohortSegment === "core" ? "coreActive" : "anyActive";
+                          const width = 560;
+                          const height = 190;
+                          const padL = 36;
+                          const padR = 16;
+                          const padT = 14;
+                          const padB = 28;
+                          const plotW = width - padL - padR;
+                          const plotH = height - padT - padB;
+                          const maxActive = Math.max(
+                            1,
+                            ...activeSeries.map((p) => Number(p[activeKey]) || 0)
+                          );
+                          const stepX = plotW / activeSeries.length;
+                          const barW = Math.max(6, Math.min(26, stepX * 0.62));
+                          const labelIndices =
+                            activeSeries.length === 1
+                              ? [0]
+                              : activeSeries.length === 2
+                                ? [0, 1]
+                                : [0, Math.floor((activeSeries.length - 1) / 2), activeSeries.length - 1];
+
+                          return (
+                            <>
+                              <div className="admin-metrics-svg-wrap">
+                                <svg
+                                  viewBox={`0 0 ${width} ${height}`}
+                                  className="admin-metrics-svg"
+                                  role="img"
+                                  aria-label={
+                                    cohortPeriod === "month"
+                                      ? t("admin.metricsActiveSeriesTitleMonth")
+                                      : t("admin.metricsActiveSeriesTitleWeek")
+                                  }
+                                >
+                                  {[0, 0.5, 1].map((ratio) => {
+                                    const y = padT + plotH * (1 - ratio);
+                                    return (
+                                      <line
+                                        key={ratio}
+                                        x1={padL}
+                                        y1={y}
+                                        x2={width - padR}
+                                        y2={y}
+                                        stroke="var(--hairline-soft)"
+                                        strokeWidth="1"
+                                      />
+                                    );
+                                  })}
+                                  <text x={padL - 5} y={padT + 9} textAnchor="end" fontSize="10" fill="var(--text-subtle)">
+                                    {maxActive}
+                                  </text>
+                                  <text x={padL - 5} y={padT + plotH} textAnchor="end" fontSize="10" fill="var(--text-subtle)">
+                                    0
+                                  </text>
+
+                                  {activeSeries.map((p, idx) => {
+                                    const val = Number(p[activeKey]) || 0;
+                                    const barH = (val / maxActive) * plotH;
+                                    const cx = padL + (idx + 0.5) * stepX;
+                                    return (
+                                      <g key={p.periodKey}>
+                                        <title>
+                                          {`${p.periodKey}: ${val}${p.isIncomplete ? " (*)" : ""}`}
+                                        </title>
+                                        <rect
+                                          x={cx - barW / 2}
+                                          y={padT + plotH - barH}
+                                          width={barW}
+                                          height={barH}
+                                          rx="2"
+                                          fill="var(--accent-color)"
+                                          fillOpacity={p.isIncomplete ? 0.44 : 0.85}
+                                          stroke={p.isIncomplete ? "var(--accent-color)" : "none"}
+                                          strokeWidth={p.isIncomplete ? "1.5" : "0"}
+                                          strokeDasharray={p.isIncomplete ? "3 2" : undefined}
+                                        />
+                                      </g>
+                                    );
+                                  })}
+
+                                  {labelIndices.map((idx) => {
+                                    const cx = padL + (idx + 0.5) * stepX;
+                                    const rawKey = activeSeries[idx].periodKey;
+                                    const shortKey =
+                                      cohortPeriod === "month" ? rawKey.slice(2) : rawKey.slice(5);
+                                    return (
+                                      <text
+                                        key={`p-${rawKey}`}
+                                        x={cx}
+                                        y={height - 7}
+                                        textAnchor="middle"
+                                        fontSize="10"
+                                        fill="var(--text-subtle)"
+                                      >
+                                        {shortKey}
+                                      </text>
+                                    );
+                                  })}
+                                </svg>
+                              </div>
+                              <div className="admin-metrics-chart-legend">
+                                <span className="admin-metrics-legend-item">
+                                  <span className="admin-metrics-legend-swatch" style={{ background: "var(--accent-color)" }} />
+                                  <span>
+                                    {cohortSegment === "core"
+                                      ? t("admin.metricsSegmentCore")
+                                      : t("admin.metricsSegmentAny")}
+                                  </span>
+                                </span>
+                                <span className="admin-metrics-legend-item">
+                                  <span>{t("admin.metricsCohortIncompleteNote")}</span>
+                                </span>
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </section>
+                    </div>
+
+                    {/* Weekly & Monthly Cohort Retention Matrix */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <div className="admin-domain-header-row">
+                          <h2>{t("admin.metricsCohortTitle")}</h2>
+                          <div className="admin-metrics-cohort-controls">
+                            <div className="admin-metrics-period-group" role="group" aria-label={t("admin.metricsCohortTitle")}>
+                              <button
+                                type="button"
+                                className={`admin-metrics-period-btn ${cohortPeriod === "week" ? "is-active" : ""}`}
+                                onClick={() => setCohortPeriod("week")}
+                              >
+                                {t("admin.metricsPeriodWeek")}
+                              </button>
+                              <button
+                                type="button"
+                                className={`admin-metrics-period-btn ${cohortPeriod === "month" ? "is-active" : ""}`}
+                                onClick={() => setCohortPeriod("month")}
+                              >
+                                {t("admin.metricsPeriodMonth")}
+                              </button>
+                            </div>
+                            <div className="admin-metrics-period-group" role="group" aria-label={t("admin.metricsCohortTitle")}>
+                              <button
+                                type="button"
+                                className={`admin-metrics-period-btn ${cohortSegment === "any" ? "is-active" : ""}`}
+                                onClick={() => setCohortSegment("any")}
+                              >
+                                {t("admin.metricsSegmentAny")}
+                              </button>
+                              <button
+                                type="button"
+                                className={`admin-metrics-period-btn ${cohortSegment === "core" ? "is-active" : ""}`}
+                                onClick={() => setCohortSegment("core")}
+                              >
+                                {t("admin.metricsSegmentCore")}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        <p>{t("admin.metricsCohortDesc")}</p>
+                      </div>
+
+                      {cohortPeriod === "week" && (() => {
+                        const weekSummary = metricsData.cohorts?.summary?.[cohortSegment] || {};
+                        const formatAvg = (v) =>
+                          v === null || v === undefined ? "—" : `${v}%`;
+                        return (
+                          <div className="admin-metrics-summary-chips">
+                            <span className="admin-metrics-summary-chip">
+                              <span>{t("admin.metricsCohortSummaryW1")}</span>
+                              <strong>{formatAvg(weekSummary.w1Avg)}</strong>
+                            </span>
+                            <span className="admin-metrics-summary-chip">
+                              <span>{t("admin.metricsCohortSummaryW4")}</span>
+                              <strong>{formatAvg(weekSummary.w4Avg)}</strong>
+                            </span>
+                            <span className="admin-metrics-summary-chip">
+                              <span>{t("admin.metricsCohortSummaryW12")}</span>
+                              <strong>{formatAvg(weekSummary.w12Avg)}</strong>
+                            </span>
+                          </div>
+                        );
+                      })()}
+
+                      {(() => {
+                        const cohortRows =
+                          cohortPeriod === "month"
+                            ? metricsData.cohorts?.monthly?.[cohortSegment] || []
+                            : metricsData.cohorts?.weekly?.[cohortSegment] || [];
+                        if (cohortRows.length === 0) {
+                          return <p className="admin-field-default">{t("admin.metricsCohortEmpty")}</p>;
+                        }
+                        const maxOffset = cohortPeriod === "month" ? 11 : 12;
+                        const prefix = cohortPeriod === "month" ? "M" : "W";
+                        const offsets = [];
+                        for (let i = 0; i <= maxOffset; i += 1) {
+                          offsets.push(i);
+                        }
+
+                        return (
+                          <>
+                            <div className="admin-metrics-table-wrap">
+                              <table className="admin-metrics-cohort-table">
+                                <thead>
+                                  <tr>
+                                    <th className="is-sticky-col">{t("admin.metricsColCohort")}</th>
+                                    <th>{t("admin.metricsColCohortSize")}</th>
+                                    {offsets.map((offset) => (
+                                      <th key={offset}>{`${prefix}${offset}`}</th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {cohortRows.map((row) => {
+                                    const cellMap = new Map();
+                                    for (const cell of row.cells || []) {
+                                      cellMap.set(cell.offset, cell);
+                                    }
+                                    return (
+                                      <tr key={row.cohortKey}>
+                                        <td className="is-sticky-col">
+                                          {row.cohortKey}
+                                          {row.isIncomplete ? " *" : ""}
+                                        </td>
+                                        <td className="is-cohort-size">
+                                          {row.cohortSize.toLocaleString()}
+                                        </td>
+                                        {offsets.map((offset) => {
+                                          const cell = cellMap.get(offset);
+                                          if (!cell) {
+                                            return (
+                                              <td key={offset} className="is-empty-cell">
+                                                —
+                                              </td>
+                                            );
+                                          }
+                                          const tierClass = getCohortTierClass(cell.ratePct);
+                                          return (
+                                            <td
+                                              key={offset}
+                                              className={`is-heat-cell ${tierClass} ${
+                                                cell.isIncomplete ? "is-incomplete" : ""
+                                              }`}
+                                              title={`${row.cohortKey} · ${prefix}${offset} (${cell.periodStart}~${cell.periodEnd}): ${cell.activeUsers}/${row.cohortSize} (${cell.ratePct}%)`}
+                                            >
+                                              {`${cell.ratePct}%`}
+                                            </td>
+                                          );
+                                        })}
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                            <p className="admin-field-default" style={{ marginTop: "8px" }}>
+                              {t("admin.metricsCohortIncompleteNote")}
+                            </p>
+                          </>
+                        );
+                      })()}
+                    </section>
 
                     {/* 1-A -> 1-B Synthesize Distribution & Gate Card */}
                     <section className="admin-card">
@@ -1584,6 +2181,9 @@ const AdminPage = ({ onBack }) => {
                                 quotaShare: dist.quotaExceededUserSharePct ?? 0,
                               })}
                             </p>
+                            {metricsData.perUserWindowLimited && (
+                              <p className="admin-metrics-window-note">{t("admin.metricsWindow90dNote")}</p>
+                            )}
                           </>
                         );
                       })()}
@@ -1645,6 +2245,7 @@ const AdminPage = ({ onBack }) => {
                             <tr>
                               <th>{t("admin.metricsColFeature")}</th>
                               <th>{t("admin.metricsColCalls")}</th>
+                              <th>{t("admin.metricsColErrorRate")}</th>
                               <th>{t("admin.metricsColUsers")}</th>
                               <th>{t("admin.metricsColRepeat")}</th>
                               <th>{t("admin.metricsColSameDay")}</th>
@@ -1661,6 +2262,11 @@ const AdminPage = ({ onBack }) => {
                                   </div>
                                 </td>
                                 <td className="is-mono">{row.totalCalls.toLocaleString()}</td>
+                                <td
+                                  className={`is-mono ${(row.errorRatePct ?? 0) > 5 ? "is-error-rate" : ""}`}
+                                >
+                                  {row.errorRatePct ?? 0}%
+                                </td>
                                 <td className="is-mono">{row.uniqueUsers.toLocaleString()}</td>
                                 <td className="is-mono">{row.repeatRate}%</td>
                                 <td className="is-mono">{row.sameDayMultiRate}%</td>
@@ -1672,6 +2278,9 @@ const AdminPage = ({ onBack }) => {
                           </tbody>
                         </table>
                       </div>
+                      {metricsData.perUserWindowLimited && (
+                        <p className="admin-metrics-window-note">{t("admin.metricsWindow90dNote")}</p>
+                      )}
                     </section>
 
                     {/* Top SubKeys: Scrap Chat Chips & Synthesize Presets */}
@@ -1714,6 +2323,67 @@ const AdminPage = ({ onBack }) => {
                         )}
                       </section>
                     </div>
+
+                    {/* Storage & Retention Proof Footer */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <div className="admin-domain-header-row">
+                          <h2>
+                            <Database size={16} aria-hidden="true" style={{ marginRight: "7px", verticalAlign: "-2px" }} />
+                            {t("admin.metricsStorageTitle")}
+                          </h2>
+                          {metricsData.health?.adminExcluded && (
+                            <span className="admin-metrics-gate-pill is-ready">
+                              {t("admin.metricsAdminExcludedBadge")}
+                            </span>
+                          )}
+                        </div>
+                        <p>{t("admin.metricsStorageDesc")}</p>
+                      </div>
+
+                      <div className="admin-metrics-table-wrap">
+                        <table className="admin-metrics-table">
+                          <thead>
+                            <tr>
+                              <th>{t("admin.metricsColTable")}</th>
+                              <th>{t("admin.metricsColRows")}</th>
+                              <th>{t("admin.metricsColOldest")}</th>
+                              <th>{t("admin.metricsColRetention")}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(metricsData.storageStats || []).map((stat) => {
+                              let oldestDisplay = stat.oldestKey || "—";
+                              if (stat.table === "metric_cohort_retention") {
+                                oldestDisplay = `${t("admin.metricsOldestWeekPrefix")}: ${stat.oldestKey || "—"} · ${t("admin.metricsOldestMonthPrefix")}: ${stat.oldestMonthKey || "—"}`;
+                              } else if (stat.table === "metric_user_cohort") {
+                                oldestDisplay = `${stat.oldestKey || "—"} (${t("admin.metricsOldestCohortPrefix")}: ${stat.oldestCohortDay || "—"})`;
+                              }
+                              return (
+                                <tr key={stat.table}>
+                                  <td className="is-mono">
+                                    <code>{stat.table}</code>
+                                  </td>
+                                  <td className="is-mono">{(stat.rowCount ?? 0).toLocaleString()}</td>
+                                  <td className="is-mono">{oldestDisplay}</td>
+                                  <td>{t(`admin.metricsRetention.${stat.retentionPolicy}`)}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <p className="admin-metrics-storage-footer">
+                        {metricsData.health?.lastEventAt
+                          ? t("admin.metricsLastEventAt", {
+                              time:
+                                formatDateTimeLocal(metricsData.health.lastEventAt, language) ||
+                                metricsData.health.lastEventAt,
+                            })
+                          : t("admin.metricsLastEventNone")}
+                      </p>
+                    </section>
                   </>
                 ) : null}
               </div>

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { auth, googleProvider, db } from "../firebase/firebase";
 import {
   onAuthStateChanged,
+  onIdTokenChanged,
   signInWithPopup,
   signOut,
   reauthenticateWithPopup,
@@ -23,14 +24,24 @@ import {
 import { normalizeLanguage, SUPPORTED_LANGUAGES } from "../i18n/translations";
 import { isValidProfilePhotoDataUrl, PROFILE_DISPLAY_NAME_MAX_LENGTH } from "../utils/profileImage";
 import { deleteAccountQuota, fetchAiQuota } from "../services/gemini";
-import { clearTelemetryQueue } from "../services/telemetry";
+import { clearTelemetryQueue, setTelemetryAuthToken, trackEvent } from "../services/telemetry";
 import { clearAllScrapChatSessions } from "../utils/scrapChatSession";
 
 const LANGUAGE_STORAGE_KEY = "oms_language";
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
 const SCRAP_SYNC_STORAGE_PREFIX = "oms_scrap_sync_v1:";
+const APP_OPENED_STORAGE_PREFIX = "oms_last_app_opened_day:";
 const DELETE_BATCH_LIMIT = 400;
+
+const clearAppOpenedMeta = (uid) => {
+  if (typeof window === "undefined" || !uid) return;
+  try {
+    window.localStorage.removeItem(`${APP_OPENED_STORAGE_PREFIX}${uid}`);
+  } catch {
+    // ignore storage failures
+  }
+};
 
 const clearScrapSyncMeta = (uid) => {
   if (typeof window === "undefined" || !uid) return;
@@ -71,6 +82,7 @@ export const AuthProvider = ({ children }) => {
   const [aiQuota, setAiQuota] = useState(null);
   const unsubscribeSettingsRef = useRef(null);
   const isDeletingAccountRef = useRef(false);
+  const lastAppOpenedDayRef = useRef({ uid: "", day: "" });
 
   const refreshAiQuota = useCallback(async () => {
     if (!auth.currentUser) {
@@ -98,6 +110,29 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let cancelled = false;
+    const unsubscribeToken = onIdTokenChanged(auth, (authUser) => {
+      if (!authUser) {
+        setTelemetryAuthToken(null, 0);
+        return;
+      }
+      authUser
+        .getIdTokenResult()
+        .then((res) => {
+          if (cancelled || auth.currentUser?.uid !== authUser.uid) return;
+          const expMs = Date.parse(res?.expirationTime || "");
+          setTelemetryAuthToken(res?.token || null, Number.isFinite(expMs) ? expMs : 0);
+        })
+        .catch(() => {});
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribeToken();
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     const unsubscribeAuth = onAuthStateChanged(auth, async (authUser) => {
       if (authUser) {
         if (unsubscribeSettingsRef.current) {
@@ -106,6 +141,26 @@ export const AuthProvider = ({ children }) => {
         }
         // 기본 유저 정보 설정
         setUser(authUser);
+
+        const todayUtc = new Date().toISOString().slice(0, 10);
+        let lastOpenedDay =
+          lastAppOpenedDayRef.current.uid === authUser.uid ? lastAppOpenedDayRef.current.day : "";
+        try {
+          const storedDay =
+            window.localStorage.getItem(`${APP_OPENED_STORAGE_PREFIX}${authUser.uid}`) || "";
+          if (storedDay) lastOpenedDay = storedDay;
+        } catch {
+          // private mode fallback uses lastAppOpenedDayRef
+        }
+        if (lastOpenedDay !== todayUtc) {
+          lastAppOpenedDayRef.current = { uid: authUser.uid, day: todayUtc };
+          try {
+            window.localStorage.setItem(`${APP_OPENED_STORAGE_PREFIX}${authUser.uid}`, todayUtc);
+          } catch {
+            // ignore storage failures
+          }
+          trackEvent("app_opened");
+        }
 
         fetchAiQuota()
           .then((quota) => {
@@ -172,7 +227,10 @@ export const AuthProvider = ({ children }) => {
 
   const login = () => signInWithPopup(auth, googleProvider);
   const logout = () => {
-    clearScrapSyncMeta(auth.currentUser?.uid || user?.uid);
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    clearScrapSyncMeta(activeUid);
+    clearAppOpenedMeta(activeUid);
+    lastAppOpenedDayRef.current = { uid: "", day: "" };
     clearAllScrapChatSessions();
     clearTelemetryQueue();
     try {
@@ -352,6 +410,10 @@ export const AuthProvider = ({ children }) => {
         await batch.commit();
       }
 
+      clearTelemetryQueue();
+      clearAppOpenedMeta(uid);
+      lastAppOpenedDayRef.current = { uid: "", day: "" };
+
       await deleteAccountQuota();
       await deleteDoc(doc(db, "users", uid));
 
@@ -360,6 +422,7 @@ export const AuthProvider = ({ children }) => {
         sessionStorage.removeItem("oms_pending_clone_share_id");
         localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
         clearScrapSyncMeta(uid);
+        clearAppOpenedMeta(uid);
         clearAllScrapChatSessions();
         clearTelemetryQueue();
       } catch {
