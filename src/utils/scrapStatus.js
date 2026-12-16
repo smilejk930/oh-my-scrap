@@ -14,6 +14,7 @@ export const getScrapTimestampMs = (ts) => {
 
 export const getScrapStatusFlags = (scrap, nowMs = 0) => {
   const status = scrap?.status || "ready";
+  const isReady = status === "ready";
   const isPending = status === "pending";
   const isProcessing = isPending || status === "processing";
   const isFailed = status === "failed";
@@ -23,6 +24,7 @@ export const getScrapStatusFlags = (scrap, nowMs = 0) => {
 
   return {
     status,
+    isReady,
     isPending,
     isProcessing,
     isFailed,

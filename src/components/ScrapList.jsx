@@ -907,14 +907,16 @@ const ScrapList = ({
             </div>
           </div>
           {spaceCounts.inbox > 0 && (
-            <button
-              type="button"
-              className="space-header-action-btn is-accent"
-              onClick={openAutoOrganizeModal}
-            >
-              <Sparkles size={13} aria-hidden="true" />
-              <span>{t("space.organizeBtn")}</span>
-            </button>
+            <div className="space-header-actions">
+              <button
+                type="button"
+                className="space-header-action-btn is-accent"
+                onClick={openAutoOrganizeModal}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{t("space.organizeBtn")}</span>
+              </button>
+            </div>
           )}
         </div>
       );

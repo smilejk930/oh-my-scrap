@@ -561,7 +561,7 @@ const ShareSpaceModal = ({
                 </button>
                 <button
                   type="button"
-                  className="dialog-submit-btn ready"
+                  className="share-publish-btn"
                   onClick={handleRefresh}
                   disabled={isBusy}
                 >
@@ -576,7 +576,7 @@ const ShareSpaceModal = ({
             ) : (
               <button
                 type="button"
-                className="dialog-submit-btn ready share-publish-btn"
+                className="share-publish-btn"
                 onClick={handlePublish}
                 disabled={isBusy}
               >

@@ -315,10 +315,20 @@ const ScrapItem = ({
     return matched.length > 0 ? [...matched, ...rest] : visibleTags;
   }, [visibleTags, parsedSearchQuery]);
 
+  const assignedSpace = scrap.spaceId ? spaceMap.get(scrap.spaceId) || null : null;
+  const suggestedSpace =
+    !assignedSpace && scrap.suggestedSpaceId ? spaceMap.get(scrap.suggestedSpaceId) || null : null;
+  const hasInlineSpacePill = Boolean(assignedSpace || suggestedSpace);
+  const hideInlineTagsForSpace =
+    hasInlineSpacePill && (!isDesktop || isCompactSplit || mode === "card");
+
   const displayedTags = useMemo(() => {
+    if (hideInlineTagsForSpace) return [];
     if (mode === "card") return orderedVisibleTags.slice(0, 3);
-    return isCompactSplit ? orderedVisibleTags.slice(0, 2) : orderedVisibleTags;
-  }, [mode, isCompactSplit, orderedVisibleTags]);
+    return isCompactSplit || !isDesktop
+      ? orderedVisibleTags.slice(0, 2)
+      : orderedVisibleTags;
+  }, [hideInlineTagsForSpace, mode, isCompactSplit, isDesktop, orderedVisibleTags]);
 
   const matchSnippet = useMemo(() => {
     if (!parsedSearchQuery) return null;
@@ -346,15 +356,12 @@ const ScrapItem = ({
   ) : null;
 
   const showRetryButton = (isFailed || isStalePending) && hasOriginalUrl;
-  const assignedSpace = scrap.spaceId ? spaceMap.get(scrap.spaceId) || null : null;
-  const suggestedSpace =
-    !assignedSpace && scrap.suggestedSpaceId ? spaceMap.get(scrap.suggestedSpaceId) || null : null;
 
   const inlineSpacePill = assignedSpace ? (() => {
     const theme = getSpaceColorTheme(assignedSpace.color);
     return (
       <span
-        className="space-badge is-mini"
+        className={`space-badge is-mini ${hideInlineTagsForSpace ? "is-full-row" : ""}`.trim()}
         style={{
           background: theme.bg,
           color: theme.fg,
@@ -367,7 +374,10 @@ const ScrapItem = ({
       </span>
     );
   })() : suggestedSpace ? (
-    <span className="space-ai-suggestion is-mini" onClick={(e) => e.stopPropagation()}>
+    <span
+      className={`space-ai-suggestion is-mini ${hideInlineTagsForSpace ? "is-full-row" : ""}`.trim()}
+      onClick={(e) => e.stopPropagation()}
+    >
       <span className="space-ai-suggestion-text">
         {t("space.aiSuggestedShort", { name: suggestedSpace.name })}
       </span>
@@ -511,33 +521,35 @@ const ScrapItem = ({
               </div>
             )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", overflow: "hidden", flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", overflow: "hidden", flex: 1, minWidth: 0 }}>
                 <span style={{ fontSize: "12px", color: "var(--text-subtle)", whiteSpace: "nowrap" }}>{dateStr}</span>
                 {inlineSpacePill}
-                <div style={{ display: "flex", gap: "5px", overflow: "hidden", flex: 1 }}>
-                  {displayedTags.map((tag, index) => (
-                    isDesktop ? (
-                      <button
-                        key={`${tag}-${index}`}
-                        type="button"
-                        className="item-tag-pill"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onTagClick?.(tag);
-                        }}
-                      >
-                        #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
-                      </button>
-                    ) : (
-                      <span
-                        key={`${tag}-${index}`}
-                        className="item-tag-pill static"
-                      >
-                        #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
-                      </span>
-                    )
-                  ))}
-                </div>
+                {displayedTags.length > 0 && (
+                  <div style={{ display: "flex", gap: "5px", overflow: "hidden", flex: 1 }}>
+                    {displayedTags.map((tag, index) => (
+                      isDesktop ? (
+                        <button
+                          key={`${tag}-${index}`}
+                          type="button"
+                          className="item-tag-pill"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onTagClick?.(tag);
+                          }}
+                        >
+                          #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
+                        </button>
+                      ) : (
+                        <span
+                          key={`${tag}-${index}`}
+                          className="item-tag-pill static"
+                        >
+                          #<HighlightedText text={tag} parsedQuery={parsedSearchQuery} isTagField />
+                        </span>
+                      )
+                    ))}
+                  </div>
+                )}
               </div>
               {!scrap.title && hasOriginalUrl && (
                 <button
