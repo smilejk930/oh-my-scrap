@@ -420,6 +420,7 @@ export const classifyUnassignedScraps = async ({
   spaces = [],
   scraps = [],
   language = "en",
+  signal,
 } = {}) => {
   const normalizedLang = normalizeLanguage(language);
   const spacePayload = (Array.isArray(spaces) ? spaces : []).slice(0, 30).map((sp) => ({
@@ -453,6 +454,7 @@ export const classifyUnassignedScraps = async ({
         scraps: scrapPayload,
         language: normalizedLang,
       }),
+      ...(signal ? { signal } : {}),
     },
     ASK_TIMEOUT_MS
   );
@@ -484,6 +486,7 @@ export const synthesizeSpace = async ({
   customInstruction = "",
   scraps = [],
   language = "en",
+  signal,
 } = {}) => {
   const normalizedLang = normalizeLanguage(language);
   const scrapPayload = (Array.isArray(scraps) ? scraps : []).slice(0, 30).map((sc) => {
@@ -522,6 +525,7 @@ export const synthesizeSpace = async ({
         language: normalizedLang,
         scraps: scrapPayload,
       }),
+      ...(signal ? { signal } : {}),
     },
     SYNTHESIZE_TIMEOUT_MS
   );

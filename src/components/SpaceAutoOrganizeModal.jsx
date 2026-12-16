@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Sparkles, Loader2, Check, FolderPlus, ArrowRight, AlertCircle } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -18,7 +18,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
   const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
   const { scraps } = useScraps();
   const { spaces, spaceMap, createSpace, batchAssignSpaces } = useSpaces();
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const { t } = useTranslation();
 
   const [phase, setPhase] = useState("idle"); // idle | analyzing | preview | applying
@@ -28,20 +28,61 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
   const [selectedAssignIds, setSelectedAssignIds] = useState(() => new Set());
   const [selectedNewTempIds, setSelectedNewTempIds] = useState(() => new Set());
   const createdTempSpacesRef = useRef(new Map());
+  const analyzeAbortRef = useRef(null);
+  const isConfirmingCancelRef = useRef(false);
 
   useEffect(() => {
     refreshAiQuota();
   }, [refreshAiQuota]);
 
+  useEffect(
+    () => () => {
+      analyzeAbortRef.current?.abort();
+      analyzeAbortRef.current = null;
+    },
+    []
+  );
+
+  const handleClose = useCallback(async () => {
+    if (phase === "applying") return;
+    if (phase !== "analyzing") {
+      onClose();
+      return;
+    }
+    if (isConfirmingCancelRef.current) return;
+    isConfirmingCancelRef.current = true;
+    try {
+      const ok = await confirm({
+        title: t("space.organizeCancelConfirmTitle"),
+        message: t("space.organizeCancelConfirmMessage"),
+        confirmLabel: t("space.organizeCancelConfirmBtn"),
+        cancelLabel: t("space.cancelKeepWaiting"),
+        tone: "danger",
+      });
+      if (!ok) return;
+
+      if (analyzeAbortRef.current) {
+        analyzeAbortRef.current.abort();
+        analyzeAbortRef.current = null;
+        void refreshAiQuota();
+        onClose();
+      } else {
+        toast.info(t("space.organizeAlreadyFinished"));
+      }
+    } finally {
+      isConfirmingCancelRef.current = false;
+    }
+  }, [phase, onClose, confirm, t, refreshAiQuota, toast]);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape" && phase !== "analyzing" && phase !== "applying") {
-        onClose();
-      }
+      if (e.key !== "Escape" || phase === "applying") return;
+      if (document.querySelector(".confirm-dialog-overlay, [role='alertdialog']")) return;
+      void handleClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [phase, onClose]);
+  }, [phase, handleClose]);
 
   const unassignedScraps = useMemo(
     () => scraps.filter((s) => !s.spaceId && (s.status || "ready") === "ready").slice(0, 40),
@@ -60,6 +101,9 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
 
   const handleAnalyze = async () => {
     if (unassignedScraps.length === 0 || phase === "analyzing" || phase === "applying") return;
+    analyzeAbortRef.current?.abort();
+    const controller = new AbortController();
+    analyzeAbortRef.current = controller;
     createdTempSpacesRef.current.clear();
     setPhase("analyzing");
     setErrorMsg("");
@@ -69,7 +113,12 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
         spaces,
         scraps: unassignedScraps,
         language: preferredLanguage,
+        signal: controller.signal,
       });
+
+      if (controller.signal.aborted || analyzeAbortRef.current !== controller) {
+        return;
+      }
 
       if (res.quota) {
         updateAiQuota(res.quota);
@@ -86,6 +135,9 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
       setSelectedNewTempIds(new Set(validSuggestions.map((s) => s.tempId)));
       setPhase("preview");
     } catch (error) {
+      if (controller.signal.aborted || error?.name === "AbortError") {
+        return;
+      }
       if (error?.quota) {
         updateAiQuota(error.quota);
       }
@@ -94,6 +146,10 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
         : error?.message || t("space.organizeError");
       setErrorMsg(message);
       setPhase("idle");
+    } finally {
+      if (analyzeAbortRef.current === controller) {
+        analyzeAbortRef.current = null;
+      }
     }
   };
 
@@ -204,8 +260,8 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && phase !== "analyzing" && phase !== "applying") {
-          onClose();
+        if (e.target === e.currentTarget && phase !== "applying") {
+          void handleClose();
         }
       }}
     >
@@ -244,8 +300,8 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
             <button
               type="button"
               className="icon-circle-btn"
-              onClick={onClose}
-              disabled={phase === "analyzing" || phase === "applying"}
+              onClick={() => void handleClose()}
+              disabled={phase === "applying"}
               aria-label={t("common.close")}
             >
               <X size={16} />
@@ -267,6 +323,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
             ) : (
               <>
                 <p className="space-organize-desc">{t("space.organizeIntro")}</p>
+                <p className="ai-quota-deduct-note">{t("space.organizeQuotaNotice")}</p>
                 <div className="space-organize-footer">
                   <button type="button" className="btn btn-secondary" onClick={onClose}>
                     {t("common.cancel")}
@@ -285,6 +342,9 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
           <div className="space-organize-loading">
             <Loader2 size={24} className="animate-spin" style={{ color: "var(--accent-color)" }} />
             <p>{t("space.organizeAnalyzing")}</p>
+            <button type="button" className="btn btn-secondary" onClick={() => void handleClose()}>
+              {t("common.cancel")}
+            </button>
           </div>
         )}
 

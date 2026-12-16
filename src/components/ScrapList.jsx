@@ -20,7 +20,8 @@ import AskArchiveModal from "./AskArchiveModal";
 import SpaceRail, { SpaceFilterDropdown } from "./SpaceRail";
 import MobileSpaceDrawer from "./MobileSpaceDrawer";
 import MobileSearchOverlay from "./MobileSearchOverlay";
-import MobileTagBrowserOverlay from "./MobileTagBrowserOverlay";
+import TagBrowserOverlay from "./TagBrowserOverlay";
+import ScrapDetailOverlay from "./ScrapDetailOverlay";
 import UserAvatar from "./UserAvatar";
 import SpaceModal from "./SpaceModal";
 import SpaceAutoOrganizeModal from "./SpaceAutoOrganizeModal";
@@ -42,10 +43,6 @@ import {
   Wand2,
   FileText,
   Share2,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
   ArrowUp,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -105,23 +102,28 @@ const ScrapList = ({
   const [filterDate, setFilterDate] = useState("all");
   const [selectedTag, setSelectedTag] = useState(null);
   const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'pinned'
-  const [showAllTags, setShowAllTags] = useState(false);
   const [isAskOpen, setIsAskOpen] = useState(false);
   const [askInitialQuestion, setAskInitialQuestion] = useState("");
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
-  const [isMobileTagBrowserOpen, setIsMobileTagBrowserOpen] = useState(false);
+  const [isTagBrowserOpen, setIsTagBrowserOpen] = useState(false);
+  const [inPlacePreviewScrapId, setInPlacePreviewScrapId] = useState(null);
   const [spaceModalState, setSpaceModalState] = useState(null); // null | { space: object | null }
   const [isAutoOrganizeOpen, setIsAutoOrganizeOpen] = useState(false);
   const [synthesizeModalState, setSynthesizeModalState] = useState(null); // null | { tab: "create" | "saved" }
   const [shareModalState, setShareModalState] = useState(null); // null | { preselectedArtifactId: string | null }
   const [artifactSnapshot, setArtifactSnapshot] = useState(null); // { key: string, items: [] }
   const [mobileExpandedId, setMobileExpandedId] = useState(null);
-  const [mobileFocusTick, setMobileFocusTick] = useState(0);
+  const [navScrollResetTick, setNavScrollResetTick] = useState(0);
   const prevMobileExpandedIdRef = useRef(null);
   const lastTrackedQueryRef = useRef("");
   const scrimTouchStartRef = useRef(null);
   const scrimCloseBtnRef = useRef(null);
+  const selectedScrapIdRef = useRef(selectedScrapId);
+
+  useLayoutEffect(() => {
+    selectedScrapIdRef.current = selectedScrapId;
+  }, [selectedScrapId]);
 
   useEffect(() => {
     const normalized = searchTerm.trim().toLowerCase();
@@ -144,8 +146,8 @@ const ScrapList = ({
     }, 1500);
     return () => clearTimeout(timer);
   }, [searchTerm, selectedTag, filterDate, statusFilter, activeSpaceFilter]);
-  const forceMobileScrollIdRef = useRef(null);
   const mobileFilterAnchorRef = useRef(null);
+  const prevNavResetRef = useRef({ navKey: `${activeSpaceFilter}:${statusFilter}`, tick: 0 });
 
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= DESKTOP_BREAKPOINT : true
@@ -169,10 +171,8 @@ const ScrapList = ({
 
   const searchHeaderRef = useRef(null);
   const searchInputRef = useRef(null);
-  const tagBarRef = useRef(null);
   const splitBodyRef = useRef(null);
   const leftPaneRef = useRef(null);
-  const [tagScrollState, setTagScrollState] = useState({ canLeft: false, canRight: false });
 
   useEffect(() => {
     const handleResize = () => {
@@ -182,7 +182,7 @@ const ScrapList = ({
       if (nextIsDesktop) {
         setIsMobileDrawerOpen(false);
         setIsMobileSearchOpen(false);
-        setIsMobileTagBrowserOpen(false);
+        setInPlacePreviewScrapId(null);
       }
     };
     window.addEventListener("resize", handleResize);
@@ -200,6 +200,34 @@ const ScrapList = ({
       document.body.classList.remove("mobile-drawer-open");
     };
   }, [isDesktop, isMobileDrawerOpen]);
+
+  useEffect(() => {
+    const navKey = `${activeSpaceFilter}:${statusFilter}`;
+    const prev = prevNavResetRef.current;
+    if (prev.navKey === navKey && prev.tick === navScrollResetTick) {
+      return undefined;
+    }
+    prevNavResetRef.current = { navKey, tick: navScrollResetTick };
+
+    if (isDesktop) {
+      if (leftPaneRef.current) {
+        leftPaneRef.current.scrollTop = 0;
+      }
+      return undefined;
+    }
+
+    if (typeof document !== "undefined") {
+      document.body.classList.remove("mobile-drawer-open");
+    }
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      const rafId = requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      });
+      return () => cancelAnimationFrame(rafId);
+    }
+    return undefined;
+  }, [activeSpaceFilter, statusFilter, navScrollResetTick, isDesktop]);
 
   useEffect(() => {
     if (!isDesktop || loading) return undefined;
@@ -314,6 +342,11 @@ const ScrapList = ({
     [scraps]
   );
 
+  const inPlacePreviewScrap = useMemo(
+    () => (inPlacePreviewScrapId ? scrapMap.get(inPlacePreviewScrapId) || null : null),
+    [inPlacePreviewScrapId, scrapMap]
+  );
+
   // 현재 공간 범위 내 태그 집계 (빈도순 정렬)
   const tagStats = useMemo(() => {
     const counts = new Map();
@@ -336,77 +369,6 @@ const ScrapList = ({
     }
     return [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   }, [scopedScraps]);
-
-  const orderedTagStats = useMemo(() => {
-    if (!selectedTag) return tagStats;
-    const selectedLower = selectedTag.toLowerCase();
-    const activeItem = tagStats.find((item) => item.lower === selectedLower);
-    const rest = tagStats.filter((item) => item.lower !== selectedLower);
-    if (activeItem) {
-      return [activeItem, ...rest];
-    }
-    return [{ label: selectedTag, lower: selectedLower, count: 0 }, ...rest];
-  }, [tagStats, selectedTag]);
-
-  // PC 마우스 휠 가로 스크롤 및 좌/우 오버플로 화살표 상태 동기화
-  useEffect(() => {
-    const el = tagBarRef.current;
-    if (!el) return undefined;
-
-    const updateScrollState = () => {
-      if (showAllTags) {
-        setTagScrollState((prev) =>
-          prev.canLeft || prev.canRight ? { canLeft: false, canRight: false } : prev
-        );
-        return;
-      }
-      const canLeft = el.scrollLeft > 4;
-      const canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
-      setTagScrollState((prev) =>
-        prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight }
-      );
-    };
-
-    const handleWheel = (e) => {
-      if (showAllTags || el.scrollWidth <= el.clientWidth) return;
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
-    };
-
-    const rafId = requestAnimationFrame(updateScrollState);
-    el.addEventListener("scroll", updateScrollState, { passive: true });
-    el.addEventListener("wheel", handleWheel, { passive: false });
-
-    let observer;
-    if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(updateScrollState);
-      observer.observe(el);
-    }
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      el.removeEventListener("scroll", updateScrollState);
-      el.removeEventListener("wheel", handleWheel);
-      observer?.disconnect();
-    };
-  }, [loading, tagStats.length, selectedTag, showAllTags, isDesktop, effectiveDetailExpanded]);
-
-  useEffect(() => {
-    if (!selectedTag) return;
-    const el = tagBarRef.current;
-    if (!el) return;
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({ left: 0, top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
-  }, [selectedTag]);
-
-  const pinnedCount = useMemo(
-    () => scopedScraps.filter((s) => Boolean(s.isPinned)).length,
-    [scopedScraps]
-  );
 
   const totalPinnedCount = useMemo(
     () => scraps.filter((s) => Boolean(s.isPinned)).length,
@@ -500,27 +462,20 @@ const ScrapList = ({
 
   useLayoutEffect(() => {
     const prevId = prevMobileExpandedIdRef.current;
-    const isForcedFocus =
-      Boolean(mobileExpandedId) && forceMobileScrollIdRef.current === mobileExpandedId;
-
-    if (prevId === mobileExpandedId && !isForcedFocus) {
+    if (prevId === mobileExpandedId) {
       return;
     }
     prevMobileExpandedIdRef.current = mobileExpandedId;
 
     if (isDesktop || viewMode !== "list" || !mobileExpandedId) {
-      forceMobileScrollIdRef.current = null;
       return;
     }
 
     const el = document.getElementById(`scrap-item-${mobileExpandedId}`);
     const headerEl = searchHeaderRef.current;
     if (!el || !headerEl) {
-      forceMobileScrollIdRef.current = null;
       return;
     }
-
-    forceMobileScrollIdRef.current = null;
 
     const stickyTop = parseFloat(window.getComputedStyle(headerEl).top) || 0;
     const stuckHeaderBottom = stickyTop + headerEl.offsetHeight;
@@ -544,7 +499,6 @@ const ScrapList = ({
     const isOpenedLowOnScreen = rect.top > window.innerHeight * 0.5 && isLongOverflowing;
 
     const shouldScrollToHeader =
-      isForcedFocus ||
       isTopObscured ||
       (hadPrevExpanded && isLongOverflowing) ||
       isOpenedLowOnScreen;
@@ -552,14 +506,14 @@ const ScrapList = ({
     if (!shouldScrollToHeader) return;
 
     const targetScrollY = Math.max(0, Math.round(window.scrollY + rect.top - desiredTop));
-    const shouldJumpInstantly = !isForcedFocus && (collapsedAbove || isTopObscured);
+    const shouldJumpInstantly = collapsedAbove || isTopObscured;
 
     if (shouldJumpInstantly) {
       window.scrollTo(0, targetScrollY);
     } else {
       window.scrollTo({ top: targetScrollY, behavior: "smooth" });
     }
-  }, [mobileExpandedId, isDesktop, viewMode, mobileFocusTick]);
+  }, [mobileExpandedId, isDesktop, viewMode]);
 
   const selectedIndex = useMemo(
     () => (selectedScrap ? filteredScraps.findIndex((s) => s.id === selectedScrap.id) : -1),
@@ -599,6 +553,28 @@ const ScrapList = ({
     setIsDetailExpanded(false);
     setSelectedScrapId(null);
   }, [setSelectedScrapId]);
+
+  const handleSelectScrapItem = useCallback(
+    (id) => {
+      setSelectedScrapId(id);
+    },
+    [setSelectedScrapId]
+  );
+
+  const handleDeleteScrapItem = useCallback(
+    (id) => {
+      if (selectedScrapIdRef.current === id) {
+        setIsDetailExpanded(false);
+        setSelectedScrapId(null);
+      }
+      setMobileExpandedId((prev) => (prev === id ? null : prev));
+    },
+    [setSelectedScrapId]
+  );
+
+  const handleToggleMobileExpand = useCallback((id) => {
+    setMobileExpandedId((prev) => (prev === id ? null : id));
+  }, []);
 
   const captureMobileExpandedAnchor = useCallback(() => {
     if (isDesktop || viewMode !== "list" || !mobileExpandedId) {
@@ -693,7 +669,7 @@ const ScrapList = ({
     if (!isDesktop || isAskOpen) return undefined;
 
     const handleSearchShortcut = (e) => {
-      if (document.querySelector(".dialog-overlay")) return;
+      if (document.querySelector(".dialog-overlay, .tag-browser-overlay, .scrap-detail-overlay")) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -722,44 +698,17 @@ const ScrapList = ({
     return () => document.removeEventListener("keydown", handleSearchShortcut);
   }, [isDesktop, isAskOpen]);
 
-  const handleFocusScrap = useCallback(
+  const handleSelectRediscoverScrap = useCallback(
     (scrap) => {
       if (!scrap) return;
-      setSearchTerm("");
-      setSelectedTag(null);
-      setFilterDate("all");
-      setStatusFilter("all");
-      if (
-        activeSpaceFilter === "inbox"
-          ? Boolean(scrap.spaceId)
-          : activeSpaceFilter !== "all" && scrap.spaceId !== activeSpaceFilter
-      ) {
-        setActiveSpaceFilter("all");
-      }
-      setIsDetailExpanded(false);
-      setSelectedScrapId(scrap.id);
-      if (!isDesktop) {
-        if (viewMode === "card") {
-          setViewMode("list");
-        }
-        forceMobileScrollIdRef.current = scrap.id;
-        setMobileExpandedId(scrap.id);
-        setMobileFocusTick((n) => n + 1);
+      if (isDesktop) {
+        setIsDetailExpanded(false);
+        setSelectedScrapId(scrap.id);
         return;
       }
-      requestAnimationFrame(() => {
-        const el = document.getElementById(`scrap-item-${scrap.id}`);
-        el?.scrollIntoView({ behavior: "smooth", block: "center" });
-      });
+      setInPlacePreviewScrapId(scrap.id);
     },
-    [
-      activeSpaceFilter,
-      setActiveSpaceFilter,
-      isDesktop,
-      setSelectedScrapId,
-      setViewMode,
-      viewMode,
-    ]
+    [isDesktop, setSelectedScrapId]
   );
 
   // PC 데스크톱 키보드 탐색 (↑/↓ 이전·다음 이동, Esc 축소/닫기)
@@ -778,7 +727,7 @@ const ScrapList = ({
       ) {
         return;
       }
-      if (document.querySelector(".dialog-overlay")) return;
+      if (document.querySelector(".dialog-overlay, .tag-browser-overlay, .scrap-detail-overlay")) return;
 
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -921,45 +870,39 @@ const ScrapList = ({
     setShareModalState({ preselectedArtifactId: artifact?.id || null });
   }, []);
 
-  const scrollWindowTopInstant = useCallback(() => {
-    if (typeof window !== "undefined" && window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: "auto" });
-    }
-  }, []);
-
-  const handleDrawerSelectAll = useCallback(() => {
+  const handleSelectAllScope = useCallback(() => {
     setActiveSpaceFilter("all");
     setStatusFilter("all");
     setMobileExpandedId(null);
     setIsMobileDrawerOpen(false);
-    scrollWindowTopInstant();
-  }, [setActiveSpaceFilter, scrollWindowTopInstant]);
+    setNavScrollResetTick((n) => n + 1);
+  }, [setActiveSpaceFilter]);
 
-  const handleDrawerSelectInbox = useCallback(() => {
+  const handleSelectInboxScope = useCallback(() => {
     setActiveSpaceFilter("inbox");
     setStatusFilter("all");
     setMobileExpandedId(null);
     setIsMobileDrawerOpen(false);
-    scrollWindowTopInstant();
-  }, [setActiveSpaceFilter, scrollWindowTopInstant]);
+    setNavScrollResetTick((n) => n + 1);
+  }, [setActiveSpaceFilter]);
 
-  const handleDrawerSelectPinned = useCallback(() => {
+  const handleSelectPinnedScope = useCallback(() => {
     setActiveSpaceFilter("all");
     setStatusFilter("pinned");
     setMobileExpandedId(null);
     setIsMobileDrawerOpen(false);
-    scrollWindowTopInstant();
-  }, [setActiveSpaceFilter, scrollWindowTopInstant]);
+    setNavScrollResetTick((n) => n + 1);
+  }, [setActiveSpaceFilter]);
 
-  const handleDrawerSelectSpace = useCallback(
+  const handleSelectSpaceScope = useCallback(
     (spaceId) => {
       setActiveSpaceFilter(spaceId);
       setStatusFilter("all");
       setMobileExpandedId(null);
       setIsMobileDrawerOpen(false);
-      scrollWindowTopInstant();
+      setNavScrollResetTick((n) => n + 1);
     },
-    [setActiveSpaceFilter, scrollWindowTopInstant]
+    [setActiveSpaceFilter]
   );
 
   const handleDrawerCreateSpace = useCallback(() => {
@@ -984,22 +927,23 @@ const ScrapList = ({
     setIsMobileSearchOpen(true);
   }, []);
 
-  const handleDrawerOpenTags = useCallback(() => {
-    setIsMobileTagBrowserOpen(true);
+  const handleOpenTagBrowser = useCallback(() => {
+    setIsTagBrowserOpen(true);
   }, []);
 
-  const handleMobileSelectTag = useCallback(
+  const handleSelectTagFromBrowser = useCallback(
     (nextTag, { switchToAllSpace = false } = {}) => {
       if (switchToAllSpace) {
         setActiveSpaceFilter("all");
       }
       setSelectedTag(nextTag || null);
+      setIsDetailExpanded(false);
       setMobileExpandedId(null);
-      setIsMobileTagBrowserOpen(false);
+      setIsTagBrowserOpen(false);
       setIsMobileDrawerOpen(false);
-      scrollWindowTopInstant();
+      setNavScrollResetTick((n) => n + 1);
     },
-    [setActiveSpaceFilter, scrollWindowTopInstant]
+    [setActiveSpaceFilter]
   );
 
   const handleDrawerOpenAskAi = useCallback(() => {
@@ -1296,7 +1240,7 @@ const ScrapList = ({
     );
   };
 
-  const renderDateAndStatusPills = ({ includePinned = true } = {}) => (
+  const renderDateFilterPills = () => (
     <div className="date-status-filter-row">
       {[
         { key: "all", labelKey: "list.filterAll" },
@@ -1317,115 +1261,8 @@ const ScrapList = ({
           {t(f.labelKey)}
         </button>
       ))}
-
-      {includePinned && (
-        <>
-          <span className="filter-divider" />
-
-          <button
-            type="button"
-            className={`filter-pill icon ${statusFilter === "pinned" ? "active" : ""}`}
-            onClick={() => {
-              captureMobileExpandedAnchor();
-              setStatusFilter((prev) => (prev === "pinned" ? "all" : "pinned"));
-            }}
-          >
-            <Pin size={12} />
-            <span>{t("common.pinned")}</span>
-            {pinnedCount > 0 && <span className="pill-count">{pinnedCount}</span>}
-          </button>
-        </>
-      )}
     </div>
   );
-
-  const renderTagFilterBar = () => {
-    if (tagStats.length === 0 && !selectedTag) return null;
-    return (
-      <div className="tag-filter-wrapper">
-        <div className="tag-filter-track">
-          {!showAllTags && tagScrollState.canLeft && (
-            <button
-              type="button"
-              className="tag-scroll-btn left desktop-only"
-              onClick={() => tagBarRef.current?.scrollBy({ left: -260, behavior: "smooth" })}
-              title={t("list.scrollTagsLeft")}
-              aria-label={t("list.scrollTagsLeft")}
-            >
-              <ChevronLeft size={15} />
-            </button>
-          )}
-
-          <div
-            ref={tagBarRef}
-            className={`tag-filter-bar ${showAllTags ? "expanded" : ""}`}
-          >
-            <button
-              type="button"
-              className={`tag-chip ${!selectedTag ? "active" : ""}`}
-              onClick={handleClearTagFilter}
-            >
-              {t("list.allTags")}
-            </button>
-            {orderedTagStats.map((tItem) => {
-              const isActive = selectedTag?.toLowerCase() === tItem.lower;
-              return (
-                <button
-                  key={tItem.lower}
-                  type="button"
-                  className={`tag-chip ${isActive ? "active is-selected-tag" : ""}`}
-                  onClick={() => handleTagClick(tItem.label)}
-                  title={
-                    isActive
-                      ? t("list.clearTagFilter", { tag: tItem.label })
-                      : t("detail.filterByTag", { tag: tItem.label })
-                  }
-                  aria-pressed={isActive}
-                >
-                  <span>#{tItem.label}</span>
-                  <span className="tag-chip-count">{tItem.count}</span>
-                  {isActive && <X size={12} className="tag-chip-clear-icon" aria-hidden="true" />}
-                </button>
-              );
-            })}
-          </div>
-
-          {!showAllTags && tagScrollState.canRight && (
-            <button
-              type="button"
-              className="tag-scroll-btn right desktop-only"
-              onClick={() => tagBarRef.current?.scrollBy({ left: 260, behavior: "smooth" })}
-              title={t("list.scrollTagsRight")}
-              aria-label={t("list.scrollTagsRight")}
-            >
-              <ChevronRight size={15} />
-            </button>
-          )}
-        </div>
-
-        {(tagScrollState.canLeft || tagScrollState.canRight || showAllTags) && (
-          <button
-            type="button"
-            className={`tag-expand-btn ${showAllTags ? "active" : ""}`}
-            onClick={() => setShowAllTags((prev) => !prev)}
-            title={showAllTags ? t("list.collapseTags") : t("list.showAllTags")}
-          >
-            {showAllTags ? (
-              <>
-                <ChevronUp size={13} />
-                <span>{t("list.less")}</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown size={13} />
-                <span>{t("list.allWithCount", { count: tagStats.length })}</span>
-              </>
-            )}
-          </button>
-        )}
-      </div>
-    );
-  };
 
   if (isDesktop) {
     const showDesktopRail = isWideDesktop && !effectiveDetailExpanded;
@@ -1445,6 +1282,15 @@ const ScrapList = ({
             onOpenCreateSpace={openCreateSpaceModal}
             onEditSpace={openEditSpaceModal}
             onOpenAutoOrganize={openAutoOrganizeModal}
+            totalPinnedCount={totalPinnedCount}
+            tagCount={tagStats.length}
+            selectedTag={selectedTag}
+            statusFilter={statusFilter}
+            onSelectAll={handleSelectAllScope}
+            onSelectInbox={handleSelectInboxScope}
+            onSelectPinned={handleSelectPinnedScope}
+            onOpenTags={handleOpenTagBrowser}
+            onSelectSpace={handleSelectSpaceScope}
           />
         )}
 
@@ -1523,11 +1369,33 @@ const ScrapList = ({
                       onOpenCreateSpace={openCreateSpaceModal}
                       onEditSpace={openEditSpaceModal}
                       onOpenAutoOrganize={openAutoOrganizeModal}
+                      totalPinnedCount={totalPinnedCount}
+                      tagCount={tagStats.length}
+                      selectedTag={selectedTag}
+                      statusFilter={statusFilter}
+                      onSelectAll={handleSelectAllScope}
+                      onSelectInbox={handleSelectInboxScope}
+                      onSelectPinned={handleSelectPinnedScope}
+                      onOpenTags={handleOpenTagBrowser}
+                      onSelectSpace={handleSelectSpaceScope}
                     />
                   )}
-                  {renderDateAndStatusPills()}
+                  {renderDateFilterPills()}
+                  {selectedTag && (
+                    <>
+                      <span className="filter-divider" />
+                      <button
+                        type="button"
+                        className="tag-chip active is-selected-tag"
+                        onClick={handleClearTagFilter}
+                        title={t("list.clearTagFilter", { tag: selectedTag })}
+                      >
+                        <span>#{selectedTag}</span>
+                        <X size={12} className="tag-chip-clear-icon" aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
                 </div>
-                {renderTagFilterBar()}
               </div>
             )}
           </div>
@@ -1551,7 +1419,7 @@ const ScrapList = ({
               }
             >
               {isDefaultView && (
-                <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
+                <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />
               )}
 
               {renderSpaceHeaderBanner()}
@@ -1576,16 +1444,8 @@ const ScrapList = ({
                       isDesktop
                       isCompactSplit={Boolean(selectedScrap)}
                       isSelected={selectedScrap?.id === scrap.id}
-                      onSelect={() => setSelectedScrapId(scrap.id)}
-                      onDelete={(id) => {
-                        if (selectedScrapId === id) {
-                          setIsDetailExpanded(false);
-                          setSelectedScrapId(null);
-                        }
-                        if (mobileExpandedId === id) {
-                          setMobileExpandedId(null);
-                        }
-                      }}
+                      onSelect={handleSelectScrapItem}
+                      onDelete={handleDeleteScrapItem}
                       onTagClick={handleTagClick}
                       activeTag={selectedTag}
                       parsedSearchQuery={parsedSearchQuery}
@@ -1616,25 +1476,41 @@ const ScrapList = ({
             )}
 
             {selectedScrap && (
-              <ScrapDetailPane
-                key={selectedScrap.id}
-                scrap={selectedScrap}
-                onClose={handleCloseDetail}
-                onTagClick={handleTagClick}
-                activeTag={selectedTag}
-                isExpanded={effectiveDetailExpanded}
-                onToggleExpand={() => setIsDetailExpanded((prev) => !prev)}
-                hasPrev={hasPrev}
-                hasNext={hasNext}
-                onPrev={handlePrevScrap}
-                onNext={handleNextScrap}
-                currentIndex={selectedIndex}
-                totalCount={filteredScraps.length}
-                onOpenCreateSpace={openCreateSpaceModal}
-              />
+              <div className="scrap-right-pane-slot">
+                <ScrapDetailPane
+                  key={selectedScrap.id}
+                  scrap={selectedScrap}
+                  onClose={handleCloseDetail}
+                  onTagClick={handleTagClick}
+                  activeTag={selectedTag}
+                  isExpanded={effectiveDetailExpanded}
+                  onToggleExpand={() => setIsDetailExpanded((prev) => !prev)}
+                  hasPrev={hasPrev}
+                  hasNext={hasNext}
+                  onPrev={handlePrevScrap}
+                  onNext={handleNextScrap}
+                  currentIndex={selectedIndex}
+                  totalCount={filteredScraps.length}
+                  onOpenCreateSpace={openCreateSpaceModal}
+                />
+              </div>
             )}
           </div>
         </div>
+
+        <AnimatePresence>
+          {isTagBrowserOpen && (
+            <TagBrowserOverlay
+              scraps={scraps}
+              activeSpaceFilter={activeSpaceFilter}
+              activeSpaceObj={activeSpaceObj}
+              spaceMap={spaceMap}
+              selectedTag={selectedTag}
+              onSelectTag={handleSelectTagFromBrowser}
+              onClose={() => setIsTagBrowserOpen(false)}
+            />
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {isAskOpen && (
@@ -1672,7 +1548,6 @@ const ScrapList = ({
               scrapMap={scrapMap}
               initialTab={synthesizeModalState.tab}
               onClose={() => setSynthesizeModalState(null)}
-              onSelectScrap={handleFocusScrap}
               onShareWithArtifact={handleShareWithArtifact}
             />
           )}
@@ -1748,11 +1623,11 @@ const ScrapList = ({
         tagCount={tagStats.length}
         selectedTag={selectedTag}
         statusFilter={statusFilter}
-        onSelectAll={handleDrawerSelectAll}
-        onSelectInbox={handleDrawerSelectInbox}
-        onSelectPinned={handleDrawerSelectPinned}
-        onOpenTags={handleDrawerOpenTags}
-        onSelectSpace={handleDrawerSelectSpace}
+        onSelectAll={handleSelectAllScope}
+        onSelectInbox={handleSelectInboxScope}
+        onSelectPinned={handleSelectPinnedScope}
+        onOpenTags={handleOpenTagBrowser}
+        onSelectSpace={handleSelectSpaceScope}
         onOpenCreateSpace={handleDrawerCreateSpace}
         onEditSpace={handleDrawerEditSpace}
         onOpenAutoOrganize={handleDrawerAutoOrganize}
@@ -1801,7 +1676,7 @@ const ScrapList = ({
         <div className="flex-column mobile-feed-body">
           <div className="flex-column mobile-filter-block">
             <div className="flex-between" style={{ gap: "10px" }}>
-              {renderDateAndStatusPills({ includePinned: false })}
+              {renderDateFilterPills()}
             </div>
             {selectedTag && (
               <div className="mobile-active-tag-bar">
@@ -1820,7 +1695,7 @@ const ScrapList = ({
 
           {/* 타임캡슐 / 랜덤 재발견 배너 */}
           {isDefaultView && (
-            <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
+            <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />
           )}
 
           {renderSpaceHeaderBanner()}
@@ -1849,22 +1724,13 @@ const ScrapList = ({
                       mode={viewMode}
                       isDesktop={false}
                       isSelected={selectedScrap?.id === scrap.id}
-                      onSelect={() => setSelectedScrapId(scrap.id)}
-                      onDelete={(id) => {
-                        if (selectedScrapId === id) {
-                          setSelectedScrapId(null);
-                        }
-                        if (mobileExpandedId === id) {
-                          setMobileExpandedId(null);
-                        }
-                      }}
+                      onSelect={handleSelectScrapItem}
+                      onDelete={handleDeleteScrapItem}
                       onTagClick={handleTagClick}
                       activeTag={selectedTag}
                       parsedSearchQuery={parsedSearchQuery}
                       isMobileExpanded={mobileExpandedId === scrap.id}
-                      onToggleMobileExpand={() =>
-                        setMobileExpandedId((prev) => (prev === scrap.id ? null : scrap.id))
-                      }
+                      onToggleMobileExpand={handleToggleMobileExpand}
                       onOpenCreateSpace={openCreateSpaceModal}
                     />
                   ))}
@@ -1942,15 +1808,30 @@ const ScrapList = ({
       </AnimatePresence>
 
       <AnimatePresence>
-        {isMobileTagBrowserOpen && (
-          <MobileTagBrowserOverlay
+        {isTagBrowserOpen && (
+          <TagBrowserOverlay
             scraps={scraps}
             activeSpaceFilter={activeSpaceFilter}
             activeSpaceObj={activeSpaceObj}
             spaceMap={spaceMap}
             selectedTag={selectedTag}
-            onSelectTag={handleMobileSelectTag}
-            onClose={() => setIsMobileTagBrowserOpen(false)}
+            onSelectTag={handleSelectTagFromBrowser}
+            onClose={() => setIsTagBrowserOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {inPlacePreviewScrap && (
+          <ScrapDetailOverlay
+            key={inPlacePreviewScrap.id}
+            scrap={inPlacePreviewScrap}
+            onClose={() => setInPlacePreviewScrapId(null)}
+            onTagClick={(tag) => {
+              setInPlacePreviewScrapId(null);
+              handleTagClick(tag);
+            }}
+            activeTag={selectedTag}
           />
         )}
       </AnimatePresence>
@@ -1991,7 +1872,6 @@ const ScrapList = ({
             scrapMap={scrapMap}
             initialTab={synthesizeModalState.tab}
             onClose={() => setSynthesizeModalState(null)}
-            onSelectScrap={handleFocusScrap}
             onShareWithArtifact={handleShareWithArtifact}
           />
         )}

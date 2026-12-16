@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
   Wand2,
@@ -34,6 +34,7 @@ import { trackEvent } from "../services/telemetry";
 import { getSpaceColorTheme } from "../utils/spaceMeta";
 import SpaceIcon from "./SpaceIcon";
 import SpaceArtifactView from "./SpaceArtifactView";
+import ScrapDetailOverlay from "./ScrapDetailOverlay";
 
 const PresetCardIcon = ({ iconKey, size = 16 }) => {
   switch (iconKey) {
@@ -68,7 +69,6 @@ const SpaceSynthesizeModal = ({
   scrapMap,
   initialTab = "create",
   onClose,
-  onSelectScrap,
   onShareWithArtifact = null,
 }) => {
   const { user, preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
@@ -99,22 +99,94 @@ const SpaceSynthesizeModal = ({
   const [selectedArtifactId, setSelectedArtifactId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [previewScrapId, setPreviewScrapId] = useState(null);
+  const generateAbortRef = useRef(null);
+  const isConfirmingCancelRef = useRef(false);
+
+  const previewScrap = useMemo(
+    () => (previewScrapId ? scrapMap?.get(previewScrapId) || null : null),
+    [previewScrapId, scrapMap]
+  );
 
   useEffect(() => {
     refreshAiQuota();
   }, [refreshAiQuota]);
 
-  const isBusy = generating || saving || Boolean(deletingId);
+  useEffect(
+    () => () => {
+      generateAbortRef.current?.abort();
+      generateAbortRef.current = null;
+    },
+    []
+  );
+
+  const isMutating = saving || Boolean(deletingId);
+  const isBusy = generating || isMutating;
+
+  const confirmAndAbortGeneration = useCallback(
+    async ({ closeAfter }) => {
+      if (isConfirmingCancelRef.current) return;
+      isConfirmingCancelRef.current = true;
+      try {
+        const ok = await confirm({
+          title: t("synthesize.cancelConfirmTitle"),
+          message: t("synthesize.cancelConfirmMessage"),
+          confirmLabel: closeAfter
+            ? t("synthesize.cancelCloseConfirmBtn")
+            : t("synthesize.cancelConfirmBtn"),
+          cancelLabel: t("space.cancelKeepWaiting"),
+          tone: "danger",
+        });
+        if (!ok) return;
+
+        if (generateAbortRef.current) {
+          generateAbortRef.current.abort();
+          generateAbortRef.current = null;
+          void refreshAiQuota();
+          if (closeAfter) {
+            onClose();
+          } else {
+            setGenerating(false);
+          }
+        } else {
+          toast.info(t("synthesize.alreadyFinished"));
+        }
+      } finally {
+        isConfirmingCancelRef.current = false;
+      }
+    },
+    [confirm, onClose, refreshAiQuota, t, toast]
+  );
+
+  const handleClose = useCallback(() => {
+    if (isMutating) return;
+    if (generating) {
+      void confirmAndAbortGeneration({ closeAfter: true });
+      return;
+    }
+    onClose();
+  }, [isMutating, generating, confirmAndAbortGeneration, onClose]);
+
+  const handleCancelGenerate = useCallback(() => {
+    void confirmAndAbortGeneration({ closeAfter: false });
+  }, [confirmAndAbortGeneration]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape" && !isBusy) {
-        onClose();
+      if (e.key !== "Escape" || isMutating) return;
+      if (
+        previewScrap ||
+        document.querySelector(
+          ".scrap-detail-overlay, .confirm-dialog-overlay, [role='alertdialog']"
+        )
+      ) {
+        return;
       }
+      handleClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isBusy, onClose]);
+  }, [isMutating, previewScrap, handleClose]);
 
   const activeSavedArtifact = useMemo(() => {
     if (!selectedArtifactId) return null;
@@ -130,7 +202,7 @@ const SpaceSynthesizeModal = ({
   const sourceCount = orderedSourceScraps.length;
 
   const handleGenerate = async (overridePreset = null, overrideInstruction = null) => {
-    if (isBusy || !space) return;
+    if (generating || isMutating || !space) return;
     const targetPreset = overridePreset || presetType;
     const targetInstruction =
       typeof overrideInstruction === "string"
@@ -142,6 +214,9 @@ const SpaceSynthesizeModal = ({
       return;
     }
 
+    generateAbortRef.current?.abort();
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
     setGenerating(true);
     setErrorMsg("");
     try {
@@ -151,7 +226,11 @@ const SpaceSynthesizeModal = ({
         customInstruction: targetPreset === "custom_prompt" ? targetInstruction : "",
         scraps: orderedSourceScraps,
         language: preferredLanguage,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted || generateAbortRef.current !== controller) {
+        return;
+      }
       if (res.quota) {
         updateAiQuota(res.quota);
       }
@@ -167,6 +246,9 @@ const SpaceSynthesizeModal = ({
         savedArtifactId: null,
       });
     } catch (err) {
+      if (controller.signal.aborted || err?.name === "AbortError") {
+        return;
+      }
       if (err?.quota) {
         updateAiQuota(err.quota);
       }
@@ -175,7 +257,12 @@ const SpaceSynthesizeModal = ({
         : err?.message || t("synthesize.failed");
       setErrorMsg(message);
     } finally {
-      setGenerating(false);
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setGenerating(false);
+      }
     }
   };
 
@@ -255,9 +342,8 @@ const SpaceSynthesizeModal = ({
   };
 
   const handleSelectSourceScrap = (scrap) => {
-    if (!scrap) return;
-    onSelectScrap?.(scrap);
-    onClose();
+    if (!scrap?.id) return;
+    setPreviewScrapId(scrap.id);
   };
 
   return (
@@ -267,7 +353,7 @@ const SpaceSynthesizeModal = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isBusy) onClose();
+        if (e.target === e.currentTarget && !isMutating) handleClose();
       }}
     >
       <motion.div
@@ -314,8 +400,8 @@ const SpaceSynthesizeModal = ({
             )}
             <button
               type="button"
-              onClick={onClose}
-              disabled={isBusy}
+              onClick={handleClose}
+              disabled={isMutating}
               className="icon-circle-btn"
               aria-label={t("common.close")}
             >
@@ -355,6 +441,13 @@ const SpaceSynthesizeModal = ({
               <div className="synthesize-loading-state">
                 <Loader2 className="animate-spin" size={28} color="var(--accent-color)" />
                 <p>{t("synthesize.generating")}</p>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleCancelGenerate}
+                >
+                  {t("common.cancel")}
+                </button>
               </div>
             ) : draftResult ? (
               <div className="synthesize-result-wrap">
@@ -443,6 +536,8 @@ const SpaceSynthesizeModal = ({
                 )}
 
                 {errorMsg && <div className="synthesize-error-banner">{errorMsg}</div>}
+
+                <p className="ai-quota-deduct-note">{t("synthesize.quotaNotice")}</p>
 
                 <div className="synthesize-footer-actions">
                   <button
@@ -563,6 +658,17 @@ const SpaceSynthesizeModal = ({
           )}
         </div>
       </motion.div>
+
+      <AnimatePresence>
+        {previewScrap && (
+          <ScrapDetailOverlay
+            key={previewScrap.id}
+            scrap={previewScrap}
+            onClose={() => setPreviewScrapId(null)}
+            onTagClick={null}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

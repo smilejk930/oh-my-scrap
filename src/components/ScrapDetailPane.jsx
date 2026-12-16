@@ -268,10 +268,7 @@ const ScrapDetailPane = ({
   return (
     <>
       <div className="scrap-right-pane">
-        <div
-          className={`card detail-pane-card ${isExpanded ? "expanded" : ""}`}
-          style={{ animation: "fadeIn 0.15s ease" }}
-        >
+        <div className={`card detail-pane-card ${isExpanded ? "expanded" : ""}`}>
           {/* 상단 고정 슬림 툴바 */}
           <div className="detail-toolbar">
             <div className="detail-toolbar-left">

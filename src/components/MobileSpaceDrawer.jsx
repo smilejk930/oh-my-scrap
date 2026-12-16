@@ -51,7 +51,7 @@ const MobileSpaceDrawer = ({
       if (
         document.querySelector(".dialog-overlay") ||
         document.querySelector(".mobile-search-overlay") ||
-        document.querySelector(".mobile-tag-overlay") ||
+        document.querySelector(".tag-browser-overlay") ||
         document.querySelector(".scrap-detail-overlay")
       ) {
         return;

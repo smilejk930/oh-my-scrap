@@ -422,7 +422,11 @@ const ScrapItem = ({
             cursor: "pointer",
           }}
           onClick={() =>
-            isDesktop ? onSelect() : hasOriginalUrl ? handleOpen() : onToggleMobileExpand?.()
+            isDesktop
+              ? onSelect?.(scrap.id)
+              : hasOriginalUrl
+                ? handleOpen()
+                : onToggleMobileExpand?.(scrap.id)
           }
         >
           <div className="card-thumb-wrap">
@@ -630,7 +634,7 @@ const ScrapItem = ({
           marginBottom: "0",
           cursor: "pointer",
         }}
-        onClick={() => (isDesktop ? onSelect() : onToggleMobileExpand?.())}
+        onClick={() => (isDesktop ? onSelect?.(scrap.id) : onToggleMobileExpand?.(scrap.id))}
       >
         <div className="scrap-item-row">
           <img
@@ -751,10 +755,6 @@ const ScrapItem = ({
             </div>
           )}
         </div>
-
-        {isCompactSplit && isDesktop && (
-          <div className="scrap-item-hover-actions">{desktopActionButtons}</div>
-        )}
 
         {/* 모바일 확장 영역 */}
         {!isDesktop && isMobileExpanded && (
@@ -1058,4 +1058,4 @@ const ScrapItem = ({
   );
 };
 
-export default ScrapItem;
+export default React.memo(ScrapItem);
