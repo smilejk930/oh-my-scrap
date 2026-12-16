@@ -5,7 +5,7 @@
 
 ## Interface
 - `[externalLink.js:sanitizeHttpUrl]` / `[externalLink.js:isNativePlatform]` / `[externalLink.js:registerExternalUrlOpener]` / `[externalLink.js:openExternalUrl]` — `http:`/`https:` 스킴 검증, Capacitor 네이티브 환경 감지, 커스텀 외부 링크 오프너 등록, 네이티브 Browser 플러그인 또는 웹 새 탭(`noopener,noreferrer`) 폴백 열기를 제공합니다.
-- `[scrapStatus.js:getScrapTimestampMs]` / `[scrapStatus.js:getScrapStatusFlags]` — Firestore Timestamp/Date/ms 변환 및 `pending`/`processing`/`failed`·2분 초과 정체(`isStalePending`) 플래그를 계산합니다.
+- `[scrapStatus.js:getScrapTimestampMs]` / `[scrapStatus.js:getScrapStatusFlags]` — Firestore Timestamp/Date/ms 변환 및 `ready`(`isReady`)/`pending`/`processing`/`failed`·2분 초과 정체(`isStalePending`) 플래그를 계산합니다.
 - `[profileImage.js:PROFILE_IMAGE_SIZE]` — 압축된 프로필 아바타 한 변 크기(`256`px)입니다.
 - `[profileImage.js:PROFILE_IMAGE_MAX_INPUT_BYTES]` — 업로드 허용 원본 이미지 최대 바이트(`10 * 1024 * 1024`, 10MB)입니다.
 - `[profileImage.js:PROFILE_IMAGE_MAX_DATA_URL_LENGTH]` — Firestore `users/{uid}` 규칙과 동기화된 Data URL 최대 길이(`150000`자)입니다.
@@ -42,4 +42,4 @@
 
 ## Verification
 - Run: `npm run lint`
-- Unit test: `npm test` (`tests/telemetry-export.test.js` #10 `metricsExport.js` 회귀 테스트 포함)
+- Unit test: `npm test` (`tests/scrap-status.test.js` 및 `tests/telemetry-export.test.js` #10 `metricsExport.js` 회귀 테스트 포함)

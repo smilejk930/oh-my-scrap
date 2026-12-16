@@ -447,7 +447,7 @@ const SpaceSynthesizeModal = ({
                 <div className="synthesize-footer-actions">
                   <button
                     type="button"
-                    className="dialog-submit-btn ready synthesize-generate-btn"
+                    className="synthesize-generate-btn"
                     onClick={() => handleGenerate()}
                     disabled={
                       generating ||

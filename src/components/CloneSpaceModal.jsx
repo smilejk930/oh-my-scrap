@@ -155,7 +155,7 @@ const CloneSpaceModal = ({ shareId, preloadedSpace = null, onClose, onCloned }) 
             </div>
           ) : !sharedSpace ? (
             <div className="clone-error-card">
-              <AlertCircle size={20} color="var(--danger-color)" aria-hidden="true" />
+              <AlertCircle size={20} color="var(--negative)" aria-hidden="true" />
               <p>{t("publicSpace.notFoundDesc")}</p>
             </div>
           ) : (
@@ -238,7 +238,7 @@ const CloneSpaceModal = ({ shareId, preloadedSpace = null, onClose, onCloned }) 
                 </button>
                 <button
                   type="button"
-                  className="dialog-submit-btn ready"
+                  className="share-publish-btn"
                   onClick={handleConfirmClone}
                   disabled={cloning || atSpaceLimit}
                 >
