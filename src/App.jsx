@@ -15,8 +15,8 @@ import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
 import { extractSharePayload } from "./services/scraper";
 import { CLONE_STORAGE_KEY, SHARE_ID_REGEX } from "./utils/sharedSpaceSnapshot";
-import { Plus, List, LayoutGrid, SlidersHorizontal, Share2, ArrowUp, CopyPlus } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { SlidersHorizontal, Share2, CopyPlus } from "lucide-react";
+import { AnimatePresence } from "framer-motion";
 import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
 
@@ -579,41 +579,6 @@ const MainApp = () => {
       {/* --- Main Content Area --- */}
       <main ref={mainContentRef} className="main-content">
         <div className={`container ${selectedScrapId ? "has-detail" : ""}`}>
-          {/* Mobile Header (Hidden on Desktop) */}
-          <header className="flex-between mobile-only mobile-header">
-            <div className="brand-lockup">
-              <img src="/icon-oh-my-scrap.png" alt="" className="brand-logo-mark" />
-              <h1>Oh My Scrap</h1>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.92 }}
-                onClick={() => setIsToolsOpen(true)}
-                className="mobile-header-icon-btn"
-                title={t("nav.toolsMobileTitle")}
-                aria-label={t("nav.toolsMobileTitle")}
-              >
-                <SlidersHorizontal size={17} />
-              </motion.button>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.92 }}
-                onClick={() => setIsProfileOpen(true)}
-                className="mobile-profile-btn"
-                title={t("nav.editProfileTitle", { name: profile.displayName || profile.email })}
-                aria-label={t("nav.editProfile")}
-              >
-                <UserAvatar
-                  displayName={profile.displayName}
-                  email={profile.email}
-                  photoDataUrl={profile.photoDataUrl}
-                  size={34}
-                />
-              </motion.button>
-            </div>
-          </header>
-
           <ScrapList
             viewMode={viewMode}
             setViewMode={setViewMode}
@@ -621,57 +586,13 @@ const MainApp = () => {
             selectedScrapId={selectedScrapId}
             setSelectedScrapId={setSelectedScrapId}
             desktopHeaderActions={desktopHeaderActions}
+            profile={profile}
+            onOpenTools={() => setIsToolsOpen(true)}
+            onOpenProfile={() => setIsProfileOpen(true)}
+            onScrollToTop={handleScrollToTop}
           />
-
-          <div className="mobile-only mobile-bottom-spacer"></div>
         </div>
       </main>
-
-      {/* --- Mobile Bottom Navigation --- */}
-      <nav className="mobile-only mobile-bottom-nav">
-        {/* Left: view-mode toggle pill */}
-        <div className="language-toggle">
-          <button
-            className={`lang-btn ${viewMode === "list" ? "active" : ""}`}
-            onClick={() => setViewMode("list")}
-            title={t("nav.listView")}
-          >
-            <List size={14} />
-          </button>
-          <button
-            className={`lang-btn ${viewMode === "card" ? "active" : ""}`}
-            onClick={() => setViewMode("card")}
-            title={t("nav.cardView")}
-          >
-            <LayoutGrid size={14} />
-          </button>
-        </div>
-
-        {/* Right: Scroll to top & Add buttons */}
-        <div className="mobile-nav-actions">
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.92 }}
-            onClick={handleScrollToTop}
-            className="mobile-scroll-top-btn"
-            title={t("nav.scrollToTopTitle")}
-            aria-label={t("nav.scrollToTopTitle")}
-          >
-            <ArrowUp size={15} />
-            <span>{t("nav.scrollToTop")}</span>
-          </motion.button>
-
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.92 }}
-            onClick={() => setIsDialogOpen(true)}
-            className="mobile-add-btn"
-          >
-            <Plus size={16} />
-            <span>{t("nav.add")}</span>
-          </motion.button>
-        </div>
-      </nav>
 
       {/* Add Scrap Dialog */}
       <AnimatePresence>

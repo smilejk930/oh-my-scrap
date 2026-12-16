@@ -17,7 +17,11 @@ import ScrapItem from "./ScrapItem";
 import ScrapDetailPane from "./ScrapDetailPane";
 import RediscoverBanner from "./RediscoverBanner";
 import AskArchiveModal from "./AskArchiveModal";
-import SpaceRail, { SpaceFilterDropdown, SpaceMobileBar } from "./SpaceRail";
+import SpaceRail, { SpaceFilterDropdown } from "./SpaceRail";
+import MobileSpaceDrawer from "./MobileSpaceDrawer";
+import MobileSearchOverlay from "./MobileSearchOverlay";
+import MobileTagBrowserOverlay from "./MobileTagBrowserOverlay";
+import UserAvatar from "./UserAvatar";
 import SpaceModal from "./SpaceModal";
 import SpaceAutoOrganizeModal from "./SpaceAutoOrganizeModal";
 import SpaceSynthesizeModal from "./SpaceSynthesizeModal";
@@ -42,6 +46,7 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  ArrowUp,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { subDays, startOfDay } from "date-fns";
@@ -68,6 +73,17 @@ const readStoredListWidth = () => {
   return DEFAULT_LIST_WIDTH;
 };
 
+const MenuBarsIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M3 5.75H13M3 10.25H13"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 const ScrapList = ({
   viewMode,
   setViewMode,
@@ -75,6 +91,10 @@ const ScrapList = ({
   selectedScrapId,
   setSelectedScrapId,
   desktopHeaderActions,
+  profile,
+  onOpenTools,
+  onOpenProfile,
+  onScrollToTop,
 }) => {
   const { user } = useAuth();
   const { scraps, loading } = useScraps();
@@ -87,6 +107,10 @@ const ScrapList = ({
   const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'pinned'
   const [showAllTags, setShowAllTags] = useState(false);
   const [isAskOpen, setIsAskOpen] = useState(false);
+  const [askInitialQuestion, setAskInitialQuestion] = useState("");
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [isMobileTagBrowserOpen, setIsMobileTagBrowserOpen] = useState(false);
   const [spaceModalState, setSpaceModalState] = useState(null); // null | { space: object | null }
   const [isAutoOrganizeOpen, setIsAutoOrganizeOpen] = useState(false);
   const [synthesizeModalState, setSynthesizeModalState] = useState(null); // null | { tab: "create" | "saved" }
@@ -96,6 +120,8 @@ const ScrapList = ({
   const [mobileFocusTick, setMobileFocusTick] = useState(0);
   const prevMobileExpandedIdRef = useRef(null);
   const lastTrackedQueryRef = useRef("");
+  const scrimTouchStartRef = useRef(null);
+  const scrimCloseBtnRef = useRef(null);
 
   useEffect(() => {
     const normalized = searchTerm.trim().toLowerCase();
@@ -150,12 +176,30 @@ const ScrapList = ({
 
   useEffect(() => {
     const handleResize = () => {
-      setIsDesktop(window.innerWidth >= DESKTOP_BREAKPOINT);
+      const nextIsDesktop = window.innerWidth >= DESKTOP_BREAKPOINT;
+      setIsDesktop(nextIsDesktop);
       setIsWideDesktop(window.innerWidth >= WIDE_DESKTOP_BREAKPOINT);
+      if (nextIsDesktop) {
+        setIsMobileDrawerOpen(false);
+        setIsMobileSearchOpen(false);
+        setIsMobileTagBrowserOpen(false);
+      }
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+    const shouldLock = !isDesktop && isMobileDrawerOpen;
+    document.body.classList.toggle("mobile-drawer-open", shouldLock);
+    if (shouldLock) {
+      scrimCloseBtnRef.current?.focus({ preventScroll: true });
+    }
+    return () => {
+      document.body.classList.remove("mobile-drawer-open");
+    };
+  }, [isDesktop, isMobileDrawerOpen]);
 
   useEffect(() => {
     if (!isDesktop || loading) return undefined;
@@ -362,6 +406,11 @@ const ScrapList = ({
   const pinnedCount = useMemo(
     () => scopedScraps.filter((s) => Boolean(s.isPinned)).length,
     [scopedScraps]
+  );
+
+  const totalPinnedCount = useMemo(
+    () => scraps.filter((s) => Boolean(s.isPinned)).length,
+    [scraps]
   );
 
   const indexedScraps = useMemo(
@@ -872,7 +921,144 @@ const ScrapList = ({
     setShareModalState({ preselectedArtifactId: artifact?.id || null });
   }, []);
 
+  const scrollWindowTopInstant = useCallback(() => {
+    if (typeof window !== "undefined" && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }, []);
+
+  const handleDrawerSelectAll = useCallback(() => {
+    setActiveSpaceFilter("all");
+    setStatusFilter("all");
+    setMobileExpandedId(null);
+    setIsMobileDrawerOpen(false);
+    scrollWindowTopInstant();
+  }, [setActiveSpaceFilter, scrollWindowTopInstant]);
+
+  const handleDrawerSelectInbox = useCallback(() => {
+    setActiveSpaceFilter("inbox");
+    setStatusFilter("all");
+    setMobileExpandedId(null);
+    setIsMobileDrawerOpen(false);
+    scrollWindowTopInstant();
+  }, [setActiveSpaceFilter, scrollWindowTopInstant]);
+
+  const handleDrawerSelectPinned = useCallback(() => {
+    setActiveSpaceFilter("all");
+    setStatusFilter("pinned");
+    setMobileExpandedId(null);
+    setIsMobileDrawerOpen(false);
+    scrollWindowTopInstant();
+  }, [setActiveSpaceFilter, scrollWindowTopInstant]);
+
+  const handleDrawerSelectSpace = useCallback(
+    (spaceId) => {
+      setActiveSpaceFilter(spaceId);
+      setStatusFilter("all");
+      setMobileExpandedId(null);
+      setIsMobileDrawerOpen(false);
+      scrollWindowTopInstant();
+    },
+    [setActiveSpaceFilter, scrollWindowTopInstant]
+  );
+
+  const handleDrawerCreateSpace = useCallback(() => {
+    setIsMobileDrawerOpen(false);
+    openCreateSpaceModal();
+  }, [openCreateSpaceModal]);
+
+  const handleDrawerEditSpace = useCallback(
+    (space) => {
+      setIsMobileDrawerOpen(false);
+      openEditSpaceModal(space);
+    },
+    [openEditSpaceModal]
+  );
+
+  const handleDrawerAutoOrganize = useCallback(() => {
+    setIsMobileDrawerOpen(false);
+    openAutoOrganizeModal();
+  }, [openAutoOrganizeModal]);
+
+  const handleDrawerOpenSearch = useCallback(() => {
+    setIsMobileSearchOpen(true);
+  }, []);
+
+  const handleDrawerOpenTags = useCallback(() => {
+    setIsMobileTagBrowserOpen(true);
+  }, []);
+
+  const handleMobileSelectTag = useCallback(
+    (nextTag, { switchToAllSpace = false } = {}) => {
+      if (switchToAllSpace) {
+        setActiveSpaceFilter("all");
+      }
+      setSelectedTag(nextTag || null);
+      setMobileExpandedId(null);
+      setIsMobileTagBrowserOpen(false);
+      setIsMobileDrawerOpen(false);
+      scrollWindowTopInstant();
+    },
+    [setActiveSpaceFilter, scrollWindowTopInstant]
+  );
+
+  const handleDrawerOpenAskAi = useCallback(() => {
+    setIsMobileDrawerOpen(false);
+    setAskInitialQuestion("");
+    setIsAskOpen(true);
+  }, []);
+
+  const handleDrawerOpenTools = useCallback(() => {
+    setIsMobileDrawerOpen(false);
+    onOpenTools?.();
+  }, [onOpenTools]);
+
+  const handleMobileSearchAskAi = useCallback((queryText) => {
+    setIsMobileSearchOpen(false);
+    setIsMobileDrawerOpen(false);
+    setAskInitialQuestion(queryText || "");
+    setIsAskOpen(true);
+  }, []);
+
+  const handleScrimTouchStart = useCallback((e) => {
+    if (e.touches.length !== 1) return;
+    scrimTouchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  }, []);
+
+  const handleScrimTouchEnd = useCallback((e) => {
+    const start = scrimTouchStartRef.current;
+    scrimTouchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (dx < -48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      setIsMobileDrawerOpen(false);
+    }
+  }, []);
+
   if (loading) {
+    if (!isDesktop) {
+      return (
+        <div className="mobile-shell">
+          <div className="mobile-push-stage">
+            <header className="mobile-header">
+              <div style={{ width: "38px" }} />
+              <div className="mobile-header-title-wrap">
+                <img src="/icon-oh-my-scrap.png" alt="" className="brand-logo-mark" />
+                <h1>Oh My Scrap</h1>
+              </div>
+              <div style={{ width: "38px" }} />
+            </header>
+            <div style={{ display: "flex", justifyContent: "center", padding: "60px", color: "var(--accent-color)" }}>
+              <Loader2 className="animate-spin" size={32} />
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div style={{ display: "flex", justifyContent: "center", padding: "60px", color: "var(--accent-color)" }}>
         <Loader2 className="animate-spin" size={32} />
@@ -1035,15 +1221,6 @@ const ScrapList = ({
             /
           </kbd>
         )}
-        <button
-          type="button"
-          className="ask-ai-btn"
-          onClick={() => setIsAskOpen(true)}
-          title={t("list.askAiTitle")}
-        >
-          <Sparkles size={14} />
-          <span>{t("list.askAi")}</span>
-        </button>
       </div>
     </div>
   );
@@ -1103,7 +1280,10 @@ const ScrapList = ({
             <button
               type="button"
               className="ask-ai-btn"
-              onClick={() => setIsAskOpen(true)}
+              onClick={() => {
+                setAskInitialQuestion(searchTerm);
+                setIsAskOpen(true);
+              }}
             >
               <Sparkles size={13} />
               <span>{t("list.askAiInstead")}</span>
@@ -1114,7 +1294,7 @@ const ScrapList = ({
     );
   };
 
-  const renderDateAndStatusPills = () => (
+  const renderDateAndStatusPills = ({ includePinned = true } = {}) => (
     <div className="date-status-filter-row">
       {[
         { key: "all", labelKey: "list.filterAll" },
@@ -1136,20 +1316,24 @@ const ScrapList = ({
         </button>
       ))}
 
-      <span className="filter-divider" />
+      {includePinned && (
+        <>
+          <span className="filter-divider" />
 
-      <button
-        type="button"
-        className={`filter-pill icon ${statusFilter === "pinned" ? "active" : ""}`}
-        onClick={() => {
-          captureMobileExpandedAnchor();
-          setStatusFilter((prev) => (prev === "pinned" ? "all" : "pinned"));
-        }}
-      >
-        <Pin size={12} />
-        <span>{t("common.pinned")}</span>
-        {pinnedCount > 0 && <span className="pill-count">{pinnedCount}</span>}
-      </button>
+          <button
+            type="button"
+            className={`filter-pill icon ${statusFilter === "pinned" ? "active" : ""}`}
+            onClick={() => {
+              captureMobileExpandedAnchor();
+              setStatusFilter((prev) => (prev === "pinned" ? "all" : "pinned"));
+            }}
+          >
+            <Pin size={12} />
+            <span>{t("common.pinned")}</span>
+            {pinnedCount > 0 && <span className="pill-count">{pinnedCount}</span>}
+          </button>
+        </>
+      )}
     </div>
   );
 
@@ -1273,7 +1457,21 @@ const ScrapList = ({
                 </div>
               )}
 
-              {renderSearchBar("desktop-search-bar")}
+              <div className="desktop-search-group">
+                {renderSearchBar("desktop-search-bar")}
+                <button
+                  type="button"
+                  className="desktop-ask-ai-btn"
+                  onClick={() => {
+                    setAskInitialQuestion(searchTerm);
+                    setIsAskOpen(true);
+                  }}
+                  title={t("list.askAiTitle")}
+                >
+                  <Sparkles size={15} aria-hidden="true" />
+                  <span className="desktop-ask-ai-label">{t("list.askAi")}</span>
+                </button>
+              </div>
 
               <div className="desktop-top-controls">
                 <div className="desktop-view-toggle">
@@ -1440,8 +1638,7 @@ const ScrapList = ({
           {isAskOpen && (
             <AskArchiveModal
               onClose={() => setIsAskOpen(false)}
-              onSelectScrap={handleFocusScrap}
-              initialQuestion={searchTerm}
+              initialQuestion={askInitialQuestion}
               initialSpaceId={activeSpaceFilter}
             />
           )}
@@ -1495,90 +1692,272 @@ const ScrapList = ({
     );
   }
 
-  // Mobile Layout (main 브랜치 스크롤 보정 및 sticky 헤더 유지)
-  return (
-    <div className="flex-column" style={{ gap: "18px" }}>
-      {/* Search, Filters & Tag Cloud */}
-      <div ref={searchHeaderRef} className="flex-column mobile-sticky-header">
-        {renderSearchBar()}
-
-        <SpaceMobileBar
-          counts={spaceCounts}
-          onOpenCreateSpace={openCreateSpaceModal}
-          onEditSpace={openEditSpaceModal}
-          onOpenAutoOrganize={openAutoOrganizeModal}
-        />
-
-        {/* Row 1: 날짜 + 상태 필터 */}
-        <div className="flex-between" style={{ gap: "10px" }}>
-          {renderDateAndStatusPills()}
-        </div>
-
-        {/* Row 2: 클릭형 태그 클라우드 필터 바 */}
-        {renderTagFilterBar()}
-      </div>
-
-      {/* 타임캡슐 / 랜덤 재발견 배너 */}
-      {isDefaultView && (
-        <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
-      )}
-
-      {renderSpaceHeaderBanner()}
-
-      {renderActiveFilterSummary()}
-
-      {filteredScraps.length === 0 ? (
-        renderEmptyState()
-      ) : (
-        <div className="scrap-container" style={{ display: "block" }}>
-          <div
-            className="scrap-left-pane"
+  const renderMobileHeaderTitle = () => {
+    if (activeSpaceFilter === "inbox") {
+      return (
+        <>
+          <Inbox size={15} className="mobile-header-context-icon" aria-hidden="true" />
+          <h1>{t("space.inboxShort")}</h1>
+        </>
+      );
+    }
+    if (activeSpaceObj) {
+      const theme = getSpaceColorTheme(activeSpaceObj.color);
+      return (
+        <>
+          <span
+            className="mobile-header-space-icon"
             style={{
-              flex: "auto",
-              minWidth: 0,
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
+              background: theme.bg,
+              color: theme.fg,
+              borderColor: theme.border,
             }}
           >
-            <div className={viewMode === "list" ? "scrap-list" : "scrap-grid"}>
-              {filteredScraps.map((scrap) => (
-                <ScrapItem
-                  key={scrap.id}
-                  scrap={scrap}
-                  mode={viewMode}
-                  isDesktop={false}
-                  isSelected={selectedScrap?.id === scrap.id}
-                  onSelect={() => setSelectedScrapId(scrap.id)}
-                  onDelete={(id) => {
-                    if (selectedScrapId === id) {
-                      setSelectedScrapId(null);
-                    }
-                    if (mobileExpandedId === id) {
-                      setMobileExpandedId(null);
-                    }
-                  }}
-                  onTagClick={handleTagClick}
-                  activeTag={selectedTag}
-                  parsedSearchQuery={parsedSearchQuery}
-                  isMobileExpanded={mobileExpandedId === scrap.id}
-                  onToggleMobileExpand={() =>
-                    setMobileExpandedId((prev) => (prev === scrap.id ? null : scrap.id))
-                  }
-                  onOpenCreateSpace={openCreateSpaceModal}
-                />
-              ))}
+            <SpaceIcon iconKey={activeSpaceObj.icon} size={13} />
+          </span>
+          <h1>{activeSpaceObj.name}</h1>
+        </>
+      );
+    }
+    if (statusFilter === "pinned") {
+      return (
+        <>
+          <Pin size={15} className="mobile-header-context-icon" aria-hidden="true" />
+          <h1>{t("common.pinned")}</h1>
+        </>
+      );
+    }
+    return (
+      <>
+        <img src="/icon-oh-my-scrap.png" alt="" className="brand-logo-mark" />
+        <h1>Oh My Scrap</h1>
+      </>
+    );
+  };
+
+  // Mobile Push-Drawer Layout
+  return (
+    <div className={`mobile-shell ${isMobileDrawerOpen ? "is-drawer-open" : ""}`}>
+      <MobileSpaceDrawer
+        isOpen={isMobileDrawerOpen}
+        onClose={() => setIsMobileDrawerOpen(false)}
+        counts={spaceCounts}
+        totalPinnedCount={totalPinnedCount}
+        tagCount={tagStats.length}
+        selectedTag={selectedTag}
+        statusFilter={statusFilter}
+        onSelectAll={handleDrawerSelectAll}
+        onSelectInbox={handleDrawerSelectInbox}
+        onSelectPinned={handleDrawerSelectPinned}
+        onOpenTags={handleDrawerOpenTags}
+        onSelectSpace={handleDrawerSelectSpace}
+        onOpenCreateSpace={handleDrawerCreateSpace}
+        onEditSpace={handleDrawerEditSpace}
+        onOpenAutoOrganize={handleDrawerAutoOrganize}
+        onOpenSearch={handleDrawerOpenSearch}
+        onOpenAskAi={handleDrawerOpenAskAi}
+        onOpenTools={handleDrawerOpenTools}
+        viewMode={viewMode}
+        setViewMode={setViewMode}
+      />
+
+      <div
+        className={`mobile-push-stage ${isMobileDrawerOpen ? "is-shifted" : ""}`}
+        aria-hidden={isMobileDrawerOpen ? "true" : undefined}
+      >
+        <header ref={searchHeaderRef} className="mobile-only mobile-header">
+          <button
+            type="button"
+            className="mobile-drawer-trigger-btn"
+            onClick={() => setIsMobileDrawerOpen(true)}
+            aria-label={t("nav.openMenu")}
+            aria-expanded={isMobileDrawerOpen}
+          >
+            <MenuBarsIcon />
+          </button>
+
+          <div className="mobile-header-title-wrap">{renderMobileHeaderTitle()}</div>
+
+          <button
+            type="button"
+            onClick={() => onOpenProfile?.()}
+            className="mobile-profile-btn"
+            title={t("nav.editProfileTitle", {
+              name: profile?.displayName || profile?.email || "",
+            })}
+            aria-label={t("nav.editProfile")}
+          >
+            <UserAvatar
+              displayName={profile?.displayName}
+              email={profile?.email}
+              photoDataUrl={profile?.photoDataUrl}
+              size={34}
+            />
+          </button>
+        </header>
+
+        <div className="flex-column mobile-feed-body">
+          <div className="flex-column mobile-filter-block">
+            <div className="flex-between" style={{ gap: "10px" }}>
+              {renderDateAndStatusPills({ includePinned: false })}
             </div>
+            {selectedTag && (
+              <div className="mobile-active-tag-bar">
+                <button
+                  type="button"
+                  className="tag-chip active is-selected-tag"
+                  onClick={handleClearTagFilter}
+                  title={t("list.clearTagFilter", { tag: selectedTag })}
+                >
+                  <span>#{selectedTag}</span>
+                  <X size={12} className="tag-chip-clear-icon" aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </div>
+
+          {/* 타임캡슐 / 랜덤 재발견 배너 */}
+          {isDefaultView && (
+            <RediscoverBanner scraps={scraps} onSelectScrap={handleFocusScrap} />
+          )}
+
+          {renderSpaceHeaderBanner()}
+
+          {renderActiveFilterSummary()}
+
+          {filteredScraps.length === 0 ? (
+            renderEmptyState()
+          ) : (
+            <div className="scrap-container" style={{ display: "block" }}>
+              <div
+                className="scrap-left-pane"
+                style={{
+                  flex: "auto",
+                  minWidth: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
+                <div className={viewMode === "list" ? "scrap-list" : "scrap-grid"}>
+                  {filteredScraps.map((scrap) => (
+                    <ScrapItem
+                      key={scrap.id}
+                      scrap={scrap}
+                      mode={viewMode}
+                      isDesktop={false}
+                      isSelected={selectedScrap?.id === scrap.id}
+                      onSelect={() => setSelectedScrapId(scrap.id)}
+                      onDelete={(id) => {
+                        if (selectedScrapId === id) {
+                          setSelectedScrapId(null);
+                        }
+                        if (mobileExpandedId === id) {
+                          setMobileExpandedId(null);
+                        }
+                      }}
+                      onTagClick={handleTagClick}
+                      activeTag={selectedTag}
+                      parsedSearchQuery={parsedSearchQuery}
+                      isMobileExpanded={mobileExpandedId === scrap.id}
+                      onToggleMobileExpand={() =>
+                        setMobileExpandedId((prev) => (prev === scrap.id ? null : scrap.id))
+                      }
+                      onOpenCreateSpace={openCreateSpaceModal}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="mobile-only mobile-bottom-spacer" />
         </div>
-      )}
+      </div>
+
+      <div
+        className={`mobile-push-scrim ${isMobileDrawerOpen ? "is-open" : ""}`}
+        onClick={() => setIsMobileDrawerOpen(false)}
+        onTouchStart={handleScrimTouchStart}
+        onTouchEnd={handleScrimTouchEnd}
+        aria-hidden={!isMobileDrawerOpen}
+      >
+        <button
+          ref={scrimCloseBtnRef}
+          type="button"
+          className="mobile-drawer-trigger-btn is-scrim-close"
+          tabIndex={isMobileDrawerOpen ? 0 : -1}
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsMobileDrawerOpen(false);
+          }}
+          aria-label={t("nav.closeMenu")}
+        >
+          <MenuBarsIcon />
+        </button>
+      </div>
+
+      <nav className={`mobile-only mobile-bottom-nav ${isMobileDrawerOpen ? "is-shifted" : ""}`}>
+        <div className="mobile-nav-actions">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            onClick={() => onScrollToTop?.()}
+            className="mobile-scroll-top-btn"
+            title={t("nav.scrollToTopTitle")}
+            aria-label={t("nav.scrollToTopTitle")}
+          >
+            <ArrowUp size={15} />
+            <span>{t("nav.scrollToTop")}</span>
+          </motion.button>
+
+          {onAddClick && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={onAddClick}
+              className="mobile-add-btn"
+            >
+              <Plus size={16} />
+              <span>{t("nav.add")}</span>
+            </motion.button>
+          )}
+        </div>
+      </nav>
+
+      <AnimatePresence>
+        {isMobileSearchOpen && (
+          <MobileSearchOverlay
+            scraps={scraps}
+            activeSpaceFilter={activeSpaceFilter}
+            activeSpaceObj={activeSpaceObj}
+            spaceMap={spaceMap}
+            onClose={() => setIsMobileSearchOpen(false)}
+            onAskAiWithQuery={handleMobileSearchAskAi}
+            onOpenTools={() => onOpenTools?.()}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isMobileTagBrowserOpen && (
+          <MobileTagBrowserOverlay
+            scraps={scraps}
+            activeSpaceFilter={activeSpaceFilter}
+            activeSpaceObj={activeSpaceObj}
+            spaceMap={spaceMap}
+            selectedTag={selectedTag}
+            onSelectTag={handleMobileSelectTag}
+            onClose={() => setIsMobileTagBrowserOpen(false)}
+          />
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {isAskOpen && (
           <AskArchiveModal
             onClose={() => setIsAskOpen(false)}
-            onSelectScrap={handleFocusScrap}
-            initialQuestion={searchTerm}
+            initialQuestion={askInitialQuestion}
             initialSpaceId={activeSpaceFilter}
           />
         )}

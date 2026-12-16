@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { X, Sparkles, Send, Loader2, ExternalLink } from "lucide-react";
 import { format } from "date-fns";
 import { useScraps } from "../context/ScrapContext";
@@ -13,6 +13,7 @@ import {
 import { useTranslation } from "../i18n/useTranslation";
 import { hasMarkdownTable } from "../utils/markdown";
 import MarkdownContent from "./MarkdownContent";
+import ScrapDetailOverlay from "./ScrapDetailOverlay";
 
 let askMsgSeq = 0;
 const nextAskMsgId = (prefix) => {
@@ -20,7 +21,7 @@ const nextAskMsgId = (prefix) => {
   return `${prefix}-${askMsgSeq}`;
 };
 
-const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "", initialSpaceId = "all" }) => {
+const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all" }) => {
   const { scraps } = useScraps();
   const { spaces, spaceMap } = useSpaces();
   const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
@@ -35,6 +36,7 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "", initial
   const [input, setInput] = useState(initialQuestion);
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [previewState, setPreviewState] = useState(null);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -90,15 +92,35 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "", initial
     return suggestions.slice(0, 3);
   }, [scopedScraps, t]);
 
+  const previewList = useMemo(
+    () => (previewState?.listIds || []).map((id) => scrapMap.get(id)).filter(Boolean),
+    [previewState, scrapMap]
+  );
+
+  const previewScrap = useMemo(
+    () => (previewState?.scrapId ? scrapMap.get(previewState.scrapId) || null : null),
+    [previewState, scrapMap]
+  );
+
+  const previewIndex = useMemo(
+    () => (previewScrap ? previewList.findIndex((s) => s.id === previewScrap.id) : -1),
+    [previewScrap, previewList]
+  );
+
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape" && !loading) {
+      if (
+        e.key === "Escape" &&
+        !loading &&
+        !previewScrap &&
+        !document.querySelector(".scrap-detail-overlay")
+      ) {
         onClose();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [loading, onClose]);
+  }, [loading, onClose, previewScrap]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -295,26 +317,36 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "", initial
                         <div className="ask-sources-label">{t("ask.sources")}</div>
                         <div className="ask-sources-grid">
                           {msg.matchedScraps.map((s) => {
-                            const d = s.createdAt?.toDate ? format(s.createdAt.toDate(), "yy.MM.dd") : "";
+                            const liveScrap = scrapMap.get(s.id) || s;
+                            const d = liveScrap.createdAt?.toDate
+                              ? format(liveScrap.createdAt.toDate(), "yy.MM.dd")
+                              : "";
                             return (
                               <button
                                 key={s.id}
                                 type="button"
                                 className="ask-source-card"
                                 onClick={() => {
-                                  onSelectScrap(s);
-                                  onClose();
+                                  const liveIds = msg.matchedScraps
+                                    .map((item) => item.id)
+                                    .filter((id) => scrapMap.has(id));
+                                  setPreviewState({
+                                    scrapId: liveScrap.id,
+                                    listIds: liveIds.length > 0 ? liveIds : [liveScrap.id],
+                                  });
                                 }}
                               >
                                 <img
-                                  src={s.thumbnail || "/placeholder.svg"}
+                                  src={liveScrap.thumbnail || "/placeholder.svg"}
                                   alt=""
                                   onError={(e) => {
                                     e.target.src = "/placeholder.svg";
                                   }}
                                 />
                                 <div className="ask-source-info">
-                                  <span className="ask-source-title">{s.title || t("common.unanalyzedScrap")}</span>
+                                  <span className="ask-source-title">
+                                    {liveScrap.title || t("common.unanalyzedScrap")}
+                                  </span>
                                   {d && <span className="ask-source-date">{d}</span>}
                                 </div>
                                 <ExternalLink size={12} style={{ flexShrink: 0, opacity: 0.5 }} />
@@ -379,6 +411,34 @@ const AskArchiveModal = ({ onClose, onSelectScrap, initialQuestion = "", initial
         </form>
         <p className="ai-disclaimer-note">{t("legal.aiDisclaimerAsk")}</p>
       </motion.div>
+
+      <AnimatePresence>
+        {previewScrap && (
+          <ScrapDetailOverlay
+            scrap={previewScrap}
+            onClose={() => setPreviewState(null)}
+            onTagClick={null}
+            hasPrev={previewIndex > 0}
+            hasNext={previewIndex >= 0 && previewIndex < previewList.length - 1}
+            onPrev={() => {
+              if (previewIndex > 0) {
+                setPreviewState((prev) =>
+                  prev ? { ...prev, scrapId: previewList[previewIndex - 1].id } : null
+                );
+              }
+            }}
+            onNext={() => {
+              if (previewIndex >= 0 && previewIndex < previewList.length - 1) {
+                setPreviewState((prev) =>
+                  prev ? { ...prev, scrapId: previewList[previewIndex + 1].id } : null
+                );
+              }
+            }}
+            currentIndex={previewIndex}
+            totalCount={previewList.length}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

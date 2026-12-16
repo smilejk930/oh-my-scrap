@@ -262,6 +262,9 @@ const ScrapDetailPane = ({
     setIsEditingNote(true);
   };
 
+  const showNavGroup = totalCount > 1 || hasPrev || hasNext;
+  const canClickTag = typeof onTagClick === "function";
+
   return (
     <>
       <div className="scrap-right-pane">
@@ -272,35 +275,39 @@ const ScrapDetailPane = ({
           {/* 상단 고정 슬림 툴바 */}
           <div className="detail-toolbar">
             <div className="detail-toolbar-left">
-              <div className="detail-nav-group">
-                <button
-                  type="button"
-                  className="detail-tool-btn"
-                  onClick={onPrev}
-                  disabled={!hasPrev}
-                  title={t("detail.prevScrap")}
-                  aria-label={t("detail.prevScrap")}
-                >
-                  <ChevronUp size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="detail-tool-btn"
-                  onClick={onNext}
-                  disabled={!hasNext}
-                  title={t("detail.nextScrap")}
-                  aria-label={t("detail.nextScrap")}
-                >
-                  <ChevronDown size={15} />
-                </button>
-                {currentIndex >= 0 && totalCount > 0 && (
-                  <span className="detail-nav-counter">
-                    {currentIndex + 1} / {totalCount}
-                  </span>
-                )}
-              </div>
+              {showNavGroup && (
+                <>
+                  <div className="detail-nav-group">
+                    <button
+                      type="button"
+                      className="detail-tool-btn"
+                      onClick={onPrev}
+                      disabled={!hasPrev}
+                      title={t("detail.prevScrap")}
+                      aria-label={t("detail.prevScrap")}
+                    >
+                      <ChevronUp size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="detail-tool-btn"
+                      onClick={onNext}
+                      disabled={!hasNext}
+                      title={t("detail.nextScrap")}
+                      aria-label={t("detail.nextScrap")}
+                    >
+                      <ChevronDown size={15} />
+                    </button>
+                    {currentIndex >= 0 && totalCount > 0 && (
+                      <span className="detail-nav-counter">
+                        {currentIndex + 1} / {totalCount}
+                      </span>
+                    )}
+                  </div>
 
-              <span className="detail-toolbar-divider" />
+                  <span className="detail-toolbar-divider" />
+                </>
+              )}
 
               <div className="detail-action-group">
                 <button
@@ -564,6 +571,16 @@ const ScrapDetailPane = ({
                       {visibleTags.length > 0 && (
                         <div className="detail-hero-tags">
                           {visibleTags.map((tag, index) => {
+                            if (!canClickTag) {
+                              return (
+                                <span
+                                  key={`${tag}-${index}`}
+                                  className="detail-tag-chip is-static"
+                                >
+                                  <span>#{tag}</span>
+                                </span>
+                              );
+                            }
                             const isTagActive = Boolean(
                               activeTag && activeTag.toLowerCase() === tag.toLowerCase()
                             );
@@ -572,7 +589,7 @@ const ScrapDetailPane = ({
                                 key={`${tag}-${index}`}
                                 type="button"
                                 className={`detail-tag-chip ${isTagActive ? "active" : ""}`}
-                                onClick={() => onTagClick?.(tag)}
+                                onClick={() => onTagClick(tag)}
                                 title={
                                   isTagActive
                                     ? t("list.clearTagFilter", { tag })
