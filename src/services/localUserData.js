@@ -127,7 +127,7 @@ const deleteDatabase = (name) =>
     request.onerror = () => reject(request.error);
   });
 
-const runExclusive = (task) =>
+const runExclusive = async (task) =>
   globalThis.navigator?.locks
     ? globalThis.navigator.locks.request("oms_cache_purge", task)
     : task();
@@ -175,7 +175,7 @@ export const leaveSession = () => {
   leavingPromise ||= (async () => {
     // 이 페이지를 연 뒤 다른 탭이 이미 삭제를 마쳤다면 다시 예약하지 않습니다(연쇄 새로고침 방지).
     const alreadyPurged = !isPurgeRequired() && readEpoch() !== pageEpoch;
-    if (!alreadyPurged && !isPurgeRequired()) {
+    if (!alreadyPurged) {
       writeKey("localStorage", PURGE_KEY, "1");
     }
     clearTabUserData();
@@ -206,6 +206,9 @@ export const prepareLocalCache = async ({ name, hasSignedInUser }) => {
       clearTabUserData();
       return await settleWithin(purge(), STARTUP_PURGE_TIMEOUT_MS);
     }
+    return true;
+  } catch (error) {
+    console.warn("Failed to check leftover local data:", error);
     return true;
   } finally {
     if (readEpoch() === null) writeKey("localStorage", EPOCH_KEY, "0");

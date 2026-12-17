@@ -315,10 +315,11 @@ export const AuthProvider = ({ children }) => {
    * 캐시를 지우면 서버에 올라가지 않은 변경도 사라지므로, 남아 있으면 `confirmDiscard`로 확인합니다.
    */
   const logout = async ({ confirmDiscard }) => {
-    const synced = await settleWithin(
-      waitForPendingWrites(db).then(() => true),
-      SIGN_OUT_SYNC_TIMEOUT_MS
-    );
+    const waitForSync = async () => {
+      await waitForPendingWrites(db);
+      return true;
+    };
+    const synced = await settleWithin(waitForSync(), SIGN_OUT_SYNC_TIMEOUT_MS);
     if (!synced && !(await confirmDiscard())) return false;
     clearTelemetryQueue();
     await signOut(auth);

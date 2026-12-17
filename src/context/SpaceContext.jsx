@@ -16,6 +16,7 @@ import {
 } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
 import { useScraps } from "./ScrapContext";
+import { isLeavingSession } from "../services/localUserData";
 import { trackEvent } from "../services/telemetry";
 import { deleteArtifactsForSpace } from "../services/spaceArtifacts";
 import {
@@ -104,7 +105,8 @@ export const SpaceProvider = ({ children }) => {
           setSnapshotState({ uid, items: sortSpaces(list) });
         },
         (error) => {
-          if (cancelled) return;
+          // 로그아웃 정리로 DB가 닫히면 구독이 끊깁니다. 닫힌 DB를 다시 구독하지 않습니다.
+          if (cancelled || isLeavingSession()) return;
           if (allowFallback) {
             console.warn("Indexed spaces query unavailable, falling back to simple query:", error?.code || error);
             subscribe(simpleQuery, false);

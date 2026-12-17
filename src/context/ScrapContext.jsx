@@ -19,7 +19,11 @@ import {
 } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
 import { normalizeUrlForDedup } from "../services/scraper";
-import { canPersistUserData, SCRAP_SYNC_STORAGE_PREFIX } from "../services/localUserData";
+import {
+  canPersistUserData,
+  isLeavingSession,
+  SCRAP_SYNC_STORAGE_PREFIX,
+} from "../services/localUserData";
 import { clearScrapChatSession } from "../utils/scrapChatSession";
 
 const DELTA_OVERLAP_MS = 10_000;
@@ -156,7 +160,8 @@ export const ScrapProvider = ({ children }) => {
     };
 
     const attachFullFallbackSnapshot = () => {
-      if (cancelled) return;
+      // 로그아웃 정리로 DB가 닫히면 구독이 끊깁니다. 닫힌 DB를 다시 구독하지 않습니다.
+      if (cancelled || isLeavingSession()) return;
       activeUnsub?.();
       activeUnsub = onSnapshot(
         fullQuery,

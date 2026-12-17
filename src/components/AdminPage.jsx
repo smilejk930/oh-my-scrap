@@ -193,6 +193,8 @@ const AdminPage = ({ onBack }) => {
   const [accessDenied, setAccessDenied] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [banner, setBanner] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
 
   const [policyState, setPolicyState] = useState(null);
   const [savedDraft, setSavedDraft] = useState(() => policyToDraft(null));
@@ -610,6 +612,19 @@ const AdminPage = ({ onBack }) => {
     return alert.code;
   };
 
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      await signOutSafely();
+    } catch (error) {
+      console.error("Failed to sign out:", error);
+      setSignOutError(t("auth.signOutError"));
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
   return (
     <div className="admin-page-shell">
       <header className="admin-topbar">
@@ -689,14 +704,18 @@ const AdminPage = ({ onBack }) => {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => {
-                  signOutSafely().catch(() => toast.error(t("auth.signOutError")));
-                }}
+                onClick={handleSignOut}
+                disabled={signingOut}
               >
                 <LogOut size={14} style={{ marginRight: "6px", verticalAlign: "-2px" }} />
                 <span>{t("auth.signOut")}</span>
               </button>
             </div>
+            {signOutError && (
+              <div className="admin-banner is-error" role="alert">
+                <span className="admin-banner-text">{signOutError}</span>
+              </div>
+            )}
           </div>
         ) : loadError ? (
           <div className="admin-state-card">

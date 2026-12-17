@@ -23,6 +23,7 @@
 - `[sharedSpaces.js]` — 공개 스냅샷 `sharedSpaces/{shareId}` 단건 조회 헬퍼를 제공합니다.
 - `[sharedSpaceStore.js]` — `db`를 인자로 받는 공유 쓰기 모듈입니다. 공개 문서와 `sharedSpaceOwners/{shareId}`를 한 배치로 게시·중지하고(`publishSharedSpace`, `revokeSharedSpace`), 최신화(`refreshSharedSpace`), 구형 문서 이전(`migrateLegacySharedSpaces`), 탈퇴 시 5건 단위 전체 삭제(`deleteAllSharedSpaces`)를 제공합니다.
 - `[accountDeletion.js]` — 탈퇴 단계 실행(`runAccountDeletion`), 서버 기준 소유 문서 삭제(`deleteOwnedDocuments`), Worker 정리 결과 확인(`requestAccountCleanup`)을 제공합니다.
+- `[localUserData.js]` — 로그아웃·탈퇴 뒤 브라우저에 남는 사용자 데이터를 지웁니다. 로그아웃된 탭의 정리와 새로고침(`leaveSession`), Firestore를 열기 전 남은 삭제 처리(`prepareLocalCache`), 다른 탭의 로그아웃 감지(`watchSessionEnd`), 늦은 쓰기 차단(`canPersistUserData`), 정리 시작 여부(`isLeavingSession`), 사용자 존재 기록(`markUserPresent`), 제한 시간 대기(`settleWithin`)를 제공합니다.
 - `[userSettings.js]` — `users/{uid}` 스냅샷 처리 결정(`decideUserSettingsAction`)과 트랜잭션 기반 초기 설정 생성(`createUserSettingsIfMissing`)을 제공합니다.
 - `[scraper.js:getProxyBaseUrl]`, `[scraper.js:getAuthHeaders]`, `[scraper.js:fetchWithTimeout]`, `[scraper.js:sanitizeHttpUrl]`, `[scraper.js:openSafeUrl]`, `[scraper.js:FORCED_SITE_TAGS]`, `[scraper.js:getForcedSiteTag]`, `[scraper.js:generateBasicTags]`
 
@@ -33,12 +34,17 @@
 - `[scraper.js:generateBasicTags]` — YouTube는 `["YouTube", "Video"]`, 그 외에는 `FORCED_SITE_TAGS` → `KNOWN_SITE_RULES`(커머스·SNS·지도·개발 도메인 포함) → 무의미 접두어(`blog`, `www`, `app`, `m`, `news`, `shop`)를 제외한 호스트명 세그먼트(첫 글자 대문자) 순으로 태그를 생성하며, URL 파싱 실패 시 `["Web"]`으로 폴백합니다.
 - `[scraper.js:getProxyBaseUrl]` / `[scraper.js:fetchWithTimeout]` / `[scraper.js:sanitizeHttpUrl]` / `[scraper.js:openSafeUrl]` / `[scraper.js:normalizeUrlForDedup]` — `getProxyBaseUrl`은 `VITE_SCRAPE_PROXY_URL` 미설정 시 `https://api.ohmyscrap.app`을 기본값으로 사용하고, `fetchWithTimeout`은 기본 타임아웃 `5,000`ms를 적용하며 호출자 `options.signal`과 타임아웃 신호를 결합해 외부 취소를 지원합니다. `sanitizeHttpUrl`과 `openSafeUrl`은 `[externalLink.js]`(`sanitizeHttpUrl`, `openExternalUrl`)에 위임하여 검증된 `http:`/`https:` URL만 네이티브 브라우저 또는 새 탭(`noopener,noreferrer`)으로 엽니다. `normalizeUrlForDedup`은 유효하지 않거나 비-`http(s):` URL에 `null`을 반환합니다.
 
+- `[localUserData.js]` — 삭제 대상은 Firestore IndexedDB, `localStorage`의 `oms_scrap_sync_v1:*`·`oms_last_app_opened_day:*`·`firestore_*`, `sessionStorage`의 `oms_pending_share_*`·`oms_pending_clone_share_id`, Cache Storage `oms-share-target-v1`입니다. 언어·목록 폭·레일 접힘 같은 화면 설정은 남깁니다. 사용자별 키를 새로 추가하면 이 목록에도 추가해야 합니다.
+- `[localUserData.js]` — 삭제 예약(`oms_cache_purge_required`)은 IndexedDB 삭제가 성공한 뒤에만 지워지므로, 실패하거나 도중에 탭이 닫히면 다음 실행에서 다시 지웁니다. 삭제가 끝날 때마다 `oms_cache_epoch`가 올라가며, 그 전에 열린 페이지는 사용자별 값을 다시 쓸 수 없습니다. 로그인 전에 보관한 공유 링크는 지우지 않습니다.
+- `[localUserData.js:leaveSession]` — DB 닫기나 삭제가 실패해도 예외를 던지지 않고 새로고침까지 진행합니다. 오프라인이면 연결된 뒤 새로고침합니다.
+
 ## Side Effects
+- `[localUserData.js]` — `localStorage`(`oms_cache_purge_required`, `oms_cache_epoch`, `oms_cache_has_user`)와 `sessionStorage`(`oms_tab_has_user`)를 읽고 쓰며, `indexedDB.deleteDatabase`, `caches.delete`, Web Locks(`oms_cache_purge`), `storage`·`online` 리스너, `location.reload()`를 사용합니다.
 - `[gemini.js]` — `getAuthHeaders()`로 Firebase ID 토큰을 획득해 Cloudflare Worker `POST /scraps/ingest`, `POST /analyze`, `POST /ask`, `GET /quota`, `DELETE /account/quota` 엔드포인트로 요청을 보냅니다.
 - `[admin.js]` — `getAuthHeaders()`로 Firebase ID 토큰을 획득해 Cloudflare Worker `GET/PUT/DELETE /admin/policy`, `GET /admin/users`, `GET /admin/users/:uid`, `PUT /admin/users/:uid/plan`, `POST /admin/users/:uid/reset-usage` 엔드포인트로 요청을 보냅니다.
 - `[scraper.js]` — 폴백 썸네일로 Google Favicon URL(`https://www.google.com/s2/favicons`)을 생성하고 `[externalLink.js:openExternalUrl]`로 외부 링크를 엽니다(외부 웹 스크래핑 요청은 수행하지 않으며 Worker `POST /scraps/ingest`가 전담).
 
 ## Verification
 - Run: `npm run lint`
-- Unit test: `npm test` (`tests/telemetry-export.test.js` #9 `telemetryCore.js` 회귀 테스트, `tests/account-language-sharing.test.js` 탈퇴·언어·공유 테스트 포함)
+- Unit test: `npm test` (`tests/telemetry-export.test.js` #9 `telemetryCore.js` 회귀 테스트, `tests/account-language-sharing.test.js` 탈퇴·언어·공유 테스트, `tests/local-user-data.test.js` 브라우저 데이터 삭제 테스트 포함)
 - Firestore 규칙·공유 저장소 테스트(에뮬레이터 필요): 실행 방법은 `tests/firestore-rules.emulator.mjs` 머리말 참고
