@@ -601,6 +601,21 @@ workerTest("refund: an existing daily_usage table keeps its usage and gains the 
   assert.deepEqual([row.analyze_count, row.refund_count], [3, 2]);
 });
 
+workerTest(
+  "refund: admins share the limit, and an admin usage reset also clears the count",
+  { ...HIGH_LIMITS, ADMIN_EMAILS: "boss@example.com" },
+  async (h) => {
+    h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
+    for (let i = 0; i < 11; i += 1) await analyze(h, "boss");
+    assert.equal(dailyRow(h, "boss").analyze_count, 1);
+
+    assert.equal((await h.request("boss", "POST", "/admin/users/boss/reset-usage")).status, 200);
+    await analyze(h, "boss");
+    const row = dailyRow(h, "boss");
+    assert.deepEqual([row.analyze_count, row.refund_count], [0, 1]);
+  }
+);
+
 // ---------- 6. 화면보다 먼저 끝나는 서버 마감
 
 const clockTest = (name, envOverrides, fn) =>
@@ -691,4 +706,101 @@ clockTest("deadline: background ingest has no deadline but keeps the call limit"
   assert.equal(h.geminiModels.length, 3);
   assert.equal(h.docs.get("s1").status, "failed");
   assert.equal(dailyRow(h, "u1").analyze_count, 0);
+});
+
+// ---------- 7. Gemini 장애로 인한 실패는 환불 한도에서 제외
+
+const runIngestOnce = async (h, uid, id) => {
+  await h.enqueue(uid, id);
+  await h.runIngest(uid);
+};
+
+// 분당 요청 제한에 걸리지 않도록 요청마다 시계를 1분씩 옮깁니다.
+for (const status of [503, 429, 500]) {
+  clockTest(`refund: 15 requests failing only with ${status} are all refunded uncounted`, {}, async (h, clock) => {
+    const succeed = h.gemini;
+    h.gemini = () => geminiError(status);
+    for (let i = 0; i < 15; i += 1) {
+      mock.timers.setTime(NOON + i * MINUTE);
+      if (i % 3 === 2) await clock.run(runIngestOnce(h, "u1", `s${i}`));
+      else assert.equal((await clock.run(callAi(h, "u1", i % 3 ? "ask" : "analyze"))).status, 502);
+    }
+    assert.equal(refundCount(h), 15);
+    let row = dailyRow(h, "u1");
+    assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 0]);
+
+    h.gemini = succeed;
+    mock.timers.setTime(NOON + 15 * MINUTE);
+    assert.equal((await analyze(h, "u1")).status, 200);
+    row = dailyRow(h, "u1");
+    assert.deepEqual([row.analyze_count, row.refund_count], [1, 0]);
+  });
+}
+
+workerTest("refund: every AI endpoint refunds an outage without counting it", HIGH_LIMITS, async (h) => {
+  h.youtube = () => youtubeItem("PT10M");
+  h.gemini = () => geminiError(503);
+  for (const name of Object.keys(AI_ENDPOINTS)) {
+    assert.equal((await callAi(h, name.replace(/\W/g, "_"), name)).status, 502, name);
+    const row = dailyRow(h, name.replace(/\W/g, "_"));
+    assert.deepEqual(
+      [row.analyze_count, row.ask_count, row.video_multimodal_count, row.refund_count],
+      [0, 0, 0, 0],
+      name
+    );
+  }
+});
+
+workerTest("refund: an outage is still refunded after the daily limit is used up", HIGH_LIMITS, async (h) => {
+  h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
+  for (let i = 0; i < 10; i += 1) await callAi(h, `u1`, i % 2 ? "ask" : "analyze");
+  h.gemini = () => geminiError(503);
+  await callAi(h, "u1", "ask");
+  const row = dailyRow(h, "u1");
+  assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 10]);
+});
+
+const LOCATION_ERROR = () => geminiError(400, "User location is not supported");
+const MALFORMED = () => json({ candidates: [{ content: { parts: [{ text: "not json" }] } }] });
+const FAILURE_MIXES = {
+  // 이름: [첫 호출, 이후 호출, 한도에 포함되는지, env]
+  "malformed then 503": [MALFORMED, () => geminiError(503), 1],
+  "timeout then 503": [(clock, signal) => clock.hang(signal), () => geminiError(503), 1],
+  "503 then malformed": [() => geminiError(503), MALFORMED, 1],
+  "400 then 503": [() => geminiError(400), () => geminiError(503), 1],
+  "404 then 503": [() => geminiError(404), () => geminiError(503), 1],
+  "429 then 503": [() => geminiError(429), () => geminiError(503), 0],
+  "location then relay 503": [LOCATION_ERROR, () => geminiError(503), 0, { GEMINI_RELAY: true }],
+  "location everywhere": [LOCATION_ERROR, LOCATION_ERROR, 0, { GEMINI_RELAY: true }],
+  "location then relay connection failure": [
+    LOCATION_ERROR,
+    () => {
+      throw new TypeError("connection lost");
+    },
+    1,
+    { GEMINI_RELAY: true },
+  ],
+};
+for (const [name, [first, rest, counted, envOverrides = {}]] of Object.entries(FAILURE_MIXES)) {
+  clockTest(`refund: ${name} ${counted ? "counts" : "does not count"} toward the limit`, envOverrides, async (h, clock) => {
+    let calls = 0;
+    h.gemini = (_payload, { signal }) => {
+      calls += 1;
+      return (calls === 1 ? first : rest)(clock, signal);
+    };
+    assert.equal((await clock.run(callAi(h, "u1", "ask"))).status, 502);
+    assert.ok(calls > 1);
+    assert.deepEqual([dailyRow(h, "u1").ask_count, dailyRow(h, "u1").refund_count], [0, counted]);
+
+    calls = 0;
+    await clock.run(runIngestOnce(h, "u2", "s1"));
+    assert.deepEqual([dailyRow(h, "u2").analyze_count, dailyRow(h, "u2").refund_count], [0, counted]);
+  });
+}
+
+workerTest("refund: clients cannot mark a failure as uncounted", HIGH_LIMITS, async (h) => {
+  h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
+  for (let i = 0; i < 11; i += 1) await analyze(h, "u1", { uncounted: true, geminiOutage: true });
+  const row = dailyRow(h, "u1");
+  assert.deepEqual([row.analyze_count, row.refund_count], [1, 10]);
 });

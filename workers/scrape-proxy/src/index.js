@@ -928,6 +928,7 @@ const CLIENT_TIMEOUT_MS = {
 };
 // 화면보다 10초 먼저 끝내기 위한 여유에 환불 호출 제한 시간(2초)을 더한 값
 const GEMINI_DEADLINE_MARGIN_MS = 12000;
+// Gemini 장애(429·5xx)만으로 실패한 요청의 환불은 이 횟수에 넣지 않습니다.
 const DAILY_REFUND_LIMIT = 10;
 
 const getGeminiDeadline = (receivedAt, clientTimeoutMs) =>
@@ -1806,11 +1807,15 @@ export class QuotaGuard extends DurableObject {
       const dayKey = typeof body?.dayKey === "string" ? body.dayKey : "";
       const action = body?.action === "ask" ? "ask" : "analyze";
       const isVideoMultimodal = Boolean(body?.isVideoMultimodal);
+      const uncounted = body?.uncounted === true;
       const usedRefunds = this.sql
         .exec("SELECT refund_count FROM daily_usage WHERE day_key = ?", dayKey)
         .toArray()[0]?.refund_count;
       // 일부러 실패를 유도해 일일 한도를 피하지 못하도록, 한도를 넘은 환불은 하지 않고 차감을 유지합니다.
-      if (usedRefunds === undefined || Number(usedRefunds) >= DAILY_REFUND_LIMIT) {
+      if (
+        usedRefunds === undefined ||
+        (!uncounted && Number(usedRefunds) >= DAILY_REFUND_LIMIT)
+      ) {
         return jsonResponse({ refunded: false }, 200);
       }
       this.sql.exec(
@@ -1818,12 +1823,13 @@ export class QuotaGuard extends DurableObject {
            analyze_count = MAX(0, analyze_count - ?),
            ask_count = MAX(0, ask_count - ?),
            video_multimodal_count = MAX(0, video_multimodal_count - ?),
-           refund_count = refund_count + 1,
+           refund_count = refund_count + ?,
            updated_at = ?
          WHERE day_key = ?`,
         action === "analyze" ? 1 : 0,
         action === "ask" ? 1 : 0,
         action === "analyze" && isVideoMultimodal ? 1 : 0,
+        uncounted ? 0 : 1,
         now,
         dayKey
       );
@@ -2087,14 +2093,18 @@ const consumeUserQuota = async (env, uid, { action, isVideoMultimodal = false },
   return res.json();
 };
 
-const refundUserQuota = async (env, uid, { dayKey, action, isVideoMultimodal = false }) => {
+const refundUserQuota = async (
+  env,
+  uid,
+  { dayKey, action, isVideoMultimodal = false, uncounted = false }
+) => {
   if (!env?.QUOTA_GUARD || !uid || !dayKey) return;
   try {
     const stub = getQuotaStub(env, `user:${uid}`);
     await stub.fetch("https://quota-guard.internal/refund", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dayKey, action, isVideoMultimodal }),
+      body: JSON.stringify({ dayKey, action, isVideoMultimodal, uncounted }),
       signal: AbortSignal.timeout(2000),
     });
   } catch {
@@ -2102,9 +2112,9 @@ const refundUserQuota = async (env, uid, { dayKey, action, isVideoMultimodal = f
   }
 };
 
-const refundAnalyzeCharge = async (env, uid, charge) => {
+const refundAnalyzeCharge = async (env, uid, charge, { uncounted = false } = {}) => {
   if (!charge) return;
-  await refundUserQuota(env, uid, { ...charge, action: "analyze" });
+  await refundUserQuota(env, uid, { ...charge, action: "analyze", uncounted });
 };
 
 const getUserQuotaStatus = async (env, uid, policy) => {
@@ -2370,6 +2380,13 @@ const fetchGeminiViaRoute = async ({
       timeoutErr.name = "TimeoutError";
       throw timeoutErr;
     }
+    if (response.headers.get("X-Relay-Error-Type")) {
+      // relay가 Google에 연결하지 못해 만든 502이므로 Google의 5xx와 구분합니다.
+      const err = new Error(await extractGeminiErrorMessage(response));
+      err.status = response.status;
+      err.relayFetchFailed = true;
+      throw err;
+    }
     return response;
   }
 
@@ -2414,6 +2431,8 @@ const parseGeminiResult = (data, validateParsed) => {
  * - 안전 차단은 즉시 중단하고, 빈 응답·형식 오류·타임아웃은 다음 모델로 넘어갑니다.
  * - 그 밖의 일시 오류는 같은 모델에서 한 번만 다시 시도하며, 남은 모델마다 1회씩은 시도할 수 있게 남겨 둡니다.
  * - 총 호출 수는 GEMINI_MAX_CALLS_PER_REQUEST, 총 시간은 deadlineAt을 넘지 않습니다.
+ * - 모든 호출이 요금이 없고 입력으로 유도할 수 없는 Google 쪽 오류(429·5xx·지역 제한)로 끝나면
+ *   던지는 오류에 geminiOutage를 표시하며, 이 실패의 환불은 DAILY_REFUND_LIMIT에 넣지 않습니다.
  */
 const callGeminiWithFallback = async ({
   env,
@@ -2432,6 +2451,7 @@ const callGeminiWithFallback = async ({
   const routePlan = buildGeminiRoutePlan(env, String(colo || "").toUpperCase());
   let routeIndex = 0;
   let callsLeft = GEMINI_MAX_CALLS_PER_REQUEST;
+  let outageOnly = true;
   const canCall = (delayMs = 0) =>
     callsLeft > 0 && deadlineAt - Date.now() - delayMs >= GEMINI_MIN_CALL_MS;
 
@@ -2488,13 +2508,16 @@ const callGeminiWithFallback = async ({
         return { result, route: route.id };
       } catch (error) {
         lastError = error;
+        const { status, message = "" } = error;
+        const isLocationError = isLocationUnsupportedError(status, message);
+        outageOnly &&=
+          !error.relayFetchFailed && (status === 429 || status >= 500 || isLocationError);
+        error.geminiOutage = outageOnly;
         if (error.blocked) throw error;
 
-        const { status, message = "" } = error;
         const isTimeout = isTimeoutError(error);
         const isInvalidResponse = error.invalidResponse || error instanceof SyntaxError;
 
-        const isLocationError = isLocationUnsupportedError(status, message);
         const isRelayFailure =
           route.type === "relay" && !status && !isTimeout && !isInvalidResponse;
         if ((isLocationError || isRelayFailure) && routeIndex + 1 < routePlan.length) {
@@ -3149,7 +3172,12 @@ const runGeminiAnalyzeInternal = async ({
       quota: quotaResult.quota || null,
     };
   } catch (error) {
-    const refundPromise = refundAnalyzeCharge(env, uid, chargeLedger ? chargeLedger.claim() : charge);
+    const refundPromise = refundAnalyzeCharge(
+      env,
+      uid,
+      chargeLedger ? chargeLedger.claim() : charge,
+      { uncounted: error.geminiOutage }
+    );
     if (ctx?.waitUntil) {
       ctx.waitUntil(refundPromise);
     } else {
@@ -3493,6 +3521,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
     const refundPromise = refundUserQuota(env, authResult?.uid, {
       dayKey: quotaResult.dayKey,
       action: "ask",
+      uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
       ctx.waitUntil(refundPromise);
@@ -3937,6 +3966,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
     const refundPromise = refundUserQuota(env, authResult?.uid, {
       dayKey: quotaResult.dayKey,
       action: "ask",
+      uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
       ctx.waitUntil(refundPromise);
@@ -4441,6 +4471,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
     const refundPromise = refundUserQuota(env, authResult?.uid, {
       dayKey: quotaResult.dayKey,
       action: "ask",
+      uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
       ctx.waitUntil(refundPromise);
@@ -4862,6 +4893,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
     const refundPromise = refundUserQuota(env, authResult?.uid, {
       dayKey: quotaResult.dayKey,
       action: "ask",
+      uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
       ctx.waitUntil(refundPromise);
