@@ -4,5 +4,10 @@
       "npm ci",
       "npm --prefix workers/scrape-proxy ci"
     ]
+  },
+  "metadataGeneration": {
+    "branchName": {
+      "instructions": "브랜치에 feat/ 또는 fix/를 접두사로 붙이세요."
+    }
   }
 }
