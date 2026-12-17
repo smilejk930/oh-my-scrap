@@ -1,0 +1,25 @@
+# Android 앱 (`android`)
+
+`dist/` 웹 빌드를 담아 실행하는 Capacitor 9 프로젝트입니다. 화면과 기능은 `src/`에서 고치고, 여기에는 Android 전용 설정과 공유 수신 플러그인만 둡니다.
+
+## 준비물
+- Node.js 24 이상(Capacitor CLI 요구), JDK 21, Android Studio(Android SDK 37)
+- `android/app/google-services.json` — Firebase 콘솔에서 패키지 이름 `app.ohmyscrap`으로 Android 앱을 등록하고 받습니다. Git에는 올리지 않습니다. **이 파일이 없으면 빌드는 되지만 Google 로그인이 동작하지 않습니다.**
+- Firebase 콘솔의 Android 앱에 서명 키 SHA-1 등록 — 디버그 키, 업로드 키, Play 앱 서명 키를 각각 등록해야 합니다. 빠지면 `[16] Account reauth failed` 오류로 로그인이 실패합니다.
+
+## 실행
+
+```powershell
+npm run android:sync   # 웹 빌드 후 android/로 복사
+npm run android:open   # Android Studio에서 열기
+```
+
+웹 코드를 고치면 `android:sync`를 다시 실행해야 앱에 반영됩니다.
+
+## 구성과 불변식
+- 패키지 이름은 `app.ohmyscrap`입니다. Google Play에 한 번 올리면 바꿀 수 없습니다.
+- WebView 주소는 `https://app.ohmyscrap.app`(`capacitor.config.json`의 `server.hostname`)입니다. 실제 접속하는 사이트가 아니며, Worker의 `ALLOWED_ORIGINS`에 같은 값이 있어야 합니다. 출시 후 바꾸면 사용자의 로그인과 로컬 데이터가 초기화됩니다.
+- `ShareIntentPlugin.java`는 `ACTION_SEND`(텍스트·이미지 1장, 15MB 이하)를 받아 `src/native/shareIntent.js`로 전달합니다. `content://` 주소만 받고 이 앱의 파일 주소는 거부합니다.
+- `allowBackup="false"`로 로그인 정보가 Google 백업에 복사되지 않게 합니다.
+- Google 로그인 SDK는 `variables.gradle`의 `rgcfaIncludeGoogle = true`로 포함됩니다.
+- `targetSdkVersion`을 올릴 때는 뒤로가기와 화면 여백을 실기기에서 다시 확인합니다.

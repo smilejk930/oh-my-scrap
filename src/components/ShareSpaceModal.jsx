@@ -26,6 +26,7 @@ import {
   filterShareableScraps,
 } from "../utils/sharedSpaceSnapshot";
 import { getSpaceColorTheme } from "../utils/spaceMeta";
+import { getPublicOrigin } from "../utils/externalLink";
 import SpaceIcon from "./SpaceIcon";
 
 const toMillis = (val) => {
@@ -213,9 +214,7 @@ const ShareSpaceModal = ({
   ]);
 
   const shareUrl =
-    activeShareId && typeof window !== "undefined"
-      ? `${window.location.origin}/s/${activeShareId}`
-      : "";
+    activeShareId ? `${getPublicOrigin()}/s/${activeShareId}` : "";
 
   const handleToggleArtifact = (artifactId) => {
     const current = new Set(selectedArtifactIds);

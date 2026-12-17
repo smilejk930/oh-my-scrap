@@ -13,7 +13,7 @@ if (spawnSync('java', ['-version'], { stdio: 'ignore' }).status !== 0) {
 // `demo-` 프로젝트 ID를 쓰면 에뮬레이터가 실제 Firebase 프로젝트에 접속하지 않습니다.
 const result = spawnSync(
   'npx --yes firebase-tools@16 emulators:exec --only auth,firestore --project demo-oh-my-scrap ' +
-    '"node --test --test-reporter=spec tests/e2e/scrap-edit.e2e.mjs"',
+    '"node --test --test-concurrency=1 --test-reporter=spec tests/e2e/scrap-edit.e2e.mjs tests/e2e/native-app.e2e.mjs"',
   { cwd: rootDir, stdio: 'inherit', shell: true }
 )
 process.exit(result.status ?? 1)

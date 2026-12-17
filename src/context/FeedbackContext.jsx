@@ -122,11 +122,13 @@ export const FeedbackProvider = ({ children }) => {
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        // 아래에 열린 모달까지 함께 닫히지 않게 먼저 처리합니다.
+        e.stopPropagation();
         resolveConfirm(false);
       }
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
   }, [confirmState, resolveConfirm]);
 
   useEffect(() => {

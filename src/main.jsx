@@ -16,12 +16,14 @@ import "@fontsource/jetbrains-mono/latin-500.css";
 import "@fontsource-variable/noto-serif-kr";
 import "./index.css";
 import App from "./App.jsx";
+import { isNativePlatform } from "./utils/externalLink";
 
 // PWA 설치 및 모바일 Share Target 지원을 위한 Service Worker 등록 (네이티브 WebView 제외)
-const isNativeCapacitor =
-  typeof window !== "undefined" && Boolean(window.Capacitor?.isNativePlatform?.());
-
-if ("serviceWorker" in navigator && !isNativeCapacitor) {
+if (isNativePlatform()) {
+  import("./native/index.js")
+    .then(({ initNativeApp }) => initNativeApp())
+    .catch((error) => console.error("Failed to initialize native features:", error));
+} else if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {
       // 로컬 개발 또는 비지원 환경에서는 조용히 무시

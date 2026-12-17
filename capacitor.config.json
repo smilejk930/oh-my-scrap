@@ -1,0 +1,18 @@
+{
+  "appId": "app.ohmyscrap",
+  "appName": "Oh My Scrap",
+  "webDir": "dist",
+  "server": {
+    "hostname": "app.ohmyscrap.app"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    },
+    "SystemBars": {
+      "style": "LIGHT",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

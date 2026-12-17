@@ -10,6 +10,7 @@ import {
   matchScrapSearch,
 } from "../utils/scrapSearch";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
+import { pushBackHandler } from "../native/backButton";
 import { subscribeSpaceArtifacts } from "../services/spaceArtifacts";
 import { trackEvent } from "../services/telemetry";
 import { MIN_READY_SCRAPS_FOR_SYNTHESIZE } from "../utils/spaceSynthesizePresets";
@@ -710,6 +711,17 @@ const ScrapList = ({
     },
     [isDesktop, setSelectedScrapId]
   );
+
+  // Android 뒤로가기: 펼친 카드나 선택한 상세를 먼저 닫습니다.
+  const hasOpenDetail = isDesktop ? Boolean(selectedScrap) : Boolean(mobileExpandedId);
+  useEffect(() => {
+    if (!hasOpenDetail) return undefined;
+    return pushBackHandler(() => {
+      if (!isDesktop) setMobileExpandedId(null);
+      else if (isDetailExpanded) setIsDetailExpanded(false);
+      else setSelectedScrapId(null);
+    });
+  }, [hasOpenDetail, isDesktop, isDetailExpanded, setSelectedScrapId]);
 
   // PC 데스크톱 키보드 탐색 (↑/↓ 이전·다음 이동, Esc 축소/닫기)
   useEffect(() => {

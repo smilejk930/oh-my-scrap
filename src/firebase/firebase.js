@@ -1,5 +1,11 @@
 import { initializeApp } from "firebase/app";
-import { connectAuthEmulator, getAuth, GoogleAuthProvider } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  connectAuthEmulator,
+  getAuth,
+  GoogleAuthProvider,
+  initializeAuth,
+} from "firebase/auth";
 import {
   connectFirestoreEmulator,
   getFirestore,
@@ -11,6 +17,7 @@ import {
   terminate,
 } from "firebase/firestore";
 import { prepareLocalCache, watchSessionEnd } from "../services/localUserData";
+import { isNativePlatform } from "../utils/externalLink";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -22,7 +29,10 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+// iOS WebView에서는 IndexedDB 잠금으로 로그인 복원이 멈출 수 있어 앱에서는 localStorage를 씁니다.
+export const auth = isNativePlatform()
+  ? initializeAuth(app, { persistence: browserLocalPersistence })
+  : getAuth(app);
 
 // 자동 화면 점검(`npm run e2e`)용입니다. 프로덕션 빌드에서는 DEV가 false라 제거됩니다.
 const useEmulators =

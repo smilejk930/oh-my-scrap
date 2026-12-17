@@ -113,10 +113,13 @@ export const LegalModal = ({ docType = "privacy", onSwitchDoc, onClose }) => {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      // 프로필·도구 모달 위에 열리므로, 아래 모달까지 함께 닫히지 않게 먼저 처리합니다.
+      e.stopPropagation();
+      onClose();
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
   }, [onClose]);
 
   return (

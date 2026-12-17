@@ -1,4 +1,5 @@
 .env
 workers/scrape-proxy/.dev.vars
 DESIGN.md
+android/app/google-services.json
 docs/private/todo-list

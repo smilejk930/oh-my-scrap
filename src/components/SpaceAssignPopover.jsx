@@ -30,14 +30,16 @@ const SpaceAssignPopover = ({ scrap, compact = false, onOpenCreateSpace }) => {
     };
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
+        // 상세 오버레이 안에서 열려도 팝오버만 닫습니다.
+        e.stopPropagation();
         setIsOpen(false);
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
     return () => {
       document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [isOpen]);
 

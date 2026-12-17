@@ -63,6 +63,7 @@ import {
 
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://ohmyscrap.app",
+  "https://app.ohmyscrap.app",
   "http://localhost:5173",
   "http://localhost:4173",
   "http://127.0.0.1:5173",

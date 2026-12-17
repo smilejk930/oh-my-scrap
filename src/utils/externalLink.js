@@ -22,6 +22,12 @@ export const sanitizeHttpUrl = (rawUrl, baseUrl = undefined) => {
 export const isNativePlatform = () =>
   typeof window !== "undefined" && Boolean(window.Capacitor?.isNativePlatform?.());
 
+/** 앱 안에서는 주소가 앱 전용 호스트이므로, 남에게 보여줄 링크에는 실제 웹 주소를 씁니다. */
+export const getPublicOrigin = () =>
+  typeof window === "undefined" || isNativePlatform()
+    ? "https://ohmyscrap.app"
+    : window.location.origin;
+
 /**
  * Allows native wrappers (e.g., Capacitor Browser plugin) to register a custom URL opener.
  */

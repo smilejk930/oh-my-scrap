@@ -11,6 +11,7 @@ React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 
 - [context](./context/README.md) — 인증 상태·사용자 설정·AI 쿼터·인앱 계정 탈퇴 프로바이더(`AuthProvider`, `useAuth`), 커스텀 토스트·확인 모달 프로바이더(`FeedbackProvider`, `useFeedback`), 그리고 캐시·증분 동기화·낙관적 변이 프로바이더(`ScrapProvider`, `useScraps`)입니다.
 - [firebase](./firebase/README.md) — Firebase Auth, Google OAuth 프로바이더, 영속 로컬 캐시 기반 Firestore 싱글턴 내보내기(`auth`, `googleProvider`, `db`)입니다.
 - [i18n](./i18n/README.md) — `[i18n/translations.js]`(`SUPPORTED_LANGUAGES`, `LANGUAGE_OPTIONS`, `TRANSLATIONS`, `translate`, `normalizeLanguage`, `getOrderedLanguageOptions`), `[i18n/onboardingSamples.js]`(`ONBOARDING_DOMAIN_ORDER`, `getOnboardingSamples`), `[i18n/legalContent.js]`(`LEGAL_EFFECTIVE_DATE`, `getLegalDocument`), `[i18n/useTranslation.js]`(`useTranslation` → `{ language, setLanguage, t }`)를 제공합니다.
+- [native](./native/README.md) — Capacitor 앱에서만 쓰는 로그인·공유 수신·뒤로가기 연결 코드입니다.
 - [services](./services/README.md) — 클라이언트 측 URL 정규화·`pending` 문서 생성·스크래핑(`scraper.js`), Worker 비동기 접수(`ingestScrap`)·Gemini AI 분석·질의응답 서비스(`gemini.js`), 그리고 관리자 정책·사용자 플랜 API 클라이언트(`admin.js`)입니다.
 - [utils](./utils/README.md) — 프로필 이미지 압축(`profileImage.js`), 스크린샷 압축(`scrapImage.js`), 다국어 검색·점수화·하이라이트(`scrapSearch.js`), 외부 링크 오픈 추상화(`externalLink.js`), 비동기 상태 판별(`scrapStatus.js`) 유틸리티입니다.
 

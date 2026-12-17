@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useEffectEvent, useCallback, useRef } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { FeedbackProvider, useFeedback } from "./context/FeedbackContext";
 import { ScrapProvider } from "./context/ScrapContext";
@@ -19,6 +19,7 @@ import { SlidersHorizontal, Share2, CopyPlus } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
+import { isNativePlatform } from "./utils/externalLink";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
 const SHARE_META_STORAGE_KEY = "oms_pending_share_meta";
@@ -156,6 +157,7 @@ const MainApp = () => {
   const [pendingShareUrl, setPendingShareUrl] = useState(shareInit.url);
   const [pendingShareMeta, setPendingShareMeta] = useState(shareInit.meta);
   const [pendingSharedImageFlag, setPendingSharedImageFlag] = useState(shareInit.hasSharedImage);
+  const [nativeShareCount, setNativeShareCount] = useState(0);
   const [sharedImageState, setSharedImageState] = useState(() => ({
     resolved: !shareInit.hasSharedImage,
     file: null,
@@ -354,6 +356,43 @@ const MainApp = () => {
     }
   }, []);
 
+  // Android 앱: 다른 앱의 공유 시트로 받은 링크·이미지를 추가 창에 채웁니다.
+  const receiveNativeShare = useEffectEvent(({ title, text, image }) => {
+    const payload = extractSharePayload({ title, text });
+    const meta = payload.title || payload.text ? { title: payload.title, text: payload.text } : null;
+    if (!payload.url && !image) {
+      toast.info(t("dialog.shareUnsupported"));
+      return;
+    }
+    clearPendingShare();
+    setPendingShareUrl(payload.url);
+    setPendingShareMeta(meta);
+    setSharedImageState({ resolved: true, file: image });
+    setNativeShareCount((count) => count + 1);
+    try {
+      if (payload.url) sessionStorage.setItem(SHARE_STORAGE_KEY, payload.url);
+      if (meta) sessionStorage.setItem(SHARE_META_STORAGE_KEY, JSON.stringify(meta));
+    } catch {
+      // ignore storage failure
+    }
+  });
+
+  useEffect(() => {
+    if (!isNativePlatform()) return undefined;
+    let cancelled = false;
+    let unsubscribe = () => {};
+    import("./native/shareIntent")
+      .then(({ subscribeNativeShare }) => {
+        if (cancelled) return;
+        unsubscribe = subscribeNativeShare((share) => receiveNativeShare(share));
+      })
+      .catch((error) => console.error("Failed to initialize share intent:", error));
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
   const handleInstallPwa = useCallback(async () => {
     if (!deferredPrompt) return;
     deferredPrompt.prompt();
@@ -366,6 +405,7 @@ const MainApp = () => {
   }, [deferredPrompt]);
 
   const pendingSharedImageFile = sharedImageState.file;
+  const hasPendingSharedImage = pendingSharedImageFlag || Boolean(pendingSharedImageFile);
   const effectiveDialogOpen =
     isDialogOpen ||
     Boolean(user && sharedImageState.resolved && (pendingShareUrl || pendingSharedImageFile));
@@ -428,16 +468,16 @@ const MainApp = () => {
               <h1 className="login-title">Oh My Scrap</h1>
               <p className="login-tagline">{t("auth.tagline")}</p>
 
-              {(pendingShareUrl || pendingSharedImageFlag) && (
+              {(pendingShareUrl || hasPendingSharedImage) && (
                 <div className="login-share-notice">
                   <Share2 size={14} style={{ flexShrink: 0, color: "var(--accent-color)" }} />
                   <span>
-                    {pendingSharedImageFlag ? t("auth.sharedImageReady") : t("auth.sharedLinkReady")}
+                    {hasPendingSharedImage ? t("auth.sharedImageReady") : t("auth.sharedLinkReady")}
                   </span>
                 </div>
               )}
 
-              {!(pendingShareUrl || pendingSharedImageFlag) && pendingCloneShareId && (
+              {!(pendingShareUrl || hasPendingSharedImage) && pendingCloneShareId && (
                 <div className="login-share-notice">
                   <CopyPlus size={14} style={{ flexShrink: 0, color: "var(--accent-color)" }} />
                   <span>{t("clone.loginReadyNotice")}</span>
@@ -598,7 +638,7 @@ const MainApp = () => {
       <AnimatePresence>
         {effectiveDialogOpen && (
           <AddScrapDialog
-            key={`add-scrap-dialog-${effectiveInitialUrl || (effectiveInitialSharedImage ? "shared-image" : "manual")}`}
+            key={`add-scrap-dialog-${nativeShareCount}-${effectiveInitialUrl || (effectiveInitialSharedImage ? "shared-image" : "manual")}`}
             initialUrl={effectiveInitialUrl}
             initialShareMeta={effectiveInitialShareMeta}
             initialSharedImage={effectiveInitialSharedImage}

@@ -34,6 +34,12 @@ workers/**/.dev.vars
 # Cloudflare Wrangler
 .wrangler/
 
+# Android (Firebase 콘솔에서 받는 설정과 서명 키)
+android/app/google-services.json
+*.jks
+*.keystore
+android/keystore.properties
+
 # Playwright
 .playwright/
 

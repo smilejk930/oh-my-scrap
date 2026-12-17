@@ -3,8 +3,10 @@ import { auth, googleProvider, db } from "../firebase/firebase";
 import {
   onAuthStateChanged,
   onIdTokenChanged,
+  signInWithCredential,
   signInWithPopup,
   signOut,
+  reauthenticateWithCredential,
   reauthenticateWithPopup,
   deleteUser,
   updateProfile as updateAuthProfile,
@@ -33,6 +35,7 @@ import {
 import { resolveCuratorName } from "../utils/curatorName";
 import { clearTelemetryQueue, setTelemetryAuthToken, trackEvent } from "../services/telemetry";
 import { clearAllScrapChatSessions } from "../utils/scrapChatSession";
+import { isNativePlatform } from "../utils/externalLink";
 
 const LANGUAGE_STORAGE_KEY = "oms_language";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
@@ -40,6 +43,21 @@ const SETTINGS_LOADING_TIMEOUT_MS = 5000;
 const SIGN_OUT_SYNC_TIMEOUT_MS = 4000;
 // Worker는 실패 응답을 보낸 뒤 환불을 마칠 수 있어, 바로 조회하면 환불 전 값이 보입니다.
 const QUOTA_RECHECK_DELAY_MS = 1000;
+
+// 앱의 WebView에서는 Google이 팝업 로그인을 막으므로 휴대폰의 계정 선택 창을 씁니다.
+const signInWithGoogle = async () => {
+  if (!isNativePlatform()) return signInWithPopup(auth, googleProvider);
+  const { getNativeGoogleCredential } = await import("../native/nativeAuth");
+  return signInWithCredential(auth, await getNativeGoogleCredential());
+};
+
+const reauthenticateWithGoogle = async (currentUser, signal) => {
+  if (!isNativePlatform()) return reauthenticateWithPopup(currentUser, googleProvider);
+  const { getNativeGoogleCredential } = await import("../native/nativeAuth");
+  const credential = await getNativeGoogleCredential();
+  if (signal?.aborted) return null;
+  return reauthenticateWithCredential(currentUser, credential);
+};
 
 const clearAppOpenedMeta = (uid) => {
   if (typeof window === "undefined" || !uid) return;
@@ -307,7 +325,7 @@ export const AuthProvider = ({ children }) => {
       window.location.reload();
       return;
     }
-    await signInWithPopup(auth, googleProvider);
+    await signInWithGoogle();
   };
 
   /**
@@ -323,6 +341,10 @@ export const AuthProvider = ({ children }) => {
     if (!synced && !(await confirmDiscard())) return false;
     clearTelemetryQueue();
     await signOut(auth);
+    if (isNativePlatform()) {
+      const { clearNativeGoogleSession } = await import("../native/nativeAuth");
+      await clearNativeGoogleSession();
+    }
     await leaveSession();
     return true;
   };
@@ -417,7 +439,7 @@ export const AuthProvider = ({ children }) => {
     }
 
     onProgress?.("reauthenticating");
-    const reauthPromise = reauthenticateWithPopup(currentUser, googleProvider);
+    const reauthPromise = reauthenticateWithGoogle(currentUser, signal);
     // Prevent UnhandledPromiseRejection if user aborts before Firebase's 8s popup-close timer fires
     reauthPromise.catch(() => {});
 

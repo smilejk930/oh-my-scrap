@@ -24,6 +24,8 @@
   - [src/firebase/README.md](./src/firebase/README.md) — Firebase 앱 초기화 싱글턴(`auth`, `googleProvider`, `db`)
   - [src/i18n/README.md](./src/i18n/README.md) — 영·일·한·중(`en`, `ja`, `ko`, `zh`) 번역 사전 및 `useTranslation` 훅
   - [src/services/README.md](./src/services/README.md) — 클라이언트 스크래퍼(`scraper.js`) 및 Worker AI 호출(`gemini.js`)
+  - [src/native/README.md](./src/native/README.md) — 앱 전용 네이티브 로그인·공유 수신·뒤로가기 연결
+- [android/README.md](./android/README.md) — Capacitor 9 Android 프로젝트 준비물·실행·불변식
 - [workers/scrape-proxy/README.md](./workers/scrape-proxy/README.md) — Cloudflare Workers 엔드포인트, 보안·SSRF·인코딩·AI 모델 폴백 정책
 - `.agents/skills/deploy/SKILL.md` — 통합 운영 배포(`npm run deploy` / `scripts/deploy.mjs`) 사전 검증 및 승인 절차
 - `.agents/skills/ship-deploy/SKILL.md` — 커밋(`git-commit`) → 브랜치 동기화(`sync-branches`) → 운영 배포(`deploy`) 3단계 원샷 파이프라인 절차(`-f`/`-y` 자동 실행 지원)
@@ -44,6 +46,10 @@
 - 린트 검사: `npm run lint` (`eslint .`, `dist` 제외 `**/*.{js,jsx}` 대상)
 - 프로덕션 빌드: `npm run build` (`dist/` 생성)
 - 빌드 프리뷰: `npm run preview`
+
+### Android 앱
+- `npm run android:sync`: 웹 빌드 후 `android/`로 복사 (Node 24 이상 필요, 준비물은 [android/README.md](./android/README.md) 참고)
+- `npm run android:open`: Android Studio에서 열기
 
 ### 통합 운영 배포 스크립트 (권장)
 - `.agents/skills/deploy/SKILL.md` 절차를 따릅니다.

@@ -4,6 +4,7 @@ import { X, Smartphone, Bookmark, Copy, Check, Download, Globe, FileText, Shield
 import { useTranslation } from "../i18n/useTranslation";
 import { useFeedback } from "../context/FeedbackContext";
 import { getOrderedLanguageOptions } from "../i18n/translations";
+import { getPublicOrigin, isNativePlatform } from "../utils/externalLink";
 
 const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal }) => {
   const { language, setLanguage, t } = useTranslation();
@@ -19,8 +20,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
   });
 
   const bookmarkletCode = useMemo(() => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://ohmyscrap.app";
-    return `javascript:(function(){window.open('${origin}/?addUrl='+encodeURIComponent(location.href)+'&title='+encodeURIComponent((document.title||'').slice(0,200)),'_blank');})();`;
+    return `javascript:(function(){window.open('${getPublicOrigin()}/?addUrl='+encodeURIComponent(location.href)+'&title='+encodeURIComponent((document.title||'').slice(0,200)),'_blank');})();`;
   }, []);
 
   useEffect(() => {
@@ -112,71 +112,77 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
           </div>
         </div>
 
-        {/* 2. Mobile Share Sheet (PWA) */}
-        <div className="tool-card">
-          <div className="tool-card-header">
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span className="tool-icon-badge">
-                <Smartphone size={16} />
-              </span>
-              <div>
-                <h3 className="tool-card-title">{t("tools.pwaTitle")}</h3>
-                <p className="tool-card-sub">{t("tools.pwaSub")}</p>
+        {/* PWA 설치와 북마클릿은 앱 안에서는 쓸 수 없으므로 웹에서만 보여줍니다. */}
+        {!isNativePlatform() && (
+          <>
+            {/* 2. Mobile Share Sheet (PWA) */}
+            <div className="tool-card">
+              <div className="tool-card-header">
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span className="tool-icon-badge">
+                    <Smartphone size={16} />
+                  </span>
+                  <div>
+                    <h3 className="tool-card-title">{t("tools.pwaTitle")}</h3>
+                    <p className="tool-card-sub">{t("tools.pwaSub")}</p>
+                  </div>
+                </div>
+                {isStandalone ? (
+                  <span className="tool-status-pill">{t("tools.pwaInstalled")}</span>
+                ) : deferredPrompt ? (
+                  <button type="button" className="tool-action-btn primary" onClick={onInstallPwa}>
+                    <Download size={13} />
+                    <span>{t("tools.pwaInstallBtn")}</span>
+                  </button>
+                ) : null}
               </div>
+              <p className="tool-card-desc">
+                {t("tools.pwaDescBefore")}
+                <strong>{t("tools.pwaDescInstall")}</strong>
+                {t("tools.pwaDescMiddle")}
+                <strong>Oh My Scrap</strong>
+                {t("tools.pwaDescAfter")}
+              </p>
             </div>
-            {isStandalone ? (
-              <span className="tool-status-pill">{t("tools.pwaInstalled")}</span>
-            ) : deferredPrompt ? (
-              <button type="button" className="tool-action-btn primary" onClick={onInstallPwa}>
-                <Download size={13} />
-                <span>{t("tools.pwaInstallBtn")}</span>
-              </button>
-            ) : null}
-          </div>
-          <p className="tool-card-desc">
-            {t("tools.pwaDescBefore")}
-            <strong>{t("tools.pwaDescInstall")}</strong>
-            {t("tools.pwaDescMiddle")}
-            <strong>Oh My Scrap</strong>
-            {t("tools.pwaDescAfter")}
-          </p>
-        </div>
 
-        {/* 3. Desktop Bookmarklet */}
-        <div className="tool-card">
-          <div className="tool-card-header">
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span className="tool-icon-badge">
-                <Bookmark size={16} />
-              </span>
-              <div>
-                <h3 className="tool-card-title">{t("tools.bookmarkletTitle")}</h3>
-                <p className="tool-card-sub">{t("tools.bookmarkletSub")}</p>
+            {/* 3. Desktop Bookmarklet */}
+            <div className="tool-card">
+              <div className="tool-card-header">
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span className="tool-icon-badge">
+                    <Bookmark size={16} />
+                  </span>
+                  <div>
+                    <h3 className="tool-card-title">{t("tools.bookmarkletTitle")}</h3>
+                    <p className="tool-card-sub">{t("tools.bookmarkletSub")}</p>
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "10px" }}>
+                <a
+                  ref={bookmarkletRef}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toast.info(t("tools.bookmarkletAlert"));
+                  }}
+                  className="bookmarklet-pill"
+                  title={t("tools.bookmarkletDragTitle")}
+                >
+                  + Oh My Scrap
+                </a>
+                <button
+                  type="button"
+                  className="tool-action-btn"
+                  onClick={() => handleCopy(bookmarkletCode)}
+                >
+                  {copied ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copied ? t("common.copied") : t("tools.copyCode")}</span>
+                </button>
               </div>
             </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "10px" }}>
-            <a
-              ref={bookmarkletRef}
-              onClick={(e) => {
-                e.preventDefault();
-                toast.info(t("tools.bookmarkletAlert"));
-              }}
-              className="bookmarklet-pill"
-              title={t("tools.bookmarkletDragTitle")}
-            >
-              + Oh My Scrap
-            </a>
-            <button
-              type="button"
-              className="tool-action-btn"
-              onClick={() => handleCopy(bookmarkletCode)}
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? t("common.copied") : t("tools.copyCode")}</span>
-            </button>
-          </div>
-        </div>
+
+          </>
+        )}
 
         {onOpenLegal && (
           <div className="tools-legal-footer">

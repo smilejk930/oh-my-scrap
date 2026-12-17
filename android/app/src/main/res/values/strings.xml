@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Oh My Scrap</string>
+    <string name="title_activity_main">Oh My Scrap</string>
+    <string name="package_name">app.ohmyscrap</string>
+    <string name="custom_url_scheme">app.ohmyscrap</string>
+</resources>
