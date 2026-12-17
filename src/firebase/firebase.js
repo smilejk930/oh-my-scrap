@@ -1,6 +1,7 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { connectAuthEmulator, getAuth, GoogleAuthProvider } from "firebase/auth";
 import {
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
@@ -22,6 +23,14 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+
+// 자동 화면 점검(`npm run e2e`)용입니다. 프로덕션 빌드에서는 DEV가 false라 제거됩니다.
+const useEmulators =
+  import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === "true";
+if (useEmulators) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+}
+
 export const googleProvider = new GoogleAuthProvider();
 
 // 이전 사용자의 캐시를 지운 뒤에 Firestore를 엽니다. 지우지 못했으면 디스크에 남지 않는 메모리 캐시를 씁니다.
@@ -67,4 +76,7 @@ const createFirestoreInstance = () => {
 };
 
 export const db = createFirestoreInstance();
+if (useEmulators) {
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
 watchSessionEnd(() => terminate(db));

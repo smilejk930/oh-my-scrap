@@ -53,6 +53,30 @@ node scripts/dev.mjs --with-worker --port 5173
 
 ---
 
+## `e2e.mjs`
+
+화면 없이 서버에서 실제 앱을 조작해 점검합니다(`npm run e2e`). Firebase Auth·Firestore 에뮬레이터를 띄운 뒤 `tests/e2e/*.e2e.mjs`를 헤드리스 Chromium으로 실행합니다. `demo-` 프로젝트만 사용하고 Worker 호출은 가로채므로 운영 데이터와 AI 쿼터에 영향이 없습니다.
+
+- **점검 내용**: 데스크톱·모바일 화면에서 로그인 → 오프라인 핀 고정 → 목록 유지 → 재연결 후 서버 저장 → 다른 곳에서 삭제된 항목 제거를 확인합니다.
+- **화면 캡처**: 단계별 이미지를 `.playwright/e2e/`(Git 무시)에 저장하며, 실패하면 `*-failure.png`를 남깁니다.
+- **사용 포트**: `5199`(앱), `9099`(Auth), `8080`(Firestore)
+
+Ubuntu에서 처음 한 번 필요한 설치:
+
+```bash
+sudo apt-get install -y openjdk-25-jre-headless fonts-noto-cjk
+npx playwright install --with-deps chromium
+```
+
+Playwright 1.59.1은 Ubuntu 26.04(arm64)를 지원하지 않으므로, 이 환경에서는 두 번째 명령 대신 24.04용 빌드와 라이브러리를 설치합니다.
+
+```bash
+sudo apt-get install -y libatk1.0-0t64 libatk-bridge2.0-0t64 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libxcb1 libxkbcommon0 libatspi2.0-0t64 libnss3 libasound2t64 libcups2t64 libcairo2 libpango-1.0-0
+PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-arm64 npx playwright install chromium
+```
+
+---
+
 ## `deploy.mjs`
 
 Cloudflare Workers(`workers/scrape-proxy`)와 Firebase(Hosting, Firestore Rules/Indexes)의 사전 검증 및 프로덕션·프리뷰 배포를 자동화합니다. AI 호출 없이 로컬 터미널에서 바로 실행할 수 있습니다.
