@@ -24,6 +24,7 @@
 - `[sharedSpaceStore.js]` — `db`를 인자로 받는 공유 쓰기 모듈입니다. 공개 문서와 `sharedSpaceOwners/{shareId}`를 한 배치로 게시·중지하고(`publishSharedSpace`, `revokeSharedSpace`), 최신화(`refreshSharedSpace`), 구형 문서 이전(`migrateLegacySharedSpaces`), 탈퇴 시 5건 단위 전체 삭제(`deleteAllSharedSpaces`)를 제공합니다.
 - `[accountDeletion.js]` — 탈퇴 단계 실행(`runAccountDeletion`), 서버 기준 소유 문서 삭제(`deleteOwnedDocuments`), Worker 정리 결과 확인(`requestAccountCleanup`)을 제공합니다.
 - `[localUserData.js]` — 로그아웃·탈퇴 뒤 브라우저에 남는 사용자 데이터를 지웁니다. 로그아웃된 탭의 정리와 새로고침(`leaveSession`), Firestore를 열기 전 남은 삭제 처리(`prepareLocalCache`), 다른 탭의 로그아웃 감지(`watchSessionEnd`), 늦은 쓰기 차단(`canPersistUserData`), 정리 시작 여부(`isLeavingSession`), 사용자 존재 기록(`markUserPresent`), 제한 시간 대기(`settleWithin`)를 제공합니다.
+- `[scrapRemovals.js:applyRemovedScraps]` — `async (refs, getItems, isCancelled) => Promise<boolean>`: 증분 구독의 `removed` 문서를 `getDocFromCache`로 확인해, 삭제된 항목만 목록 `Map`에서 제거하고 서버 확인을 기다리는 수정은 최신 내용으로 유지합니다. 확인하는 사이 바뀐 항목은 덮어쓰지 않습니다.
 - `[userSettings.js]` — `users/{uid}` 스냅샷 처리 결정(`decideUserSettingsAction`)과 트랜잭션 기반 초기 설정 생성(`createUserSettingsIfMissing`)을 제공합니다.
 - `[scraper.js:getProxyBaseUrl]`, `[scraper.js:getAuthHeaders]`, `[scraper.js:fetchWithTimeout]`, `[scraper.js:sanitizeHttpUrl]`, `[scraper.js:openSafeUrl]`, `[scraper.js:FORCED_SITE_TAGS]`, `[scraper.js:getForcedSiteTag]`, `[scraper.js:generateBasicTags]`
 

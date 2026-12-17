@@ -24,6 +24,7 @@ import {
   isLeavingSession,
   SCRAP_SYNC_STORAGE_PREFIX,
 } from "../services/localUserData";
+import { applyRemovedScraps } from "../services/scrapRemovals";
 import { clearScrapChatSession } from "../utils/scrapChatSession";
 
 const DELTA_OVERLAP_MS = 10_000;
@@ -243,15 +244,13 @@ export const ScrapProvider = ({ children }) => {
 
           let changed = false;
           let hasCompletedTransition = false;
+          const removedRefs = [];
 
           for (const change of snapshot.docChanges()) {
             const docId = change.doc.id;
             if (change.type === "removed") {
-              if (itemsMapRef.current.has(docId)) {
-                itemsMapRef.current.delete(docId);
-                prevStatusMapRef.current.delete(docId);
-                changed = true;
-              }
+              // 서버 확인 전의 수정도 removed로 오므로, 실제 삭제인지 캐시로 확인한 뒤 반영합니다.
+              removedRefs.push(change.doc.ref);
               continue;
             }
 
@@ -282,6 +281,16 @@ export const ScrapProvider = ({ children }) => {
               lastFullSyncAt: latestFullSyncAt,
             });
             commitMapToState(uid);
+          }
+
+          if (removedRefs.length > 0) {
+            void applyRemovedScraps(
+              removedRefs,
+              () => itemsMapRef.current,
+              () => cancelled
+            ).then((removalChanged) => {
+              if (removalChanged) commitMapToState(uid);
+            });
           }
 
           if (hasCompletedTransition) {
