@@ -903,6 +903,35 @@ const ALLOWED_THINKING_LEVELS = new Set(["low", "medium", "high", "xhigh"]);
 const DEFAULT_THINKING_LEVEL = "low";
 const THINKING_TIMEOUT_BONUS_MS = { low: 0, medium: 10000, high: 25000, xhigh: 35000 };
 const MAX_GEMINI_TIMEOUT_MS = 85000;
+// 한 요청이 Gemini로 보내는 호출 수의 상한. 재시도·모델 교체·리전 변경·미지원 설정 제거 호출을 모두 셉니다.
+const GEMINI_MAX_CALLS_PER_REQUEST = 5;
+const GEMINI_MIN_CALL_MS = 5000;
+const GEMINI_RETRY_DELAY_MS = 1000;
+// 다른 모델로 바꿔도 우회하지 않아야 하는 콘텐츠 차단·계정 제한 사유
+const GEMINI_BLOCKED_FINISH_REASONS = new Set([
+  "SAFETY",
+  "BLOCKLIST",
+  "PROHIBITED_CONTENT",
+  "SPII",
+  "IMAGE_SAFETY",
+  "IMAGE_PROHIBITED_CONTENT",
+  "ESCALATION",
+  "PUP_LIMITED_DISABLED",
+]);
+// 프론트엔드 `src/services/gemini.js`의 제한 시간과 같아야 합니다.
+const CLIENT_TIMEOUT_MS = {
+  analyze: 80000,
+  analyzeImage: 85000,
+  analyzeVideo: 90000,
+  ask: 75000,
+  synthesize: 90000,
+};
+// 화면보다 10초 먼저 끝내기 위한 여유에 환불 호출 제한 시간(2초)을 더한 값
+const GEMINI_DEADLINE_MARGIN_MS = 12000;
+const DAILY_REFUND_LIMIT = 10;
+
+const getGeminiDeadline = (receivedAt, clientTimeoutMs) =>
+  receivedAt + clientTimeoutMs - GEMINI_DEADLINE_MARGIN_MS;
 const UID_PARAM_REGEX = /^[A-Za-z0-9_-]{1,128}$/;
 const POLICY_CACHE_TTL_MS = 60 * 1000;
 const DIRECTORY_TOUCH_TTL_MS = 5 * 60 * 1000;
@@ -1245,6 +1274,14 @@ export class QuotaGuard extends DurableObject {
         updated_at INTEGER NOT NULL DEFAULT 0
       );
     `);
+    // 환불 횟수는 당일 사용량과 수명이 같아야 하므로 같은 행에 둡니다. 운영 중인 DO의 기존 테이블에도 추가합니다.
+    const hasRefundCount = this.sql
+      .exec("PRAGMA table_info(daily_usage)")
+      .toArray()
+      .some((col) => col.name === "refund_count");
+    if (!hasRefundCount) {
+      this.sql.exec("ALTER TABLE daily_usage ADD COLUMN refund_count INTEGER NOT NULL DEFAULT 0");
+    }
     ensureMetricsSchema({
       sql: this.sql,
       transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
@@ -1769,24 +1806,27 @@ export class QuotaGuard extends DurableObject {
       const dayKey = typeof body?.dayKey === "string" ? body.dayKey : "";
       const action = body?.action === "ask" ? "ask" : "analyze";
       const isVideoMultimodal = Boolean(body?.isVideoMultimodal);
-      if (dayKey) {
-        const decAnalyze = action === "analyze" ? 1 : 0;
-        const decAsk = action === "ask" ? 1 : 0;
-        const decVideo = action === "analyze" && isVideoMultimodal ? 1 : 0;
-        this.sql.exec(
-          `UPDATE daily_usage SET
-             analyze_count = MAX(0, analyze_count - ?),
-             ask_count = MAX(0, ask_count - ?),
-             video_multimodal_count = MAX(0, video_multimodal_count - ?),
-             updated_at = ?
-           WHERE day_key = ?`,
-          decAnalyze,
-          decAsk,
-          decVideo,
-          now,
-          dayKey
-        );
+      const usedRefunds = this.sql
+        .exec("SELECT refund_count FROM daily_usage WHERE day_key = ?", dayKey)
+        .toArray()[0]?.refund_count;
+      // 일부러 실패를 유도해 일일 한도를 피하지 못하도록, 한도를 넘은 환불은 하지 않고 차감을 유지합니다.
+      if (usedRefunds === undefined || Number(usedRefunds) >= DAILY_REFUND_LIMIT) {
+        return jsonResponse({ refunded: false }, 200);
       }
+      this.sql.exec(
+        `UPDATE daily_usage SET
+           analyze_count = MAX(0, analyze_count - ?),
+           ask_count = MAX(0, ask_count - ?),
+           video_multimodal_count = MAX(0, video_multimodal_count - ?),
+           refund_count = refund_count + 1,
+           updated_at = ?
+         WHERE day_key = ?`,
+        action === "analyze" ? 1 : 0,
+        action === "ask" ? 1 : 0,
+        action === "analyze" && isVideoMultimodal ? 1 : 0,
+        now,
+        dayKey
+      );
       return jsonResponse({ refunded: true }, 200);
     }
 
@@ -2314,6 +2354,7 @@ const fetchGeminiViaRoute = async ({
   modelName,
   payload,
   timeoutMs,
+  deadlineAt,
 }) => {
   if (route.type === "relay") {
     const id = env.GEMINI_RELAY.idFromName(route.instanceName);
@@ -2322,7 +2363,7 @@ const fetchGeminiViaRoute = async ({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ modelName, payload, timeoutMs }),
-      signal: AbortSignal.timeout(timeoutMs + 5000),
+      signal: AbortSignal.timeout(Math.min(timeoutMs + 5000, deadlineAt - Date.now())),
     });
     if (response.headers.get("X-Relay-Error-Type") === "TimeoutError") {
       const timeoutErr = new Error(`Gemini relay timed out (${route.id})`);
@@ -2344,8 +2385,35 @@ const fetchGeminiViaRoute = async ({
   });
 };
 
+const isTimeoutError = (error) => error?.name === "TimeoutError" || error?.name === "AbortError";
+
+const getGeminiBlockReason = (data) => {
+  const finishReason = data?.candidates?.[0]?.finishReason;
+  return (
+    data?.promptFeedback?.blockReason ||
+    (GEMINI_BLOCKED_FINISH_REASONS.has(finishReason) ? finishReason : null)
+  );
+};
+
+const parseGeminiResult = (data, validateParsed) => {
+  const text = (data?.candidates?.[0]?.content?.parts || [])
+    .filter((p) => !p.thought && typeof p.text === "string")
+    .map((p) => p.text)
+    .join("");
+  try {
+    const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)[0]);
+    return validateParsed(parsed) || null;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Gemini REST API 다중 모델 폴백 & 리전 페일오버 & JSON 응답 추출 공용 헬퍼
+ *
+ * - 안전 차단은 즉시 중단하고, 빈 응답·형식 오류·타임아웃은 다음 모델로 넘어갑니다.
+ * - 그 밖의 일시 오류는 같은 모델에서 한 번만 다시 시도하며, 남은 모델마다 1회씩은 시도할 수 있게 남겨 둡니다.
+ * - 총 호출 수는 GEMINI_MAX_CALLS_PER_REQUEST, 총 시간은 deadlineAt을 넘지 않습니다.
  */
 const callGeminiWithFallback = async ({
   env,
@@ -2355,109 +2423,90 @@ const callGeminiWithFallback = async ({
   systemInstructionText,
   userParts,
   timeoutMs = 20000,
+  deadlineAt = Infinity,
   thinkingLevel = "low",
   mediaResolution = null,
-  maxRetriesPerModel = 3,
   validateParsed,
 }) => {
-  let lastError = new Error("Initialization");
+  let lastError = new Error("AI request timed out");
   const routePlan = buildGeminiRoutePlan(env, String(colo || "").toUpperCase());
   let routeIndex = 0;
+  let callsLeft = GEMINI_MAX_CALLS_PER_REQUEST;
+  const canCall = (delayMs = 0) =>
+    callsLeft > 0 && deadlineAt - Date.now() - delayMs >= GEMINI_MIN_CALL_MS;
 
-  for (let modelIdx = 0; modelIdx < models.length; modelIdx += 1) {
+  for (let modelIdx = 0; modelIdx < models.length && canCall(); modelIdx += 1) {
     const modelName = models[modelIdx];
-    let useMediaResolution = Boolean(mediaResolution);
+    const modelsAfter = models.length - modelIdx - 1;
     const resolvedThinkingLevel = resolveModelThinkingLevel(modelName, thinkingLevel);
+    let useMediaResolution = Boolean(mediaResolution);
     let useThinkingConfig = Boolean(resolvedThinkingLevel);
+    let retried = false;
 
-    for (let attempt = 1; attempt <= maxRetriesPerModel; attempt++) {
-      const generationConfig = { responseMimeType: "application/json" };
-      if (useThinkingConfig && resolvedThinkingLevel) {
-        generationConfig.thinkingConfig = { thinkingLevel: resolvedThinkingLevel };
-      }
-      if (useMediaResolution && mediaResolution) {
-        generationConfig.mediaResolution = mediaResolution;
-      }
-
+    while (canCall()) {
+      const route = routePlan[routeIndex];
       const payload = {
         systemInstruction: { parts: [{ text: systemInstructionText }] },
         contents: [{ role: "user", parts: userParts }],
-        generationConfig,
+        generationConfig: {
+          responseMimeType: "application/json",
+          ...(useThinkingConfig ? { thinkingConfig: { thinkingLevel: resolvedThinkingLevel } } : {}),
+          ...(useMediaResolution ? { mediaResolution } : {}),
+        },
       };
 
+      callsLeft -= 1;
       try {
-        let response;
-        while (true) {
-          const activeRoute = routePlan[routeIndex];
-          try {
-            response = await fetchGeminiViaRoute({
-              route: activeRoute,
-              env,
-              apiKey,
-              modelName,
-              payload,
-              timeoutMs,
-            });
-          } catch (fetchErr) {
-            const isTimeout =
-              fetchErr?.name === "TimeoutError" || fetchErr?.name === "AbortError";
-            if (
-              activeRoute.type === "relay" &&
-              !isTimeout &&
-              routeIndex + 1 < routePlan.length
-            ) {
-              routeIndex++;
-              continue;
-            }
-            throw fetchErr;
-          }
-
-          if (!response.ok) {
-            const errMsg = await extractGeminiErrorMessage(response);
-            if (isLocationUnsupportedError(response.status, errMsg)) {
-              if (routeIndex + 1 < routePlan.length) {
-                routeIndex++;
-                continue;
-              }
-              const geoErr = new Error(errMsg);
-              geoErr.status = response.status;
-              geoErr.fatalLocationError = true;
-              throw geoErr;
-            }
-            const err = new Error(errMsg);
-            err.status = response.status;
-            throw err;
-          }
-
-          break;
+        const response = await fetchGeminiViaRoute({
+          route,
+          env,
+          apiKey,
+          modelName,
+          payload,
+          timeoutMs: Math.min(timeoutMs, deadlineAt - Date.now()),
+          deadlineAt,
+        });
+        if (!response.ok) {
+          const err = new Error(await extractGeminiErrorMessage(response));
+          err.status = response.status;
+          throw err;
         }
 
         const data = await response.json();
-        const text = (data?.candidates?.[0]?.content?.parts || [])
-          .filter((p) => !p.thought && typeof p.text === "string")
-          .map((p) => p.text)
-          .join("");
-
-        const jsonMatch = text.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const parsed = JSON.parse(jsonMatch[0]);
-          const validated = validateParsed(parsed);
-          if (validated) {
-            return { result: validated, route: routePlan[routeIndex].id };
-          }
+        const blockReason = getGeminiBlockReason(data);
+        if (blockReason) {
+          const err = new Error(`AI response blocked by content policy (${blockReason})`);
+          err.blocked = true;
+          throw err;
         }
-
-        throw new Error("Invalid format returned by AI");
+        const result = parseGeminiResult(data, validateParsed);
+        if (!result) {
+          const err = new Error("Invalid format returned by AI");
+          err.invalidResponse = true;
+          throw err;
+        }
+        return { result, route: route.id };
       } catch (error) {
         lastError = error;
-        if (error?.fatalLocationError) {
-          throw error;
+        if (error.blocked) throw error;
+
+        const { status, message = "" } = error;
+        const isTimeout = isTimeoutError(error);
+        const isInvalidResponse = error.invalidResponse || error instanceof SyntaxError;
+
+        const isLocationError = isLocationUnsupportedError(status, message);
+        const isRelayFailure =
+          route.type === "relay" && !status && !isTimeout && !isInvalidResponse;
+        if ((isLocationError || isRelayFailure) && routeIndex + 1 < routePlan.length) {
+          routeIndex += 1;
+          continue;
         }
-        const status = error?.status;
+        if (isLocationError) throw error;
+
         if (
           status === 400 &&
           useMediaResolution &&
-          /mediaResolution|media_resolution/i.test(error.message || "")
+          /mediaResolution|media_resolution/i.test(message)
         ) {
           useMediaResolution = false;
           continue;
@@ -2465,28 +2514,21 @@ const callGeminiWithFallback = async ({
         if (
           status === 400 &&
           useThinkingConfig &&
-          /thinkingConfig|thinking_config|thinkingLevel|thinking_level/i.test(error.message || "")
+          /thinkingConfig|thinking_config|thinkingLevel|thinking_level/i.test(message)
         ) {
           useThinkingConfig = false;
           continue;
         }
-        if (status === 429 || error.message?.includes("429")) {
-          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
-        } else if (
-          error?.name === "TimeoutError" ||
-          error?.name === "AbortError" ||
-          status === 400 ||
-          status === 503 ||
-          status === 404 ||
-          error.message?.includes("503") ||
-          error.message?.includes("404")
-        ) {
-          break;
-        }
+
+        if (isTimeout || isInvalidResponse || [400, 404, 503].includes(status)) break;
+        const delayMs = status === 429 ? GEMINI_RETRY_DELAY_MS : 0;
+        if (retried || callsLeft <= modelsAfter || !canCall(delayMs)) break;
+        retried = true;
+        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
     }
 
-    if (modelIdx + 1 < models.length) {
+    if (modelsAfter > 0 && canCall()) {
       logWorkerEvent("warn", "ai_fallback", {
         fromModel: modelName,
         toModel: models[modelIdx + 1],
@@ -2525,6 +2567,7 @@ const validateAnalyzeImagePayload = (rawImage) => {
  * Gemini AI 콘텐츠 분석 내부 실행 헬퍼 (쿼터·서킷브레이커·폴백·실패 환불 포함)
  *
  * videoPlan: 호출자가 이미 구한 영상 판정(`resolveYoutubeAnalysisPlan`). 없으면 여기서 공식 메타데이터로 판정합니다.
+ * deadlineAt: 기다리는 화면이 있는 요청의 Gemini 마감 시각. 비동기 작업은 지정하지 않습니다.
  * chargeLedger: 비동기 작업의 차감 기록(`createChargeLedger`). 있으면 환불할 내역을 여기서 한 번만 꺼냅니다.
  */
 const runGeminiAnalyzeInternal = async ({
@@ -2544,6 +2587,7 @@ const runGeminiAnalyzeInternal = async ({
   ctx = null,
   availableSpaces = [],
   chargeLedger = null,
+  deadlineAt = Infinity,
 }) => {
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) {
@@ -3052,9 +3096,9 @@ const runGeminiAnalyzeInternal = async ({
       systemInstructionText,
       userParts,
       timeoutMs: resolveGeminiTimeoutMs(baseTimeoutMs, activeThinkingLevel),
+      deadlineAt,
       thinkingLevel: activeThinkingLevel,
       mediaResolution: normalizedVideoUrl && lowResVideo ? "MEDIA_RESOLUTION_LOW" : null,
-      maxRetriesPerModel: normalizedVideoUrl && lowResVideo ? 2 : 3,
       validateParsed: (parsed) => {
         if (!parsed?.title || !Array.isArray(parsed?.tags) || !parsed?.fullSummary) {
           return null;
@@ -3122,7 +3166,7 @@ const runGeminiAnalyzeInternal = async ({
 /**
  * Gemini AI 콘텐츠 분석 핸들러 (도메인별 스마트 요약 템플릿 지원)
  */
-const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
+const handleAnalyze = async (request, env, corsHeaders, authResult, ctx, receivedAt) => {
   let body;
   try {
     body = await request.json();
@@ -3150,6 +3194,14 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     request,
     checkIp: true,
     ctx,
+    deadlineAt: getGeminiDeadline(
+      receivedAt,
+      body?.videoUrl
+        ? CLIENT_TIMEOUT_MS.analyzeVideo
+        : imageCheck.image
+          ? CLIENT_TIMEOUT_MS.analyzeImage
+          : CLIENT_TIMEOUT_MS.analyze
+    ),
   });
 
   if (!res.ok) {
@@ -3190,7 +3242,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
 /**
  * 내 보관함 자연어 질의응답(Ask My Scraps) 핸들러
  */
-const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
+const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt) => {
   const startedAt = Date.now();
   const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
@@ -3394,6 +3446,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx) => {
       systemInstructionText,
       userParts,
       timeoutMs: resolveGeminiTimeoutMs(25000, activeThinkingLevel),
+      deadlineAt: getGeminiDeadline(receivedAt, CLIENT_TIMEOUT_MS.ask),
       thinkingLevel: activeThinkingLevel,
       validateParsed: (parsed) => {
         if (typeof parsed?.answer !== "string" || !parsed.answer.trim()) {
@@ -3606,7 +3659,7 @@ const truncateMarkdownAtLine = (markdown, maxLength) => {
 /**
  * 개별 스크랩 상세화면 심층 AI 대화 및 도메인 칩 핸들러 (POST /scrap-chat)
  */
-const handleScrapChat = async (request, env, corsHeaders, authResult, ctx) => {
+const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, receivedAt) => {
   const startedAt = Date.now();
   const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
@@ -3832,6 +3885,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx) => {
       systemInstructionText,
       userParts,
       timeoutMs: resolveGeminiTimeoutMs(25000, activeThinkingLevel),
+      deadlineAt: getGeminiDeadline(receivedAt, CLIENT_TIMEOUT_MS.ask),
       thinkingLevel: activeThinkingLevel,
       validateParsed: (parsed) => {
         if (typeof parsed?.answer !== "string" || !parsed.answer.trim()) {
@@ -4093,7 +4147,7 @@ const resolveSpaceMatchFields = (analysisResult) => {
 /**
  * 미분류 스크랩 일괄 AI 공간 분류 및 신규 공간 제안 핸들러 (POST /spaces/classify)
  */
-const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx) => {
+const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, receivedAt) => {
   const startedAt = Date.now();
   const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
@@ -4288,6 +4342,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx) 
       systemInstructionText,
       userParts,
       timeoutMs: resolveGeminiTimeoutMs(30000, activeThinkingLevel),
+      deadlineAt: getGeminiDeadline(receivedAt, CLIENT_TIMEOUT_MS.ask),
       thinkingLevel: activeThinkingLevel,
       validateParsed: (parsed) => {
         if (!parsed || typeof parsed !== "object") return null;
@@ -4443,7 +4498,7 @@ const SYNTHESIZE_PRESET_GUIDANCE = {
 /**
  * 공간 내 스크랩을 5종 프리셋/커스텀 지시에 따라 2차 가공 인사이트로 종합하는 핸들러 (POST /spaces/synthesize)
  */
-const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx) => {
+const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx, receivedAt) => {
   const startedAt = Date.now();
   const isAdmin = isAdminUser(authResult, env);
   const apiKey = env?.GEMINI_API_KEY;
@@ -4719,6 +4774,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
       systemInstructionText,
       userParts,
       timeoutMs: resolveGeminiTimeoutMs(35000, activeThinkingLevel),
+      deadlineAt: getGeminiDeadline(receivedAt, CLIENT_TIMEOUT_MS.synthesize),
       thinkingLevel: activeThinkingLevel,
       validateParsed: (parsed) => {
         const title =
@@ -6323,6 +6379,7 @@ const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
 
 export default {
   async fetch(request, env, ctx) {
+    const receivedAt = Date.now();
     const allowedOrigin = getAllowedOrigin(request, env);
     const corsHeaders = buildCorsHeaders(allowedOrigin);
 
@@ -6431,21 +6488,21 @@ export default {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      return handleAnalyze(request, env, corsHeaders, authResult, ctx);
+      return handleAnalyze(request, env, corsHeaders, authResult, ctx, receivedAt);
     }
 
     if (reqUrl.pathname === "/ask") {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      return handleAsk(request, env, corsHeaders, authResult, ctx);
+      return handleAsk(request, env, corsHeaders, authResult, ctx, receivedAt);
     }
 
     if (reqUrl.pathname === "/scrap-chat") {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      return handleScrapChat(request, env, corsHeaders, authResult, ctx);
+      return handleScrapChat(request, env, corsHeaders, authResult, ctx, receivedAt);
     }
 
     if (reqUrl.pathname === "/telemetry/events") {
@@ -6459,14 +6516,14 @@ export default {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      return handleSpacesClassify(request, env, corsHeaders, authResult, ctx);
+      return handleSpacesClassify(request, env, corsHeaders, authResult, ctx, receivedAt);
     }
 
     if (reqUrl.pathname === "/spaces/synthesize") {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      return handleSpacesSynthesize(request, env, corsHeaders, authResult, ctx);
+      return handleSpacesSynthesize(request, env, corsHeaders, authResult, ctx, receivedAt);
     }
 
     if (request.method !== "GET") {

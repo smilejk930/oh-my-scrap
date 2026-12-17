@@ -19,9 +19,9 @@ import {
 } from "firebase/firestore";
 import { useAuth } from "./AuthContext";
 import { normalizeUrlForDedup } from "../services/scraper";
+import { canPersistUserData, SCRAP_SYNC_STORAGE_PREFIX } from "../services/localUserData";
 import { clearScrapChatSession } from "../utils/scrapChatSession";
 
-const SYNC_META_STORAGE_PREFIX = "oms_scrap_sync_v1:";
 const DELTA_OVERLAP_MS = 10_000;
 const FULL_RECONCILE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -52,7 +52,7 @@ const sortScraps = (items) =>
 const readSyncMeta = (uid) => {
   if (typeof window === "undefined" || !uid) return null;
   try {
-    const raw = window.localStorage.getItem(`${SYNC_META_STORAGE_PREFIX}${uid}`);
+    const raw = window.localStorage.getItem(`${SCRAP_SYNC_STORAGE_PREFIX}${uid}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return null;
@@ -66,9 +66,9 @@ const readSyncMeta = (uid) => {
 };
 
 const writeSyncMeta = (uid, meta) => {
-  if (typeof window === "undefined" || !uid) return;
+  if (typeof window === "undefined" || !uid || !canPersistUserData()) return;
   try {
-    window.localStorage.setItem(`${SYNC_META_STORAGE_PREFIX}${uid}`, JSON.stringify(meta));
+    window.localStorage.setItem(`${SCRAP_SYNC_STORAGE_PREFIX}${uid}`, JSON.stringify(meta));
   } catch {
     // ignore storage errors
   }

@@ -24,6 +24,7 @@ import {
   Database,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useSignOut } from "../context/useSignOut";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { formatResetTimeLocal } from "../services/gemini";
@@ -182,7 +183,8 @@ const getServiceModeLabel = (mode, t) => {
 };
 
 const AdminPage = ({ onBack }) => {
-  const { user, profile, logout, refreshAiQuota } = useAuth();
+  const { user, profile, refreshAiQuota } = useAuth();
+  const signOutSafely = useSignOut();
   const { language, setLanguage, t } = useTranslation();
 
   const [activeTab, setActiveTab] = useState("policy");
@@ -687,7 +689,9 @@ const AdminPage = ({ onBack }) => {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => logout()}
+                onClick={() => {
+                  signOutSafely().catch(() => toast.error(t("auth.signOutError")));
+                }}
               >
                 <LogOut size={14} style={{ marginRight: "6px", verticalAlign: "-2px" }} />
                 <span>{t("auth.signOut")}</span>

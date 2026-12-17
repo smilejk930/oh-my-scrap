@@ -60,7 +60,7 @@ const AddScrapDialog = ({
   initialSharedImage = null,
   onViewExisting,
 }) => {
-  const { user, preferredLanguage, useAi, updateUseAi, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
+  const { user, preferredLanguage, useAi, updateUseAi, aiQuota, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
   const { findDuplicateScrap, createScrap, updateScrap } = useScraps();
   const { spaces } = useSpaces();
   const { toast } = useFeedback();
@@ -283,9 +283,7 @@ const AddScrapDialog = ({
   };
 
   const formatIngestError = (error) => {
-    if (error?.quota) {
-      updateAiQuota(error.quota);
-    }
+    syncAiQuotaAfterError(error);
     return isAiQuotaError(error)
       ? formatAiQuotaErrorMessage(error, preferredLanguage)
       : error?.message || t("detail.analyzeError");

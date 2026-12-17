@@ -24,7 +24,7 @@ const nextAskMsgId = (prefix) => {
 const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all" }) => {
   const { scraps } = useScraps();
   const { spaces, spaceMap } = useSpaces();
-  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
+  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { t } = useTranslation();
   const [scopeId, setScopeId] = useState(() => {
     if (initialSpaceId === "inbox") return "inbox";
@@ -163,9 +163,7 @@ const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all"
           },
         ]);
       } catch (err) {
-        if (err?.quota) {
-          updateAiQuota(err.quota);
-        }
+        syncAiQuotaAfterError(err);
         const errorText = isAiQuotaError(err)
           ? formatAiQuotaErrorMessage(err, preferredLanguage)
           : err.message || t("ask.queryFailed");
@@ -181,7 +179,7 @@ const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all"
         setLoading(false);
       }
     },
-    [loading, scraps, preferredLanguage, scrapMap, effectiveScopeId, spaceMap, t, updateAiQuota]
+    [loading, scraps, preferredLanguage, scrapMap, effectiveScopeId, spaceMap, t, updateAiQuota, syncAiQuotaAfterError]
   );
 
   const handleFormSubmit = (e) => {

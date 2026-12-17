@@ -70,6 +70,10 @@ export const TRANSLATIONS = {
     "auth.signInGoogle": "Sign in with Google",
     "auth.signOut": "Sign Out",
     "auth.signOutError": "Failed to sign out. Please try again.",
+    "auth.unsyncedTitle": "Some changes aren't saved yet",
+    "auth.unsyncedMessage": "Recent changes haven't reached the server. If you sign out now, they will be permanently lost. To keep them, stay signed in and check your connection.",
+    "auth.unsyncedSignOutBtn": "Discard and Sign Out",
+    "auth.unsyncedStayBtn": "Stay Signed In",
 
     "nav.tools": "Tools",
     "nav.toolsMobileTitle": "Quick Tools & PWA",
@@ -852,6 +856,10 @@ export const TRANSLATIONS = {
     "auth.signInGoogle": "Google でログイン",
     "auth.signOut": "ログアウト",
     "auth.signOutError": "ログアウトに失敗しました。もう一度お試しください。",
+    "auth.unsyncedTitle": "保存されていない変更があります",
+    "auth.unsyncedMessage": "最近の変更がまだサーバーに保存されていません。今ログアウトすると完全に失われます。残すにはログインしたまま接続を確認してください。",
+    "auth.unsyncedSignOutBtn": "破棄してログアウト",
+    "auth.unsyncedStayBtn": "ログインを続ける",
 
     "nav.tools": "ツール",
     "nav.toolsMobileTitle": "クイックツールと PWA 設定",
@@ -1635,6 +1643,10 @@ export const TRANSLATIONS = {
     "auth.signInGoogle": "Google 계정으로 로그인",
     "auth.signOut": "로그아웃",
     "auth.signOutError": "로그아웃에 실패했습니다. 잠시 후 다시 시도해주세요.",
+    "auth.unsyncedTitle": "저장되지 않은 변경이 있습니다",
+    "auth.unsyncedMessage": "최근 변경이 아직 서버에 저장되지 않았습니다. 지금 로그아웃하면 완전히 사라집니다. 보존하려면 로그인 상태로 인터넷 연결을 확인하세요.",
+    "auth.unsyncedSignOutBtn": "버리고 로그아웃",
+    "auth.unsyncedStayBtn": "로그인 유지",
 
     "nav.tools": "도구",
     "nav.toolsMobileTitle": "도구 및 PWA 설정",
@@ -2419,6 +2431,10 @@ export const TRANSLATIONS = {
     "auth.signInGoogle": "使用 Google 账号登录",
     "auth.signOut": "退出登录",
     "auth.signOutError": "退出登录失败，请稍后重试。",
+    "auth.unsyncedTitle": "有更改尚未保存",
+    "auth.unsyncedMessage": "最近的更改尚未保存到服务器。现在退出登录将永久丢失这些更改。如需保留，请保持登录并检查网络连接。",
+    "auth.unsyncedSignOutBtn": "放弃更改并退出",
+    "auth.unsyncedStayBtn": "保持登录",
 
     "nav.tools": "工具",
     "nav.toolsMobileTitle": "快捷工具与 PWA 设置",

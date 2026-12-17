@@ -1,6 +1,12 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { createHarness, json, youtubeItem } from "./helpers/workerHarness.js";
+import {
+  createHarness,
+  createVirtualClock,
+  geminiJson,
+  json,
+  youtubeItem,
+} from "./helpers/workerHarness.js";
 
 const NOON = Date.UTC(2026, 10, 10, 12);
 const DAY = 24 * 60 * 60 * 1000;
@@ -399,4 +405,290 @@ workerTest("ingest: existing tables gain the charge columns and legacy running r
   await h.enqueue("u1", "s1");
   await h.runIngest("u1");
   assert.equal(h.docs.get("s1").status, "ready");
+});
+
+// ---------- 5. Gemini 호출 수·환불 한도
+
+const PRIMARY = "gemini-4-hydrogen";
+const geminiError = (status, message = "upstream error") => json({ error: { message } }, status);
+const dailyRow = (h, uid) =>
+  h.env.QUOTA_GUARD.rows(`user:${uid}`, "SELECT * FROM daily_usage ORDER BY day_key").at(-1);
+
+const AI_ENDPOINTS = {
+  analyze: { path: "/analyze", body: { content: "Some text" }, clientTimeoutMs: 80000 },
+  "analyze image": {
+    path: "/analyze",
+    body: { content: "", image: { mimeType: "image/png", data: "A".repeat(32) } },
+    clientTimeoutMs: 85000,
+  },
+  "analyze video": { path: "/analyze", body: { videoUrl: VIDEO_URL }, clientTimeoutMs: 90000 },
+  ask: {
+    path: "/ask",
+    body: { question: "What?", scraps: [{ id: "a", title: "A", summary: "S" }] },
+    clientTimeoutMs: 75000,
+  },
+  "scrap-chat": {
+    path: "/scrap-chat",
+    body: { message: "Hi", scrap: { id: "a", title: "A", fullSummary: "S" } },
+    clientTimeoutMs: 75000,
+  },
+  classify: {
+    path: "/spaces/classify",
+    body: { spaces: [{ id: "sp", name: "Space" }], scraps: [{ id: "a", title: "A", fullSummary: "S" }] },
+    clientTimeoutMs: 75000,
+  },
+  synthesize: {
+    path: "/spaces/synthesize",
+    body: {
+      presetType: "comparison_table",
+      space: { id: "sp", name: "Space" },
+      scraps: [
+        { id: "a", title: "A", fullSummary: "Summary A", status: "ready" },
+        { id: "b", title: "B", fullSummary: "Summary B", status: "ready" },
+      ],
+    },
+    clientTimeoutMs: 90000,
+  },
+};
+const callAi = (h, uid, name) => {
+  const { path, body } = AI_ENDPOINTS[name];
+  return h.request(uid, "POST", path, { language: "en", ...body });
+};
+
+for (const name of Object.keys(AI_ENDPOINTS)) {
+  workerTest(`gemini: ${name} succeeds with one call and one charge`, {}, async (h) => {
+    h.youtube = () => youtubeItem("PT10M");
+    const res = await callAi(h, "u1", name);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(h.geminiModels.length, 1);
+    const row = dailyRow(h, "u1");
+    assert.equal(row.analyze_count + row.ask_count, 1);
+  });
+}
+
+for (const [name, response] of [
+  ["blocked prompt", () => json({ promptFeedback: { blockReason: "OTHER" } })],
+  ["SAFETY finish", () => json({ candidates: [{ finishReason: "SAFETY" }] })],
+  ["PROHIBITED_CONTENT finish", () => json({ candidates: [{ finishReason: "PROHIBITED_CONTENT" }] })],
+]) {
+  workerTest(`gemini: ${name} stops after one call and is refunded`, {}, async (h) => {
+    h.gemini = response;
+    assert.equal((await analyze(h, "u1")).status, 502);
+    assert.equal(h.geminiModels.length, 1);
+    assert.equal(dailyRow(h, "u1").analyze_count, 0);
+  });
+}
+
+for (const [name, response] of [
+  ["malformed JSON", () => json({ candidates: [{ content: { parts: [{ text: "{oops}" }] } }] })],
+  ["missing fields", () => geminiJson({ title: "only" })],
+  ["an empty response", () => json({ candidates: [{ finishReason: "RECITATION" }] })],
+]) {
+  workerTest(`gemini: ${name} is tried once per model`, {}, async (h) => {
+    h.gemini = response;
+    assert.equal((await analyze(h, "u1")).status, 502);
+    assert.equal(h.geminiModels.length, 3);
+    assert.equal(new Set(h.geminiModels).size, 3);
+    assert.equal(dailyRow(h, "u1").analyze_count, 0);
+  });
+}
+
+workerTest("gemini: repeated 500s use at most 5 calls and still reach every model", {}, async (h) => {
+  h.gemini = () => geminiError(500);
+  assert.equal((await analyze(h, "u1")).status, 502);
+  assert.equal(h.geminiModels.length, 5);
+  assert.equal(new Set(h.geminiModels).size, 3);
+
+  h.geminiModels.length = 0;
+  await h.enqueue("u2", "s1");
+  await h.runIngest("u2");
+  assert.equal(h.geminiModels.length, 5);
+  assert.equal(h.docs.get("s1").status, "failed");
+});
+
+workerTest("gemini: fallback success returns normally and charges once", {}, async (h) => {
+  const succeed = h.gemini;
+  h.gemini = (payload, info) => (info.model === PRIMARY ? geminiError(503) : succeed());
+  const res = await analyze(h, "u1");
+  assert.equal(res.status, 200);
+  assert.equal(res.body.title, "AI title");
+  assert.equal(h.geminiModels.length, 2);
+  assert.equal(dailyRow(h, "u1").analyze_count, 1);
+  assert.equal(refundCount(h), 0);
+});
+
+workerTest(
+  "gemini: region failover plus both config removals still succeeds within 5 calls",
+  { GEMINI_RELAY: true },
+  async (h) => {
+    h.youtube = () => youtubeItem("PT10M");
+    const succeed = h.gemini;
+    h.gemini = ({ generationConfig }) => {
+      if (h.geminiModels.length <= 2) return geminiError(400, "User location is not supported");
+      if (generationConfig.mediaResolution) return geminiError(400, "mediaResolution unsupported");
+      if (generationConfig.thinkingConfig) return geminiError(400, "thinkingConfig unsupported");
+      return succeed();
+    };
+    assert.equal((await callAi(h, "u1", "analyze video")).status, 200);
+    assert.deepEqual(h.geminiModels, Array(5).fill(PRIMARY));
+  }
+);
+
+const HIGH_LIMITS = { FREE_DAILY_ANALYZE_LIMIT: "100", FREE_DAILY_ASK_LIMIT: "100" };
+
+workerTest("refund: capped at 10 per day across analyze, ask and ingest", HIGH_LIMITS, async (h) => {
+  h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
+  for (let i = 0; i < 4; i += 1) {
+    await analyze(h, "u1");
+    await callAi(h, "u1", "ask");
+  }
+  for (const id of ["s1", "s2"]) {
+    await h.enqueue("u1", id);
+    await h.runIngest("u1");
+  }
+  let row = dailyRow(h, "u1");
+  assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 10]);
+
+  await analyze(h, "u1");
+  await callAi(h, "u1", "ask");
+  await h.enqueue("u1", "s3");
+  await h.runIngest("u1");
+  row = dailyRow(h, "u1");
+  assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [2, 1, 10]);
+});
+
+workerTest("refund: concurrent failures are refunded exactly 10 times", HIGH_LIMITS, async (h) => {
+  h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
+  await Promise.all(
+    Array.from({ length: 25 }, (_, i) => callAi(h, "u1", i % 2 ? "ask" : "analyze"))
+  );
+  const row = dailyRow(h, "u1");
+  assert.equal(row.analyze_count + row.ask_count, 15);
+  assert.equal(row.refund_count, 10);
+});
+
+workerTest("refund: the count survives /account/quota and restarts the next day", HIGH_LIMITS, async (h) => {
+  h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
+  for (let i = 0; i < 10; i += 1) await analyze(h, "u1");
+  assert.equal((await h.request("u1", "DELETE", "/account/quota")).status, 200);
+  await analyze(h, "u1");
+  assert.equal(dailyRow(h, "u1").analyze_count, 1);
+
+  mock.timers.setTime(Date.UTC(2026, 10, 11, 0, 1));
+  await h.env.QUOTA_GUARD.runAlarm("user:u1");
+  assert.deepEqual(h.usage("u1"), []);
+  await analyze(h, "u1");
+  const row = dailyRow(h, "u1");
+  assert.deepEqual([row.day_key, row.analyze_count, row.refund_count], ["2026-11-11", 0, 1]);
+});
+
+workerTest("refund: an existing daily_usage table keeps its usage and gains the counter", {}, async (h) => {
+  h.env.QUOTA_GUARD.record("user:u1").db.exec(`
+    CREATE TABLE daily_usage (
+      day_key TEXT PRIMARY KEY,
+      analyze_count INTEGER NOT NULL DEFAULT 0,
+      ask_count INTEGER NOT NULL DEFAULT 0,
+      video_multimodal_count INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO daily_usage (day_key, analyze_count) VALUES ('2026-11-10', 3);
+  `);
+  h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
+  await analyze(h, "u1");
+  h.env.QUOTA_GUARD.restart("user:u1");
+  await analyze(h, "u1");
+  const row = dailyRow(h, "u1");
+  assert.deepEqual([row.analyze_count, row.refund_count], [3, 2]);
+});
+
+// ---------- 6. 화면보다 먼저 끝나는 서버 마감
+
+const clockTest = (name, envOverrides, fn) =>
+  workerTest(name, envOverrides, async (h) => {
+    const clock = createVirtualClock();
+    try {
+      await fn(h, clock);
+    } finally {
+      clock.dispose();
+    }
+  });
+
+for (const thinking of ["low", "xhigh"]) {
+  for (const [name, { clientTimeoutMs }] of Object.entries(AI_ENDPOINTS)) {
+    for (const relay of [false, true]) {
+      clockTest(
+        `deadline: ${name} (${thinking}${relay ? ", relay" : ""}) ends 10s before the client and is refunded`,
+        { AI_THINKING_LEVEL: thinking, ...(relay ? { GEMINI_RELAY: true } : {}) },
+        async (h, clock) => {
+          h.youtube = () => youtubeItem("PT10M");
+          let first = true;
+          h.gemini = (_payload, { signal }) => {
+            if (relay && first) {
+              first = false;
+              return geminiError(400, "User location is not supported");
+            }
+            return clock.hang(signal);
+          };
+          const res = await clock.run(callAi(h, "u1", name));
+          const elapsed = Date.now() - NOON;
+          assert.equal(res.status, 502);
+          assert.equal(typeof res.body.error, "string");
+          assert.ok(elapsed <= clientTimeoutMs - 10000, `took ${elapsed}ms`);
+          const row = dailyRow(h, "u1");
+          assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 1]);
+        }
+      );
+    }
+  }
+}
+
+clockTest("deadline: a slow first model still leaves time for the next one", {}, async (h, clock) => {
+  const succeed = h.gemini;
+  h.gemini = (_payload, { model, signal }) => (model === PRIMARY ? clock.hang(signal) : succeed());
+  const res = await clock.run(callAi(h, "u1", "ask"));
+  assert.equal(res.status, 200);
+  assert.equal(Date.now() - NOON, 25000);
+  assert.equal(dailyRow(h, "u1").ask_count, 1);
+});
+
+clockTest("deadline: no retry or 429 wait starts when too little time is left", {}, async (h, clock) => {
+  const deadline = NOON + 63000;
+  h.gemini = () => {
+    mock.timers.setTime(deadline - 5500);
+    return geminiError(429);
+  };
+  const res = await clock.run(callAi(h, "u1", "ask"));
+  assert.equal(res.status, 502);
+  // 5.5초가 남으면 1초 대기 후 재시도는 못 하지만 다음 모델은 바로 시도할 수 있습니다.
+  assert.equal(h.geminiModels.length, 3);
+  assert.equal(new Set(h.geminiModels).size, 3);
+  assert.ok(Date.now() <= deadline);
+
+  h.geminiModels.length = 0;
+  mock.timers.setTime(NOON + DAY);
+  h.gemini = () => {
+    mock.timers.setTime(NOON + DAY + 63000 - 4000);
+    return geminiError(500);
+  };
+  await clock.run(callAi(h, "u1", "ask"));
+  assert.equal(h.geminiModels.length, 1);
+});
+
+clockTest("deadline: an unresponsive refund still ends 10s before the client", {}, async (h, clock) => {
+  h.env.QUOTA_GUARD.intercept = (_name, pathname) =>
+    pathname === "/refund" ? clock.hang(new AbortController().signal) : undefined;
+  h.gemini = (_payload, { signal }) => clock.hang(signal);
+  const res = await clock.run(callAi(h, "u1", "ask"));
+  assert.equal(res.status, 502);
+  assert.ok(Date.now() - NOON <= 65000);
+});
+
+clockTest("deadline: background ingest has no deadline but keeps the call limit", {}, async (h, clock) => {
+  h.gemini = (_payload, { signal }) => clock.hang(signal);
+  await h.enqueue("u1", "s1");
+  await clock.run(h.runIngest("u1"));
+  assert.equal(Date.now() - NOON, 3 * 35000);
+  assert.equal(h.geminiModels.length, 3);
+  assert.equal(h.docs.get("s1").status, "failed");
+  assert.equal(dailyRow(h, "u1").analyze_count, 0);
 });

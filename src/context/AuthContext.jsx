@@ -14,22 +14,32 @@ import {
   doc,
   onSnapshot,
   setDoc,
+  waitForPendingWrites,
 } from "firebase/firestore";
 import { normalizeLanguage, resolveInitialLanguage, SUPPORTED_LANGUAGES } from "../i18n/translations";
 import { isValidProfilePhotoDataUrl, PROFILE_DISPLAY_NAME_MAX_LENGTH } from "../utils/profileImage";
 import { deleteAccountQuota, fetchAiQuota } from "../services/gemini";
 import { deleteOwnedDocuments, runAccountDeletion } from "../services/accountDeletion";
 import { createUserSettingsIfMissing, decideUserSettingsAction } from "../services/userSettings";
+import {
+  APP_OPENED_STORAGE_PREFIX,
+  SCRAP_SYNC_STORAGE_PREFIX,
+  canPersistUserData,
+  isLeavingSession,
+  leaveSession,
+  markUserPresent,
+  settleWithin,
+} from "../services/localUserData";
 import { resolveCuratorName } from "../utils/curatorName";
 import { clearTelemetryQueue, setTelemetryAuthToken, trackEvent } from "../services/telemetry";
 import { clearAllScrapChatSessions } from "../utils/scrapChatSession";
 
 const LANGUAGE_STORAGE_KEY = "oms_language";
-const SHARE_STORAGE_KEY = "oms_pending_share_url";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
-const SCRAP_SYNC_STORAGE_PREFIX = "oms_scrap_sync_v1:";
-const APP_OPENED_STORAGE_PREFIX = "oms_last_app_opened_day:";
 const SETTINGS_LOADING_TIMEOUT_MS = 5000;
+const SIGN_OUT_SYNC_TIMEOUT_MS = 4000;
+// Worker는 실패 응답을 보낸 뒤 환불을 마칠 수 있어, 바로 조회하면 환불 전 값이 보입니다.
+const QUOTA_RECHECK_DELAY_MS = 1000;
 
 const clearAppOpenedMeta = (uid) => {
   if (typeof window === "undefined" || !uid) return;
@@ -108,6 +118,17 @@ export const AuthProvider = ({ children }) => {
       }));
     }
   }, []);
+
+  /**
+   * AI 요청이 실패한 뒤 남은 횟수를 서버와 맞춥니다. 실패해도 환불되지 않을 수 있습니다.
+   */
+  const syncAiQuotaAfterError = useCallback(
+    (error) => {
+      updateAiQuota(error?.quota);
+      setTimeout(() => void refreshAiQuota(), QUOTA_RECHECK_DELAY_MS);
+    },
+    [refreshAiQuota, updateAiQuota]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -200,8 +221,11 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let cancelled = false;
+    let hadUser = false;
     const unsubscribeAuth = onAuthStateChanged(auth, async (authUser) => {
       if (authUser) {
+        hadUser = true;
+        markUserPresent();
         if (unsubscribeSettingsRef.current) {
           unsubscribeSettingsRef.current();
           unsubscribeSettingsRef.current = undefined;
@@ -221,10 +245,12 @@ export const AuthProvider = ({ children }) => {
         }
         if (lastOpenedDay !== todayUtc) {
           lastAppOpenedDayRef.current = { uid: authUser.uid, day: todayUtc };
-          try {
-            window.localStorage.setItem(`${APP_OPENED_STORAGE_PREFIX}${authUser.uid}`, todayUtc);
-          } catch {
-            // ignore storage failures
+          if (canPersistUserData()) {
+            try {
+              window.localStorage.setItem(`${APP_OPENED_STORAGE_PREFIX}${authUser.uid}`, todayUtc);
+            } catch {
+              // ignore storage failures
+            }
           }
           trackEvent("app_opened");
         }
@@ -246,6 +272,14 @@ export const AuthProvider = ({ children }) => {
           unsubscribeSettingsRef.current = undefined;
         }
         setLoading(false);
+        // 로그아웃, 탈퇴, 다른 탭의 로그아웃, 세션 만료가 모두 이 경로로 들어옵니다.
+        if (hadUser) {
+          hadUser = false;
+          lastAppOpenedDayRef.current = { uid: "", day: "" };
+          clearAllScrapChatSessions();
+          clearTelemetryQueue();
+          void leaveSession();
+        }
       }
     });
 
@@ -267,20 +301,29 @@ export const AuthProvider = ({ children }) => {
     }
   }, [preferredLanguage]);
 
-  const login = () => signInWithPopup(auth, googleProvider);
-  const logout = () => {
-    const activeUid = auth.currentUser?.uid || user?.uid;
-    clearScrapSyncMeta(activeUid);
-    clearAppOpenedMeta(activeUid);
-    lastAppOpenedDayRef.current = { uid: "", day: "" };
-    clearAllScrapChatSessions();
-    clearTelemetryQueue();
-    try {
-      sessionStorage.removeItem("oms_pending_clone_share_id");
-    } catch {
-      // ignore storage failures
+  const login = async () => {
+    // 로그아웃 정리로 Firestore가 닫힌 페이지에서는 로그인해도 쓸 수 없으므로 먼저 새로고침합니다.
+    if (isLeavingSession()) {
+      window.location.reload();
+      return;
     }
-    return signOut(auth);
+    await signInWithPopup(auth, googleProvider);
+  };
+
+  /**
+   * 로그아웃하고 이 브라우저의 사용자 데이터를 지운 뒤 새로고침합니다.
+   * 캐시를 지우면 서버에 올라가지 않은 변경도 사라지므로, 남아 있으면 `confirmDiscard`로 확인합니다.
+   */
+  const logout = async ({ confirmDiscard }) => {
+    const synced = await settleWithin(
+      waitForPendingWrites(db).then(() => true),
+      SIGN_OUT_SYNC_TIMEOUT_MS
+    );
+    if (!synced && !(await confirmDiscard())) return false;
+    clearTelemetryQueue();
+    await signOut(auth);
+    await leaveSession();
+    return true;
   };
 
   const updateLanguage = async (lang) => {
@@ -424,14 +467,9 @@ export const AuthProvider = ({ children }) => {
         deleteProfile: async () => {
           await deleteDoc(doc(db, "users", uid));
           profileDeleted = true;
+          clearTelemetryQueue();
           try {
-            sessionStorage.removeItem(SHARE_STORAGE_KEY);
-            sessionStorage.removeItem("oms_pending_clone_share_id");
             localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
-            clearScrapSyncMeta(uid);
-            clearAppOpenedMeta(uid);
-            clearAllScrapChatSessions();
-            clearTelemetryQueue();
           } catch {
             // ignore storage failures
           }
@@ -485,6 +523,7 @@ export const AuthProvider = ({ children }) => {
     aiQuota,
     refreshAiQuota,
     updateAiQuota,
+    syncAiQuotaAfterError,
     preferredLanguage,
     useAi: user?.settings?.useAi ?? false,
     loading,

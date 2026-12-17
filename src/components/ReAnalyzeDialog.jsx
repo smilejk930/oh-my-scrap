@@ -14,7 +14,7 @@ import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
-  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
+  const { preferredLanguage, aiQuota, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
   const { updateScrap } = useScraps();
   const { toast } = useFeedback();
   const { t } = useTranslation();
@@ -66,9 +66,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
       }
     } catch (error) {
       console.error(error);
-      if (error?.quota) {
-        updateAiQuota(error.quota);
-      }
+      syncAiQuotaAfterError(error);
       const message = isAiQuotaError(error)
         ? formatAiQuotaErrorMessage(error, localLang)
         : error?.message || t("detail.analyzeError");

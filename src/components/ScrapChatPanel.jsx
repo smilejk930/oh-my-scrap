@@ -44,7 +44,7 @@ const createChatMessage = (prefix, payload) => {
 };
 
 const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
-  const { preferredLanguage, aiQuota, updateAiQuota } = useAuth();
+  const { preferredLanguage, aiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { saveUserNote } = useScraps();
   const { toast } = useFeedback();
   const { t } = useTranslation();
@@ -143,9 +143,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
 
         appendMessageForScrap(targetScrapId, assistantMsg);
       } catch (error) {
-        if (error?.quota) {
-          updateAiQuota(error.quota);
-        }
+        syncAiQuotaAfterError(error);
         const errorText = isAiQuotaError(error)
           ? formatAiQuotaErrorMessage(error, preferredLanguage)
           : error?.message || t("chat.sendError");
@@ -172,6 +170,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
       scrollToLatest,
       preferredLanguage,
       updateAiQuota,
+      syncAiQuotaAfterError,
       t,
     ]
   );

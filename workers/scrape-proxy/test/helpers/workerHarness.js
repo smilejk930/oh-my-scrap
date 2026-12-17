@@ -3,8 +3,10 @@
  * `cloudflare:workers`, DO 스토리지(`node:sqlite`), Firestore·YouTube·Gemini·JWKS 응답을 모의합니다.
  */
 import { Buffer } from "node:buffer";
+import { setImmediate } from "node:timers";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
+import { mock } from "node:test";
 
 const CLOUDFLARE_STUB_URL = `data:text/javascript,${encodeURIComponent(
   "export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }"
@@ -182,6 +184,86 @@ const decodeFields = (fields = {}) =>
     ])
   );
 
+/** 모든 AI 엔드포인트의 응답 검증을 통과하는 결과 */
+const AI_RESULT = {
+  title: "AI title",
+  tags: ["tag"],
+  contentType: "video",
+  fullSummary: "AI summary",
+  answer: "AI answer",
+  content: "AI content",
+  assignments: [],
+  newSpaceSuggestions: [],
+};
+
+export const geminiJson = (result, extra = {}) =>
+  json({
+    candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] }, finishReason: "STOP" }],
+    ...extra,
+  });
+
+/**
+ * `AbortSignal.timeout`과 `setTimeout`을 가짜 시계로 바꿉니다. `mock.timers`의 Date가 켜져 있어야 합니다.
+ * hang()으로 멈춘 호출이나 대기가 있을 때만 다음 타이머 시각으로 시계를 넘기므로, 실제로 진행 중인 작업을 앞지르지 않습니다.
+ */
+export const createVirtualClock = () => {
+  const original = { timeout: AbortSignal.timeout, setTimeout: globalThis.setTimeout };
+  const timers = [];
+  let waiting = 0;
+  const addTimer = (delayMs, fire) => timers.push({ at: Date.now() + delayMs, fire });
+
+  AbortSignal.timeout = (delayMs) => {
+    const controller = new AbortController();
+    addTimer(delayMs, () =>
+      controller.abort(new DOMException("The operation timed out", "TimeoutError"))
+    );
+    return controller.signal;
+  };
+  globalThis.setTimeout = (fn, delayMs = 0) => {
+    waiting += 1;
+    addTimer(delayMs, () => {
+      waiting -= 1;
+      fn();
+    });
+  };
+
+  return {
+    hang: (signal) => {
+      waiting += 1;
+      return new Promise((_, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            waiting -= 1;
+            reject(signal.reason);
+          },
+          { once: true }
+        );
+      });
+    },
+    async run(promise) {
+      let done = false;
+      const settled = promise.finally(() => {
+        done = true;
+      });
+      settled.catch(() => {});
+      while (!done) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (done || waiting === 0) continue;
+        timers.sort((a, b) => a.at - b.at);
+        const next = timers.shift();
+        if (next.at > Date.now()) mock.timers.setTime(next.at);
+        next.fire();
+      }
+      return settled;
+    },
+    dispose() {
+      AbortSignal.timeout = original.timeout;
+      globalThis.setTimeout = original.setTimeout;
+    },
+  };
+};
+
 export const createHarness = (envOverrides = {}) => {
   const env = {
     ALLOWED_ORIGINS: ORIGIN,
@@ -194,6 +276,7 @@ export const createHarness = (envOverrides = {}) => {
   };
   env.QUOTA_GUARD = new FakeNamespace(workerModule.QuotaGuard, () => env);
   env.SCRAP_INGEST = new FakeNamespace(workerModule.ScrapIngest, () => env);
+  if (env.GEMINI_RELAY) env.GEMINI_RELAY = new FakeNamespace(workerModule.GeminiRelay, () => env);
 
   const harness = {
     env,
@@ -202,27 +285,10 @@ export const createHarness = (envOverrides = {}) => {
     onPatch: null,
     /** videoId => YouTube Data API 응답 본문 또는 Response */
     youtube: () => ({ items: [] }),
-    /** (payload) => Response */
-    gemini: () =>
-      json({
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    title: "AI title",
-                    tags: ["tag"],
-                    contentType: "video",
-                    fullSummary: "AI summary",
-                  }),
-                },
-              ],
-            },
-          },
-        ],
-      }),
+    /** (payload, { model, signal }) => Response */
+    gemini: () => geminiJson(AI_RESULT),
     geminiPayloads: [],
+    geminiModels: [],
     youtubeLookups: [],
     patches: [],
     logs: [],
@@ -254,8 +320,10 @@ export const createHarness = (envOverrides = {}) => {
     if (url.hostname === "firestore.googleapis.com") return handleFirestore(url, init);
     if (url.hostname === "generativelanguage.googleapis.com") {
       const payload = JSON.parse(init.body);
+      const model = url.pathname.match(/models\/(.+):generateContent$/)[1];
       harness.geminiPayloads.push(payload);
-      return harness.gemini(payload);
+      harness.geminiModels.push(model);
+      return harness.gemini(payload, { model, signal: init.signal });
     }
     if (url.pathname.startsWith("/service_accounts/")) return json({ keys: [publicJwk] });
     if (url.pathname === "/youtube/v3/videos") {

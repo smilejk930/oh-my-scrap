@@ -15,7 +15,7 @@ import SpaceIcon from "./SpaceIcon";
 import { MAX_SPACES, getSpaceColorTheme } from "../utils/spaceMeta";
 
 const SpaceAutoOrganizeModal = ({ onClose }) => {
-  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
+  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { scraps } = useScraps();
   const { spaces, spaceMap, createSpace, batchAssignSpaces } = useSpaces();
   const { toast, confirm } = useFeedback();
@@ -135,12 +135,10 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
       setSelectedNewTempIds(new Set(validSuggestions.map((s) => s.tempId)));
       setPhase("preview");
     } catch (error) {
-      if (controller.signal.aborted || error?.name === "AbortError") {
+      if (controller.signal.aborted) {
         return;
       }
-      if (error?.quota) {
-        updateAiQuota(error.quota);
-      }
+      syncAiQuotaAfterError(error);
       const message = isAiQuotaError(error)
         ? formatAiQuotaErrorMessage(error, preferredLanguage)
         : error?.message || t("space.organizeError");

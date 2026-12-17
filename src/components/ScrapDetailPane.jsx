@@ -61,7 +61,7 @@ const ScrapDetailPane = ({
   totalCount = 0,
   onOpenCreateSpace,
 }) => {
-  const { preferredLanguage, useAi, updateAiQuota } = useAuth();
+  const { preferredLanguage, useAi, syncAiQuotaAfterError } = useAuth();
   const { togglePin, saveUserNote, updateScrap, deleteScrap } = useScraps();
   const { toast, confirm } = useFeedback();
   const { t } = useTranslation();
@@ -126,9 +126,7 @@ const ScrapDetailPane = ({
       toast.info(t("dialog.toastRetrying"));
     } catch (error) {
       console.error(error);
-      if (error?.quota) {
-        updateAiQuota(error.quota);
-      }
+      syncAiQuotaAfterError(error);
       const message = isAiQuotaError(error)
         ? formatAiQuotaErrorMessage(error, preferredLanguage)
         : error?.message || t("detail.analyzeError");

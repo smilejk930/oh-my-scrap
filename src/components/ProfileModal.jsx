@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck, Shield, Bot } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useSignOut } from "../context/useSignOut";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { formatResetTimeLocal } from "../services/gemini";
@@ -39,7 +40,8 @@ const scrollDialogToDangerPanel = (dialogEl, panelEl, { onlyIfClipped = false } 
 };
 
 const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
-  const { profile, isAdmin, updateUserProfile, logout, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
+  const { profile, isAdmin, updateUserProfile, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
+  const signOutSafely = useSignOut();
   const { scraps } = useScraps();
   const { language, t } = useTranslation();
 
@@ -318,8 +320,11 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
     setSigningOut(true);
     setSignOutErrorMsg("");
     try {
-      await logout();
-      onClose();
+      if (await signOutSafely()) {
+        onClose();
+      } else {
+        setSigningOut(false);
+      }
     } catch (error) {
       console.error("Failed to sign out:", error);
       setSignOutErrorMsg(t("auth.signOutError"));

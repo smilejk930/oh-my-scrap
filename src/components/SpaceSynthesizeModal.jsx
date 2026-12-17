@@ -71,7 +71,7 @@ const SpaceSynthesizeModal = ({
   onClose,
   onShareWithArtifact = null,
 }) => {
-  const { user, preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota } = useAuth();
+  const { user, preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { toast, confirm } = useFeedback();
   const { t } = useTranslation();
 
@@ -246,12 +246,10 @@ const SpaceSynthesizeModal = ({
         savedArtifactId: null,
       });
     } catch (err) {
-      if (controller.signal.aborted || err?.name === "AbortError") {
+      if (controller.signal.aborted) {
         return;
       }
-      if (err?.quota) {
-        updateAiQuota(err.quota);
-      }
+      syncAiQuotaAfterError(err);
       const message = isAiQuotaError(err)
         ? formatAiQuotaErrorMessage(err, preferredLanguage)
         : err?.message || t("synthesize.failed");
