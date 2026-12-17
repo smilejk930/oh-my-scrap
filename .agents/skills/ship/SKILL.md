@@ -1,6 +1,6 @@
 ---
 name: ship
-description: git-commit-message → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. ship, /ship, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
+description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. ship, /ship, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
 ---
 
 # 일괄 출하 파이프라인 (`ship`: Commit → Sync Branches → Deploy)
@@ -8,8 +8,8 @@ description: git-commit-message → sync-branches → deploy 3개 스킬을 순�
 로컬 변경사항 커밋부터 브랜치 수렴 동기화(`main`), 사전 검증 및 운영 배포까지 3단계를 순서대로 안전하게 연결해 실행하는 프로젝트 로컬 오케스트레이션 스킬입니다.
 
 > **정본(Single Source of Truth) 원칙**: 각 단계의 세부 규칙과 명령은 아래 3개 하위 스킬을 정본으로 따릅니다. 실행 전 해당 `SKILL.md`를 반드시 준수하세요.
-> - **Stage 1 (커밋)**: `C:\Users\KJK\.agents\skills\git-commit-message\SKILL.md`
-> - **Stage 2 (브랜치 동기화)**: `C:\Users\KJK\.agents\skills\sync-branches\SKILL.md`
+> - **Stage 1 (커밋)**: `~/.agents/skills/git-commit/SKILL.md`
+> - **Stage 2 (브랜치 동기화)**: `~/.agents/skills/sync-branches/SKILL.md`
 > - **Stage 3 (운영 배포)**: [../deploy/SKILL.md](../deploy/SKILL.md)
 >
 > **Windows PowerShell 규칙**: 여러 명령어를 한 줄로 연결할 때는 반드시 세미콜론(`;`)을 사용합니다.
@@ -28,7 +28,7 @@ description: git-commit-message → sync-branches → deploy 3개 스킬을 순�
 
 ## 2. 단계별 실행 절차
 
-### Stage 1: 변경사항 커밋 (`git-commit-message`)
+### Stage 1: 변경사항 커밋 (`git-commit`)
 
 1. **작업 상태 확인**:
    ```powershell
@@ -37,7 +37,7 @@ description: git-commit-message → sync-branches → deploy 3개 스킬을 순�
 2. **변경사항이 없는 경우**:
    - `Skipped (변경사항 없음)`으로 기록하고 즉시 Stage 2로 넘어갑니다.
 3. **변경사항이 있는 경우**:
-   - `git-commit-message` 규칙에 따라 작업 단위 분리 필요 여부, 한국어 명사형 종결체 메시지 작성, `Co-Authored-By` 트레일러 금지, 목적 미확인 untracked 파일 미포함 원칙을 적용합니다.
+   - `git-commit` 규칙에 따라 작업 단위 분리 필요 여부, 한국어 명사형 종결체 메시지 작성, `Co-Authored-By` 트레일러 금지, 목적 미확인 untracked 파일 미포함 원칙을 적용합니다.
    - **기본 모드**: 대상 파일과 커밋 메시지 전문을 제시하고 승인(`ask_question` 단일 선택) 후 커밋합니다.
    - **자동 모드 (`-f` / `-y`)**: 승인 질문을 생략하고 작업 단위별로 즉시 커밋합니다.
    - **드라이런 모드 (`-n`)**: staging·커밋 없이 제안할 커밋 메시지와 대상 파일 목록만 기록하고 Stage 2 드라이런으로 넘어갑니다.
@@ -51,7 +51,7 @@ description: git-commit-message → sync-branches → deploy 3개 스킬을 순�
 
 1. **사전 진단 (드라이런 필수)**:
    ```powershell
-   node "C:\Users\KJK\.agents\skills\sync-branches\scripts\sync-branches.mjs" --dry-run
+   node "$HOME/.agents/skills/sync-branches/scripts/sync-branches.mjs" --dry-run
    ```
    - 사용자가 `--push`, `--rebase`, `--no-ff`, `--no-pull`, `--fetch`, `--down-only` 등 `sync-branches` 옵션을 전달했다면 함께 붙여 실행합니다.
    - 드라이런에서 기준 브랜치(`main`) 워크트리에 미커밋 변경, 잠금(`locked`), 진행 중인 merge/rebase가 감지되면 **즉시 중단**하고 사용자에게 정리를 안내합니다.
@@ -60,7 +60,7 @@ description: git-commit-message → sync-branches → deploy 3개 스킬을 순�
    - **기본 모드**: 드라이런 결과 `main`에 통합할 작업 브랜치가 1개 이상 있거나 `--push`가 포함된 경우 통합 요약과 함께 `ask_question`으로 승인을 받은 뒤 `-y`를 붙여 실행합니다(단순 하향 `fast-forward`만 예정된 경우 바로 실행 가능).
    - **자동 모드 (`-f` / `-y`)**: 확인 질문 없이 `-y`를 포함해 즉시 실행합니다.
    ```powershell
-   node "C:\Users\KJK\.agents\skills\sync-branches\scripts\sync-branches.mjs" -y
+   node "$HOME/.agents/skills/sync-branches/scripts/sync-branches.mjs" -y
    ```
    > `--push` 옵션은 사용자가 명시적으로 요청/전달한 경우에만 추가합니다.
 3. **Stage 2 검증 및 중단 조건**:
