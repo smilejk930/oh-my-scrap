@@ -4,6 +4,7 @@ import { BOT_USER_AGENT, hasAiOptOutMeta, isDomainBlocked } from "./compliance.j
 const YT_ID_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const YOUTUBE_AI_MAX_SECONDS = 180;
 const YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS = 1200;
+const YOUTUBE_MIN_DESCRIPTION_CHARS = 80;
 const NOTION_PAGE_ID_REGEX = /-?[0-9a-f]{32}$/i;
 const NOTION_SHELL_TITLE_REGEX = /^Notion\s*\|/i;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -78,6 +79,8 @@ const SERVER_MESSAGES = {
       "This page opted out of AI processing (noai / TDM policy). Saved basic bookmark info only.",
     longVideoBasicOnlySkip:
       "Long video ({{min}}m {{sec}}s) without an official description for text summary. Saved basic link info.",
+    unknownDurationBasicOnlySkip:
+      "Could not confirm this video's length (live stream or lookup failure) and no usable official description was found. Saved basic link info.",
     dailyAnalyzeExceeded:
       "Daily AI analysis limit ({{limit}}) reached. Resets at {{resetTime}}.",
     dailyVideoExceeded:
@@ -105,6 +108,8 @@ const SERVER_MESSAGES = {
       "이 페이지는 AI 요약 거부 신호(noai / TDM 정책)를 표시하여 본문을 분석하지 않고 기본 정보만 저장했습니다.",
     longVideoBasicOnlySkip:
       "요약에 활용할 공식 영상 설명이 없는 장시간 영상({{min}}분 {{sec}}초)이라 기본 정보만 저장했습니다.",
+    unknownDurationBasicOnlySkip:
+      "영상 길이를 확인할 수 없고(라이브 또는 조회 실패) 요약에 활용할 공식 영상 설명도 없어 기본 정보만 저장했습니다.",
     dailyAnalyzeExceeded:
       "오늘의 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
     dailyVideoExceeded:
@@ -132,6 +137,8 @@ const SERVER_MESSAGES = {
       "このページには AI 要約の拒否設定（noai / TDM ポリシー）があるため、本文を送信せず基本情報のみ保存しました。",
     longVideoBasicOnlySkip:
       "要約に利用できる公式説明文がない長尺動画（{{min}}分{{sec}}秒）のため、基本情報として保存しました。",
+    unknownDurationBasicOnlySkip:
+      "動画の長さを確認できず（ライブ配信または取得失敗）、要約に利用できる公式説明文もないため、基本情報として保存しました。",
     dailyAnalyzeExceeded:
       "本日のAI分析上限（{{limit}}回）に達しました。{{resetTime}}にリセットされます。",
     dailyVideoExceeded:
@@ -159,6 +166,8 @@ const SERVER_MESSAGES = {
       "该页面声明拒绝 AI 摘要/文本挖掘（noai / TDM），未发送正文分析，仅保存基础信息。",
     longVideoBasicOnlySkip:
       "长视频（{{min}}分{{sec}}秒）缺少可用于摘要的官方简介，已保存基础信息。",
+    unknownDurationBasicOnlySkip:
+      "无法确认视频时长（直播或查询失败），且缺少可用于摘要的官方简介，已保存基础信息。",
     dailyAnalyzeExceeded:
       "今日 AI 分析额度（{{limit}}次）已用完，将于 {{resetTime}} 重置。",
     dailyVideoExceeded:
@@ -216,6 +225,39 @@ export const extractYoutubeVideoId = (url) => {
   if (!url || typeof url !== "string") return null;
   const match = url.match(YT_ID_REGEX);
   return match ? match[1] : null;
+};
+
+/**
+ * YouTube 영상 분석 방식을 공식 메타데이터만으로 판정합니다(/analyze와 /scraps/ingest 공용).
+ * 길이를 모르거나 0(라이브 등)이면 영상 자체는 분석하지 않습니다.
+ */
+export const resolveYoutubeAnalysisPlan = (meta) => {
+  const seconds = Number.isFinite(meta?.seconds) && meta.seconds > 0 ? meta.seconds : null;
+  if (seconds !== null && seconds <= YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS) {
+    return { mode: "video", lowResVideo: seconds > YOUTUBE_AI_MAX_SECONDS, seconds };
+  }
+  const description = typeof meta?.description === "string" ? meta.description.trim() : "";
+  return {
+    mode: description.length >= YOUTUBE_MIN_DESCRIPTION_CHARS ? "text" : "skip",
+    lowResVideo: false,
+    seconds,
+  };
+};
+
+/**
+ * 공식 YouTube 메타데이터(제목·채널·길이·태그·설명)를 AI 입력 텍스트로 구성합니다.
+ */
+export const buildYoutubeMetadataContent = ({ title, channel, seconds, tags, description }) => {
+  const lines = [title ? `Title: ${title}` : "", channel ? `Channel: ${channel}` : ""];
+  if (seconds) {
+    lines.push(`Duration: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
+  }
+  if (Array.isArray(tags) && tags.length > 0) {
+    lines.push(`Tags: ${tags.slice(0, 10).join(", ")}`);
+  }
+  const header = lines.filter(Boolean).join("\n");
+  const desc = typeof description === "string" ? description.trim() : "";
+  return desc ? `${header}\n\n[Official Video Description]\n${desc.slice(0, 6000)}` : header;
 };
 
 export const getSiteMetadata = (url) => {
@@ -935,53 +977,28 @@ export const scrapeUrlOnServer = async ({
         return buildFallbackScrapOnServer(url, language, shareContext);
       }
 
-      const seconds = typeof ytMeta?.seconds === "number" ? ytMeta.seconds : null;
-      const officialDesc = typeof ytMeta?.description === "string" ? ytMeta.description.trim() : "";
-      const officialTags = Array.isArray(ytMeta?.tags) ? ytMeta.tags.slice(0, 10) : [];
-
-      let skipAi = false;
+      const plan = resolveYoutubeAnalysisPlan(ytMeta);
+      const skipAi = checkDuration && plan.mode === "skip";
       let skipReason = "";
       let skipCode = null;
-      let useVideoMultimodal = true;
-      let lowResVideo = false;
-
-      const headerLines = [
-        `Title: ${ytTitle}`,
-        ytChannel ? `Channel: ${ytChannel}` : "",
-      ];
-      if (seconds !== null) {
-        const mm = Math.floor(seconds / 60);
-        const ss = seconds % 60;
-        headerLines.push(`Duration: ${mm}:${String(ss).padStart(2, "0")}`);
-      }
-      if (officialTags.length > 0) {
-        headerLines.push(`Tags: ${officialTags.join(", ")}`);
-      }
-      let content = headerLines.filter(Boolean).join("\n");
-      if (officialDesc) {
-        content += `\n\n[Official Video Description]\n${officialDesc.slice(0, 6000)}`;
+      if (skipAi && plan.seconds === null) {
+        skipCode = "VIDEO_DURATION_UNKNOWN";
+        skipReason = getMessage(language, "unknownDurationBasicOnlySkip");
+      } else if (skipAi) {
+        skipCode = "LONG_VIDEO_NO_DESCRIPTION";
+        skipReason = getMessage(language, "longVideoBasicOnlySkip", {
+          min: Math.floor(plan.seconds / 60),
+          sec: plan.seconds % 60,
+        });
       }
 
-      if (checkDuration && seconds !== null && seconds > YOUTUBE_AI_MAX_SECONDS) {
-        const mm = Math.floor(seconds / 60);
-        const ss = seconds % 60;
-        if (seconds <= YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS) {
-          skipAi = false;
-          useVideoMultimodal = true;
-          lowResVideo = true;
-        } else if (officialDesc.length >= 80) {
-          // 20분 초과 영상도 공식 Data API 설명·챕터가 충분하면 텍스트 기반으로 요약
-          skipAi = false;
-          useVideoMultimodal = false;
-          lowResVideo = false;
-        } else {
-          skipAi = true;
-          useVideoMultimodal = false;
-          lowResVideo = false;
-          skipCode = "LONG_VIDEO_NO_DESCRIPTION";
-          skipReason = getMessage(language, "longVideoBasicOnlySkip", { min: mm, sec: ss });
-        }
-      }
+      const content = buildYoutubeMetadataContent({
+        title: ytTitle,
+        channel: ytChannel,
+        seconds: plan.seconds,
+        tags: ytMeta?.tags,
+        description: ytMeta?.description,
+      });
 
       return {
         title: ytTitle,
@@ -993,8 +1010,8 @@ export const scrapeUrlOnServer = async ({
         skipCode,
         contentRestricted: false,
         isYoutubeVideo: true,
-        useVideoMultimodal,
-        lowResVideo,
+        useVideoMultimodal: plan.mode === "video",
+        lowResVideo: plan.lowResVideo,
         contentTypeHint: "video",
       };
     } catch {

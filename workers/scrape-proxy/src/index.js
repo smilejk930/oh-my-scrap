@@ -3,14 +3,17 @@ import {
   createFirestoreTimestamp,
   createFirestoreScrapDoc,
   patchFirestoreScrapDoc,
+  readFirestoreScrapState,
 } from "./firestore.js";
 import {
   applyRequiredTags,
   buildInitialPendingScrap,
+  buildYoutubeMetadataContent,
   formatServerWorkerErrorMessage,
   generateBasicTags,
   getServerMessage,
   getSiteMetadata,
+  resolveYoutubeAnalysisPlan,
   sanitizeHttpUrl,
   scrapeUrlOnServer,
 } from "./scraper.js";
@@ -53,7 +56,7 @@ import {
  * 3. SSRF 방어 (사설 IP, 루프백, DNS 리바인딩 도메인, 클라우드 메타데이터 차단 및 리다이렉트 재검증)
  * 4. 공식 봇 식별(OhMyScrapBot/1.0), robots.txt 준수, AI/TDM 거부 신호(X-Robots-Tag/TDM-Reservation/meta) 및 관리자 도메인 차단 준수
  * 5. 원문 HTML/자막 미캐싱 원칙 (요약 생성 후 즉시 폐기; 단기 봇 차단 네거티브 캐시 및 robots.txt 캐시만 유지)
- * 6. 공식 YouTube oEmbed / Data API v3 메타데이터 조회 (GET /youtube-duration)
+ * 6. 공식 YouTube oEmbed / Data API v3 메타데이터 조회 및 영상 길이별 분석 방식 서버 판정
  * 7. Gemini AI 콘텐츠 분석·질의응답 프록시 (POST /analyze, POST /ask, 미국 리전 Durable Object 릴레이 GeminiRelay 포함)
  * 8. 비동기 스크랩 접수·백그라운드 수집 파이프라인 (POST /scraps/ingest, ScrapIngest Durable Object)
  */
@@ -782,10 +785,10 @@ const fetchWithSafeRedirects = async (
 };
 
 const parseIsoDuration = (iso) => {
-  const m = iso?.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  const m = iso?.match(/^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
   if (!m) return null;
-  const [, h, mi, s] = m;
-  return (Number(h) || 0) * 3600 + (Number(mi) || 0) * 60 + (Number(s) || 0);
+  const [w, d, h, mi, s] = m.slice(1).map((part) => Number(part) || 0);
+  return w * 604800 + d * 86400 + h * 3600 + mi * 60 + s;
 };
 
 /**
@@ -828,18 +831,6 @@ const fetchYoutubeMetadataInternal = async (videoId, env) => {
   } catch (error) {
     return { ok: false, status: 502, error: error.message || "Failed to fetch YouTube metadata" };
   }
-};
-
-/**
- * YouTube Data API v3 영상 길이 조회 핸들러
- */
-const handleYoutubeDuration = async (reqUrl, env, corsHeaders) => {
-  const videoId = reqUrl.searchParams.get("videoId") || "";
-  const result = await fetchYoutubeMetadataInternal(videoId, env);
-  if (!result.ok) {
-    return jsonResponse({ error: result.error }, result.status, corsHeaders);
-  }
-  return jsonResponse({ seconds: result.seconds }, 200, corsHeaders);
 };
 
 /**
@@ -1112,6 +1103,9 @@ const mergePolicyOverride = (basePolicy, overrideObj) => {
   return next;
 };
 
+// 자정 직전 1분의 분당 기록까지 만료된 뒤 실행되도록 자정보다 1분 늦게 정리합니다.
+const QUOTA_CLEANUP_DELAY_MS = 60 * 1000;
+
 const getUtcDayInfo = (nowMs = Date.now()) => {
   const nowDate = new Date(nowMs);
   const dayKey = nowDate.toISOString().slice(0, 10);
@@ -1367,6 +1361,30 @@ export class QuotaGuard extends DurableObject {
     };
     this.policyRecordCache = record;
     return record;
+  }
+
+  // 당일 사용량과 최근 1분 기록은 남깁니다. 탈퇴 API나 알람으로 한도를 초기화할 수 없어야 합니다.
+  deletePastUsage(now) {
+    this.sql.exec("DELETE FROM daily_usage WHERE day_key < ?", getUtcDayInfo(now).dayKey);
+    this.sql.exec("DELETE FROM rate_hits WHERE ts_ms < ?", now - 60000);
+  }
+
+  async scheduleUsageCleanup(now) {
+    await this.ctx.storage.setAlarm(
+      Date.parse(getUtcDayInfo(now).resetAt) + QUOTA_CLEANUP_DELAY_MS
+    );
+  }
+
+  // /wipe를 받은 사용자 인스턴스에서만 예약됩니다(전역 정책·지표·IP 인스턴스는 알람을 쓰지 않음).
+  async alarm() {
+    const now = Date.now();
+    this.deletePastUsage(now);
+    const remaining = this.sql
+      .exec("SELECT (SELECT COUNT(*) FROM daily_usage) + (SELECT COUNT(*) FROM rate_hits) AS cnt")
+      .toArray();
+    if (Number(remaining[0]?.cnt) > 0) {
+      await this.scheduleUsageCleanup(now);
+    }
   }
 
   readPlan() {
@@ -1933,9 +1951,10 @@ export class QuotaGuard extends DurableObject {
     }
 
     if (reqUrl.pathname === "/wipe" && request.method === "DELETE") {
+      // 플랜 행이 없으면 가장 낮은 등급인 free로 읽히므로 삭제해도 제한이 풀리지 않습니다.
       this.sql.exec("DELETE FROM user_meta");
-      this.sql.exec("DELETE FROM daily_usage");
-      this.sql.exec("DELETE FROM rate_hits");
+      this.deletePastUsage(now);
+      await this.scheduleUsageCleanup(now);
       return jsonResponse({ wiped: true }, 200);
     }
 
@@ -2041,6 +2060,11 @@ const refundUserQuota = async (env, uid, { dayKey, action, isVideoMultimodal = f
   } catch {
     // best-effort refund
   }
+};
+
+const refundAnalyzeCharge = async (env, uid, charge) => {
+  if (!charge) return;
+  await refundUserQuota(env, uid, { ...charge, action: "analyze" });
 };
 
 const getUserQuotaStatus = async (env, uid, policy) => {
@@ -2190,91 +2214,58 @@ const resetUserDailyUsage = async (env, uid, policy) => {
   return res.json();
 };
 
+/**
+ * 탈퇴 사용자의 서버 데이터를 정리합니다. 단계들은 서로 독립적이고 반복 호출해도 안전하며,
+ * 일부가 실패해도 나머지를 모두 시도한 뒤 전체 성공 여부를 반환합니다.
+ */
 const wipeUserQuota = async (env, uid) => {
-  if (!uid) return;
   directoryTouchCache.delete(uid);
-  if (env?.QUOTA_GUARD) {
-    const stub = getQuotaStub(env, `user:${uid}`);
-    const res = await stub.fetch("https://quota-guard.internal/wipe", {
-      method: "DELETE",
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to wipe quota data: HTTP ${res.status}`);
-    }
+
+  const runStep = async (target, getRequest) => {
     try {
-      const globalStub = getQuotaStub(env, "policy:global");
-      const dirRes = await globalStub.fetch(
-        `https://quota-guard.internal/directory/user?uid=${encodeURIComponent(uid)}`,
-        {
-          method: "DELETE",
-          signal: AbortSignal.timeout(2000),
-        }
-      );
-      if (!dirRes.ok) {
-        logWorkerEvent("warn", "wipe_cleanup_error", {
-          target: "directory",
-          status: dirRes.status,
-          message: `HTTP ${dirRes.status}`,
-        });
-      }
-    } catch (err) {
-      logWorkerEvent("warn", "wipe_cleanup_error", {
-        target: "directory",
-        status: err?.status || 0,
-        message: err?.message || String(err),
-      });
-    }
-    try {
-      const uidHash = await hashMetricUid(uid, env);
-      if (uidHash) {
-        const metricsStub = getQuotaStub(env, "metrics:global");
-        const metricsRes = await metricsStub.fetch(
-          `https://quota-guard.internal/metrics/wipe-user?uidHash=${encodeURIComponent(uidHash)}`,
-          {
-            method: "DELETE",
-            signal: AbortSignal.timeout(2000),
-          }
-        );
-        if (!metricsRes.ok) {
-          logWorkerEvent("warn", "wipe_cleanup_error", {
-            target: "metrics",
-            status: metricsRes.status,
-            message: `HTTP ${metricsRes.status}`,
-          });
-        }
-      }
-    } catch (err) {
-      logWorkerEvent("warn", "wipe_cleanup_error", {
-        target: "metrics",
-        status: err?.status || 0,
-        message: err?.message || String(err),
-      });
-    }
-  }
-  if (env?.SCRAP_INGEST) {
-    try {
-      const ingestId = env.SCRAP_INGEST.idFromName(`ingest:${uid}`);
-      const ingestStub = env.SCRAP_INGEST.get(ingestId);
-      const ingestRes = await ingestStub.fetch("https://scrap-ingest.internal/wipe", {
+      const { stub, url } = await getRequest();
+      const res = await stub.fetch(url, {
         method: "DELETE",
-        signal: AbortSignal.timeout(2000),
+        signal: AbortSignal.timeout(3000),
       });
-      if (!ingestRes.ok) {
-        logWorkerEvent("warn", "wipe_cleanup_error", {
-          target: "scrap_ingest",
-          status: ingestRes.status,
-          message: `HTTP ${ingestRes.status}`,
-        });
-      }
-    } catch (err) {
+      if (res.ok) return true;
       logWorkerEvent("warn", "wipe_cleanup_error", {
-        target: "scrap_ingest",
-        status: err?.status || 0,
-        message: err?.message || String(err),
+        target,
+        status: res.status,
+        message: `HTTP ${res.status}`,
+      });
+    } catch (err) {
+      // 오류 메시지에는 uid가 든 요청 URL이 섞일 수 있어 오류 이름만 남깁니다.
+      logWorkerEvent("warn", "wipe_cleanup_error", {
+        target,
+        status: 0,
+        message: err?.name || "Error",
       });
     }
-  }
+    return false;
+  };
+
+  const results = await Promise.all([
+    runStep("quota", () => ({
+      stub: getQuotaStub(env, `user:${uid}`),
+      url: "https://quota-guard.internal/wipe",
+    })),
+    runStep("directory", () => ({
+      stub: getQuotaStub(env, "policy:global"),
+      url: `https://quota-guard.internal/directory/user?uid=${encodeURIComponent(uid)}`,
+    })),
+    runStep("metrics", async () => ({
+      stub: getQuotaStub(env, "metrics:global"),
+      url: `https://quota-guard.internal/metrics/wipe-user?uidHash=${encodeURIComponent(
+        await hashMetricUid(uid, env)
+      )}`,
+    })),
+    runStep("scrap_ingest", () => ({
+      stub: env.SCRAP_INGEST.get(env.SCRAP_INGEST.idFromName(`ingest:${uid}`)),
+      url: "https://scrap-ingest.internal/wipe",
+    })),
+  ]);
+  return results.every(Boolean);
 };
 
 const attachQuotaHeaders = (headers, quota, action) => {
@@ -2532,6 +2523,9 @@ const validateAnalyzeImagePayload = (rawImage) => {
 
 /**
  * Gemini AI 콘텐츠 분석 내부 실행 헬퍼 (쿼터·서킷브레이커·폴백·실패 환불 포함)
+ *
+ * videoPlan: 호출자가 이미 구한 영상 판정(`resolveYoutubeAnalysisPlan`). 없으면 여기서 공식 메타데이터로 판정합니다.
+ * chargeLedger: 비동기 작업의 차감 기록(`createChargeLedger`). 있으면 환불할 내역을 여기서 한 번만 꺼냅니다.
  */
 const runGeminiAnalyzeInternal = async ({
   env,
@@ -2543,12 +2537,13 @@ const runGeminiAnalyzeInternal = async ({
   language = "en",
   videoUrl = null,
   contentTypeHint = null,
-  lowResVideo = false,
+  videoPlan = null,
   image = null,
   request = null,
   checkIp = false,
   ctx = null,
   availableSpaces = [],
+  chargeLedger = null,
 }) => {
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) {
@@ -2582,6 +2577,39 @@ const runGeminiAnalyzeInternal = async ({
         error: "Too many AI requests. Please wait a moment.",
       };
     }
+  }
+
+  let analysisContent = typeof content === "string" ? content : "";
+  let lowResVideo = false;
+  if (normalizedVideoUrl) {
+    let plan = videoPlan;
+    if (!plan) {
+      const lookup = await fetchYoutubeMetadataInternal(
+        normalizedVideoUrl.match(YT_ID_REGEX)[1],
+        env
+      );
+      plan = resolveYoutubeAnalysisPlan(lookup.ok ? lookup : null);
+      if (plan.mode === "text") {
+        const metadataContent = buildYoutubeMetadataContent({
+          title: lookup.title,
+          channel: lookup.channelTitle,
+          seconds: plan.seconds,
+          tags: lookup.tags,
+          description: lookup.description,
+        });
+        analysisContent = [metadataContent, analysisContent.trim()].filter(Boolean).join("\n\n");
+      }
+    }
+    if (plan.mode === "skip") {
+      return {
+        ok: false,
+        status: 422,
+        code: "VIDEO_NOT_ANALYZABLE",
+        error: "This video is too long or its length is unknown, and it has no usable description.",
+      };
+    }
+    if (plan.mode === "text") normalizedVideoUrl = null;
+    lowResVideo = plan.lowResVideo;
   }
 
   let quotaResult;
@@ -2628,7 +2656,13 @@ const runGeminiAnalyzeInternal = async ({
     };
   }
 
-  const rawContent = typeof content === "string" ? content : "";
+  const charge = {
+    dayKey: quotaResult.dayKey,
+    isVideoMultimodal: Boolean(normalizedVideoUrl),
+  };
+  chargeLedger?.record(charge);
+
+  const rawContent = analysisContent;
   const safeContent =
     rawContent && rawContent.trim()
       ? rawContent.substring(0, 12000).replace(/<\/?(?:document|available_spaces)>/gi, "")
@@ -3071,11 +3105,7 @@ const runGeminiAnalyzeInternal = async ({
       quota: quotaResult.quota || null,
     };
   } catch (error) {
-    const refundPromise = refundUserQuota(env, uid, {
-      dayKey: quotaResult.dayKey,
-      action: "analyze",
-      isVideoMultimodal: Boolean(normalizedVideoUrl),
-    });
+    const refundPromise = refundAnalyzeCharge(env, uid, chargeLedger ? chargeLedger.claim() : charge);
     if (ctx?.waitUntil) {
       ctx.waitUntil(refundPromise);
     } else {
@@ -3116,7 +3146,6 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx) => {
     language: body?.language,
     videoUrl: body?.videoUrl || null,
     contentTypeHint: body?.contentTypeHint || null,
-    lowResVideo: Boolean(body?.lowResVideo),
     image: imageCheck.image,
     request,
     checkIp: true,
@@ -5225,7 +5254,59 @@ const pickSafeScrapThumbnailPatch = ({ mode, scraped }) => {
   return safeThumb;
 };
 
-const processScrapIngestJob = async (job, env, ctx = null) => {
+const buildFailedScrapFields = (language) => ({
+  status: "failed",
+  errorMessage: getServerMessage(language, "analyzeFailed").slice(0, 500),
+  updatedAt: createFirestoreTimestamp(),
+});
+
+const isScrapResultSaved = (doc, savedAtMs) =>
+  savedAtMs > 0 && doc.ok && doc.status === "ready" && doc.updatedAtMs >= savedAtMs;
+
+/**
+ * 차감된 분석 결과를 저장합니다. 실패하면 1회 재시도하고, 그래도 저장되지 않으면 환불하고 문서를 failed로 바꿉니다.
+ * 응답이 유실됐을 뿐 실제로는 저장된 경우를 구분하려고 환불 전에 문서를 다시 읽습니다.
+ */
+const saveChargedScrapResult = async ({ job, env, projectId, language, chargeLedger, fields }) => {
+  const target = { projectId, idToken: job.idToken, scrapId: job.scrapId };
+  const savedAtMs = Date.now();
+  chargeLedger.markSaving(savedAtMs);
+  const patchArgs = {
+    ...target,
+    fields: { ...fields, updatedAt: createFirestoreTimestamp(savedAtMs) },
+  };
+
+  let doc = null;
+  for (let attempt = 0; attempt < 2 && !doc; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, INGEST_SAVE_RETRY_DELAY_MS));
+    const res = await patchFirestoreScrapDoc(patchArgs).catch(() => ({ ok: false }));
+    if (res.ok) {
+      chargeLedger.claim();
+      return true;
+    }
+    if (res.notFound) doc = { ok: false, gone: true };
+  }
+  doc ??= await readFirestoreScrapState(target);
+
+  const charge = chargeLedger.claim();
+  if (isScrapResultSaved(doc, savedAtMs)) return true;
+
+  // 사용자가 처리 중에 지운 문서는 환불하지 않습니다. 환불하면 삭제를 반복해 AI를 무제한 호출할 수 있습니다.
+  if (!doc.gone) {
+    await refundAnalyzeCharge(env, job.uid, charge);
+    await patchFirestoreScrapDoc({ ...target, fields: buildFailedScrapFields(language) }).catch(() => {});
+  }
+  logWorkerEvent("error", "ingest_error", {
+    scrapId: job.scrapId,
+    sourceType: job.sourceType || "unknown",
+    mode: job.mode || "create",
+    errorName: "ResultSaveError",
+    message: doc.gone ? "document_gone" : "result_not_saved",
+  });
+  return false;
+};
+
+const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
   const startedAt = Date.now();
   const isAdmin = Boolean(job?.isAdmin);
   const projectId = (env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
@@ -5317,10 +5398,10 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
       language,
       videoUrl: null,
       contentTypeHint,
-      lowResVideo: false,
       image: job.image,
       checkIp: false,
       ctx,
+      chargeLedger,
       availableSpaces: shouldAutoMatchSpace ? job.availableSpaces : [],
     });
 
@@ -5374,10 +5455,12 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
       ? resolveSpaceMatchFields(analysisRes.result)
       : { fields: {}, metricSubKey: null };
 
-    await patchFirestoreScrapDoc({
+    const saved = await saveChargedScrapResult({
+      job,
+      env,
       projectId,
-      idToken,
-      scrapId,
+      language,
+      chargeLedger,
       fields: {
         title: finalTitle,
         originalTitle: (cleanTitleHint || finalTitle).slice(0, 500),
@@ -5390,20 +5473,19 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
         ...spaceMatchOutcome.fields,
         status: "ready",
         errorMessage: null,
-        updatedAt: createFirestoreTimestamp(),
       },
     });
     const imageMetrics = [
       {
         eventName: "scrap_ingest",
         subKey: "image",
-        outcome: "ok",
+        outcome: saved ? "ok" : "error",
         latencyMs: Date.now() - startedAt,
         uid: job.uid,
         plan: analysisRes.quota?.plan || "free",
       },
     ];
-    if (spaceMatchOutcome.metricSubKey) {
+    if (saved && spaceMatchOutcome.metricSubKey) {
       imageMetrics.push({
         eventName: "space_auto_match",
         subKey: spaceMatchOutcome.metricSubKey,
@@ -5566,11 +5648,12 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
     content: scraped.content || "",
     language,
     videoUrl: scraped.useVideoMultimodal ? job.url : null,
+    videoPlan: { mode: "video", lowResVideo: Boolean(scraped.lowResVideo) },
     contentTypeHint: scraped.contentTypeHint,
-    lowResVideo: Boolean(scraped.lowResVideo),
     image: null,
     checkIp: false,
     ctx,
+    chargeLedger,
     availableSpaces: shouldAutoMatchSpace ? job.availableSpaces : [],
   });
 
@@ -5626,10 +5709,12 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
     ? resolveSpaceMatchFields(analysisRes.result)
     : { fields: {}, metricSubKey: null };
 
-  await patchFirestoreScrapDoc({
+  const saved = await saveChargedScrapResult({
+    job,
+    env,
     projectId,
-    idToken,
-    scrapId,
+    language,
+    chargeLedger,
     fields: {
       title: String(analysisRes.result.title || scrapedTitle).slice(0, 500),
       originalTitle: scrapedTitle,
@@ -5643,20 +5728,19 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
       ...spaceMatchOutcome.fields,
       status: "ready",
       errorMessage: null,
-      updatedAt: createFirestoreTimestamp(),
     },
   });
   const urlMetrics = [
     {
       eventName: "scrap_ingest",
       subKey: ingestSubKey,
-      outcome: "ok",
+      outcome: saved ? "ok" : "error",
       latencyMs: Date.now() - startedAt,
       uid: job.uid,
       plan: analysisRes.quota?.plan || "free",
     },
   ];
-  if (spaceMatchOutcome.metricSubKey) {
+  if (saved && spaceMatchOutcome.metricSubKey) {
     urlMetrics.push({
       eventName: "space_auto_match",
       subKey: spaceMatchOutcome.metricSubKey,
@@ -5671,7 +5755,11 @@ const processScrapIngestJob = async (job, env, ctx = null) => {
 
 const INGEST_QUEUE_MAX_PENDING = 15;
 const INGEST_STALE_QUEUED_MS = 5 * 60 * 1000;
+// 이 인스턴스가 실행하고 있지 않은 running 행을 중단된 작업으로 보기까지 기다리는 시간
 const INGEST_STALE_RUNNING_MS = 3 * 60 * 1000;
+// DO 알람 실행 한도(15분)를 넘긴 작업은 메모리에 남아 있어도 플랫폼이 이미 종료한 것으로 봅니다.
+const INGEST_RUN_HARD_LIMIT_MS = 20 * 60 * 1000;
+const INGEST_SAVE_RETRY_DELAY_MS = 300;
 const INGEST_BATCH_MAX_CONCURRENT = 3;
 const INGEST_YOUTUBE_MAX_CONCURRENT = 1;
 const INGEST_YOUTUBE_SPACING_MS = 1500;
@@ -5699,6 +5787,7 @@ export class ScrapIngest extends DurableObject {
     this.ctx = ctx;
     this.env = env;
     this.sql = ctx.storage.sql;
+    this.activeJobIds = new Set();
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS ingest_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -5713,6 +5802,156 @@ export class ScrapIngest extends DurableObject {
         value_int INTEGER NOT NULL DEFAULT 0
       );
     `);
+    // 이미 운영 중인 DO의 테이블에도 열을 추가합니다. 기본값이 있어 기존 행과 이전 버전 코드가 그대로 동작합니다.
+    const columns = new Set(
+      this.sql.exec("PRAGMA table_info(ingest_jobs)").toArray().map((col) => col.name)
+    );
+    for (const [name, definition] of [
+      ["charge_day_key", "TEXT NOT NULL DEFAULT ''"],
+      ["charge_is_video", "INTEGER NOT NULL DEFAULT 0"],
+      ["saving_at", "INTEGER NOT NULL DEFAULT 0"],
+    ]) {
+      if (!columns.has(name)) {
+        this.sql.exec(`ALTER TABLE ingest_jobs ADD COLUMN ${name} ${definition}`);
+      }
+    }
+  }
+
+  /**
+   * 작업 행에 차감 내역을 보관합니다. claim()은 내역을 지우면서 꺼내므로 작업당 환불은 최대 1회입니다.
+   */
+  createChargeLedger(rowId) {
+    return {
+      record: ({ dayKey, isVideoMultimodal }) => {
+        this.sql.exec(
+          "UPDATE ingest_jobs SET charge_day_key = ?, charge_is_video = ? WHERE id = ?",
+          dayKey || "",
+          isVideoMultimodal ? 1 : 0,
+          rowId
+        );
+      },
+      claim: () => {
+        const row = this.sql
+          .exec("SELECT charge_day_key, charge_is_video FROM ingest_jobs WHERE id = ?", rowId)
+          .toArray()[0];
+        if (!row?.charge_day_key) return null;
+        this.sql.exec("UPDATE ingest_jobs SET charge_day_key = '' WHERE id = ?", rowId);
+        return { dayKey: row.charge_day_key, isVideoMultimodal: Number(row.charge_is_video) === 1 };
+      },
+      // 저장 직전 쓰기는 차단 장치도 겸합니다. 새 인스턴스로 교체된 DO는 이 쓰기가 실패해 결과를 내보내지 못합니다.
+      markSaving: (savedAtMs) => {
+        this.sql.exec("UPDATE ingest_jobs SET saving_at = ? WHERE id = ?", savedAtMs, rowId);
+      },
+    };
+  }
+
+  /**
+   * 중단된 running 또는 너무 오래 기다린 queued 작업을 정리합니다.
+   * 차감 내역이 있고 결과가 저장되지 않았으면 환불하고, 처리 중으로 보이는 문서는 failed로 바꿉니다.
+   */
+  async abandonJob(row) {
+    const job = parseIngestJobJson(row.payload_json);
+    try {
+      if (!job?.scrapId || !job?.idToken) return;
+      const target = {
+        projectId: (this.env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim(),
+        idToken: job.idToken,
+        scrapId: job.scrapId,
+      };
+      const savingAt = Number(row.saving_at) || 0;
+      const doc = await readFirestoreScrapState(target);
+      const charge = this.createChargeLedger(row.id).claim();
+      if (isScrapResultSaved(doc, savingAt)) return;
+
+      await refundAnalyzeCharge(this.env, job.uid, charge);
+      logWorkerEvent("warn", "ingest_abandoned", {
+        scrapId: row.scrap_id,
+        state: row.state,
+        refunded: Boolean(charge),
+      });
+      this.recordJobErrorMetric(job);
+
+      const hasNewerJob =
+        this.sql
+          .exec("SELECT 1 FROM ingest_jobs WHERE scrap_id = ? AND id > ? LIMIT 1", row.scrap_id, row.id)
+          .toArray().length > 0;
+      // 문서를 읽지 못했다면 결과 저장을 시작하지 않은 작업만 덮어씁니다.
+      const canMarkFailed = doc.ok
+        ? doc.status === "pending" || doc.status === "processing"
+        : !doc.gone && savingAt === 0;
+      if (hasNewerJob || !canMarkFailed) return;
+
+      const patchArgs = {
+        ...target,
+        fields: buildFailedScrapFields(normalizeLanguage(job.language, "en")),
+      };
+      const res = await patchFirestoreScrapDoc(patchArgs).catch(() => ({ ok: false }));
+      if (!res.ok && !res.notFound) await patchFirestoreScrapDoc(patchArgs).catch(() => {});
+    } finally {
+      // ID 토큰과 이미지가 남지 않도록 문서 갱신 결과와 무관하게 행을 지웁니다.
+      this.sql.exec("DELETE FROM ingest_jobs WHERE id = ?", row.id);
+    }
+  }
+
+  isJobAlive(row, now) {
+    return (
+      this.activeJobIds.has(row.id) && now - Number(row.started_at) < INGEST_RUN_HARD_LIMIT_MS
+    );
+  }
+
+  async abandonStaleJobs() {
+    const now = Date.now();
+    const staleRows = this.sql
+      .exec(
+        `SELECT id, scrap_id, payload_json, state, started_at, saving_at FROM ingest_jobs
+         WHERE (state = 'running' AND started_at <= ?) OR (state = 'queued' AND created_at < ?)`,
+        now - INGEST_STALE_RUNNING_MS,
+        now - INGEST_STALE_QUEUED_MS
+      )
+      .toArray()
+      .filter((row) => !this.isJobAlive(row, now));
+    await Promise.allSettled(staleRows.map((row) => this.abandonJob(row)));
+  }
+
+  /**
+   * 남은 작업이 하나라도 있으면(중단된 running 포함) 다음 알람을 예약합니다.
+   */
+  async scheduleNextAlarm(minDelayMs) {
+    const now = Date.now();
+    const dueTimes = this.sql
+      .exec("SELECT id, payload_json, state, started_at FROM ingest_jobs")
+      .toArray()
+      .map((row) => {
+        if (row.state === "running") {
+          const limit = this.isJobAlive(row, now) ? INGEST_RUN_HARD_LIMIT_MS : INGEST_STALE_RUNNING_MS;
+          return Number(row.started_at) + limit;
+        }
+        return isYoutubeAiIngestJob(parseIngestJobJson(row.payload_json))
+          ? this.readYoutubeNextAllowedAt()
+          : 0;
+      });
+    if (dueTimes.length === 0) return;
+    await this.ctx.storage.setAlarm(Math.max(now + minDelayMs, Math.min(...dueTimes)));
+  }
+
+  recordJobErrorMetric(job) {
+    if (!job?.uid) return;
+    void recordMetricEvents(
+      this.env,
+      this.ctx,
+      [
+        {
+          eventName: "scrap_ingest",
+          subKey:
+            job.sourceType === "image" ? "image" : isYoutubeAiIngestJob(job) ? "youtube" : "url",
+          outcome: "error",
+          latencyMs: 0,
+          uid: job.uid,
+          plan: "free",
+        },
+      ],
+      { isAdmin: Boolean(job.isAdmin) }
+    );
   }
 
   readYoutubeNextAllowedAt() {
@@ -5733,9 +5972,11 @@ export class ScrapIngest extends DurableObject {
 
   async runSingleJob(row) {
     let job = null;
+    const chargeLedger = this.createChargeLedger(row.id);
+    this.activeJobIds.add(row.id);
     try {
       job = JSON.parse(row.payload_json);
-      await processScrapIngestJob(job, this.env, this.ctx);
+      await processScrapIngestJob(job, this.env, this.ctx, chargeLedger);
     } catch (err) {
       logWorkerEvent("error", "ingest_error", {
         scrapId: row.scrap_id,
@@ -5744,103 +5985,56 @@ export class ScrapIngest extends DurableObject {
         errorName: err?.name || "Error",
         message: err?.message || String(err),
       });
-      if (job?.uid) {
-        const fallbackSubKey =
-          job.sourceType === "image"
-            ? "image"
-            : isYoutubeAiIngestJob(job)
-              ? "youtube"
-              : "url";
-        void recordMetricEvents(
-          this.env,
-          this.ctx,
-          [
-            {
-              eventName: "scrap_ingest",
-              subKey: fallbackSubKey,
-              outcome: "error",
-              latencyMs: 0,
-              uid: job.uid,
-              plan: "free",
-            },
-          ],
-          { isAdmin: Boolean(job?.isAdmin) }
-        );
-      }
+      this.recordJobErrorMetric(job);
+      await refundAnalyzeCharge(this.env, job?.uid, chargeLedger.claim());
       if (job?.scrapId && job?.idToken) {
         const projectId = (this.env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
-        const language = normalizeLanguage(job.language, "en");
         await patchFirestoreScrapDoc({
           projectId,
           idToken: job.idToken,
           scrapId: job.scrapId,
-          fields: {
-            status: "failed",
-            errorMessage: getServerMessage(language, "analyzeFailed").slice(0, 500),
-            updatedAt: createFirestoreTimestamp(),
-          },
+          fields: buildFailedScrapFields(normalizeLanguage(job.language, "en")),
         }).catch(() => {});
       }
     } finally {
+      this.activeJobIds.delete(row.id);
       this.sql.exec("DELETE FROM ingest_jobs WHERE id = ?", row.id);
     }
   }
 
   async alarm() {
-    const now = Date.now();
-    this.sql.exec(
-      "DELETE FROM ingest_jobs WHERE state = 'running' AND started_at > 0 AND started_at < ?",
-      now - INGEST_STALE_RUNNING_MS
-    );
-    this.sql.exec(
-      "DELETE FROM ingest_jobs WHERE state = 'queued' AND created_at < ?",
-      now - INGEST_STALE_QUEUED_MS
-    );
+    await this.abandonStaleJobs();
 
-    const runningRows = this.sql
-      .exec("SELECT payload_json FROM ingest_jobs WHERE state = 'running'")
-      .toArray();
-    let runningYoutubeCount = 0;
-    for (const row of runningRows) {
-      if (isYoutubeAiIngestJob(parseIngestJobJson(row.payload_json))) {
-        runningYoutubeCount += 1;
-      }
-    }
+    const now = Date.now();
+    const aliveRows = this.sql
+      .exec("SELECT id, payload_json, started_at FROM ingest_jobs WHERE state = 'running'")
+      .toArray()
+      .filter((row) => this.isJobAlive(row, now));
+    const runningYoutubeCount = aliveRows.filter((row) =>
+      isYoutubeAiIngestJob(parseIngestJobJson(row.payload_json))
+    ).length;
 
     const queuedRows = this.sql
       .exec("SELECT id, scrap_id, payload_json FROM ingest_jobs WHERE state = 'queued' ORDER BY id ASC")
       .toArray();
 
-    if (queuedRows.length === 0) return;
-
     const ytNextAllowedAt = this.readYoutubeNextAllowedAt();
-    const availableSlots = Math.max(0, INGEST_BATCH_MAX_CONCURRENT - runningRows.length);
+    const availableSlots = Math.max(0, INGEST_BATCH_MAX_CONCURRENT - aliveRows.length);
     const selectedRows = [];
     let youtubePicked = 0;
-    let deferredYoutubeCount = 0;
 
     for (const row of queuedRows) {
       if (selectedRows.length >= availableSlots) break;
-      const isYtAi = isYoutubeAiIngestJob(parseIngestJobJson(row.payload_json));
-      if (isYtAi) {
+      if (isYoutubeAiIngestJob(parseIngestJobJson(row.payload_json))) {
         if (
           runningYoutubeCount + youtubePicked >= INGEST_YOUTUBE_MAX_CONCURRENT ||
           now < ytNextAllowedAt
         ) {
-          deferredYoutubeCount += 1;
           continue;
         }
         youtubePicked += 1;
       }
       selectedRows.push(row);
-    }
-
-    if (selectedRows.length === 0) {
-      if (deferredYoutubeCount > 0) {
-        const retryAt = ytNextAllowedAt > now ? ytNextAllowedAt : now + INGEST_YOUTUBE_SPACING_MS;
-        await this.ctx.storage.setAlarm(retryAt);
-      }
-      return;
     }
 
     for (const row of selectedRows) {
@@ -5853,25 +6047,12 @@ export class ScrapIngest extends DurableObject {
 
     await Promise.allSettled(selectedRows.map((row) => this.runSingleJob(row)));
 
-    const finishedAt = Date.now();
-    let nextYtAllowedAt = ytNextAllowedAt;
     if (youtubePicked > 0) {
-      nextYtAllowedAt = Math.max(ytNextAllowedAt, finishedAt + INGEST_YOUTUBE_SPACING_MS);
-      this.writeYoutubeNextAllowedAt(nextYtAllowedAt);
-    }
-
-    const remRows = this.sql
-      .exec("SELECT payload_json FROM ingest_jobs WHERE state = 'queued'")
-      .toArray();
-    if (remRows.length > 0) {
-      const hasNonYoutubeQueued = remRows.some(
-        (row) => !isYoutubeAiIngestJob(parseIngestJobJson(row.payload_json))
+      this.writeYoutubeNextAllowedAt(
+        Math.max(ytNextAllowedAt, Date.now() + INGEST_YOUTUBE_SPACING_MS)
       );
-      const nextAlarmAt = hasNonYoutubeQueued
-        ? finishedAt + 50
-        : Math.max(finishedAt + 50, nextYtAllowedAt);
-      await this.ctx.storage.setAlarm(nextAlarmAt);
     }
+    await this.scheduleNextAlarm(aliveRows.length > 0 ? INGEST_YOUTUBE_SPACING_MS : 50);
   }
 
   async fetch(request) {
@@ -5886,13 +6067,12 @@ export class ScrapIngest extends DurableObject {
         return jsonResponse({ error: "Invalid ingest job payload" }, 400);
       }
 
-      this.sql.exec(
-        "DELETE FROM ingest_jobs WHERE created_at < ?",
-        now - INGEST_STALE_QUEUED_MS
-      );
-
+      // 오래된 작업은 환불·문서 갱신이 필요하므로 여기서 지우지 않고, 아래에서 예약하는 알람이 정리합니다.
       const countRows = this.sql
-        .exec("SELECT COUNT(*) AS cnt FROM ingest_jobs WHERE state IN ('queued', 'running')")
+        .exec(
+          "SELECT COUNT(*) AS cnt FROM ingest_jobs WHERE created_at >= ?",
+          now - INGEST_STALE_QUEUED_MS
+        )
         .toArray();
       if (Number(countRows[0]?.cnt) >= INGEST_QUEUE_MAX_PENDING) {
         return jsonResponse(
@@ -6227,12 +6407,17 @@ export default {
       if (request.method !== "DELETE") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      try {
-        await wipeUserQuota(env, authResult.uid);
-        return jsonResponse({ ok: true }, 200, corsHeaders);
-      } catch (error) {
-        return jsonResponse({ error: error.message || "Failed to delete quota data" }, 500, corsHeaders);
+      if (!(await wipeUserQuota(env, authResult.uid))) {
+        return jsonResponse(
+          {
+            error: "Account data cleanup is incomplete. Please try again.",
+            code: "ACCOUNT_CLEANUP_INCOMPLETE",
+          },
+          503,
+          corsHeaders
+        );
       }
+      return jsonResponse({ ok: true }, 200, corsHeaders);
     }
 
     if (reqUrl.pathname === "/scraps/ingest") {
@@ -6288,12 +6473,8 @@ export default {
       return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
     }
 
-    // 6. 라우팅: 공식 YouTube 메타데이터 길이 조회 (/youtube-duration) 및 폐기된 원문 반환 엔드포인트 차단
-    if (reqUrl.pathname === "/youtube-duration") {
-      return handleYoutubeDuration(reqUrl, env, corsHeaders);
-    }
-
-    if (reqUrl.pathname === "/youtube-transcript") {
+    // 6. 폐기된 YouTube 조회 및 원문 반환 엔드포인트 차단
+    if (reqUrl.pathname === "/youtube-duration" || reqUrl.pathname === "/youtube-transcript") {
       return jsonResponse(
         {
           error: "Endpoint retired. Use POST /scraps/ingest.",

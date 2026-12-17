@@ -1,7 +1,7 @@
 name = "oh-my-scrap-proxy"
 main = "src/index.js"
 compatibility_date = "2025-03-01"
-workers_dev = true
+workers_dev = false
 preview_urls = false
 routes = [
   { pattern = "api.ohmyscrap.app", custom_domain = true }

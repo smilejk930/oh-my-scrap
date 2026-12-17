@@ -152,3 +152,38 @@ export const patchFirestoreScrapDoc = async ({ projectId, idToken, scrapId, fiel
 
   return { ok: true };
 };
+
+/**
+ * Reads only the processing state of a scrap document. `gone` covers 403 as well as 404: the owner-only
+ * read rule dereferences `resource.data`, so a deleted document may be reported as permission-denied.
+ */
+export const readFirestoreScrapState = async ({ projectId, idToken, scrapId }) => {
+  if (!projectId || !idToken || !SCRAP_ID_REGEX.test(String(scrapId || ""))) {
+    return { ok: false, gone: false };
+  }
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/(default)/documents/scraps/${encodeURIComponent(
+      scrapId
+    )}?mask.fieldPaths=status&mask.fieldPaths=updatedAt`;
+    const response = await fetch(endpoint, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) {
+      response.body?.cancel?.().catch?.(() => {});
+      return { ok: false, gone: response.status === 404 || response.status === 403 };
+    }
+    const data = await response.json();
+    return {
+      ok: true,
+      gone: false,
+      status: data?.fields?.status?.stringValue || "",
+      updatedAtMs: Date.parse(data?.fields?.updatedAt?.timestampValue || "") || 0,
+    };
+  } catch {
+    return { ok: false, gone: false };
+  }
+};
