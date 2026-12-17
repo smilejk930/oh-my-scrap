@@ -1,6 +1,6 @@
 import { normalizeLanguage } from "./translations";
 
-export const LEGAL_EFFECTIVE_DATE = "2026-12-15";
+export const LEGAL_EFFECTIVE_DATE = "2026-12-17";
 
 const LEGAL_DOCUMENTS = {
   en: {
@@ -13,7 +13,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. Service Overview",
           paragraphs: [
             "Oh My Scrap is a personal web bookmarking and AI-assisted knowledge archive service. You can save web links and YouTube URLs, generate structured summaries, organize tags, add personal notes, and search your saved archive.",
-            "Oh My Scrap is NOT a media downloader, video file host, or content redistribution tool. Saved items remain personal bookmarks linked to their original sources.",
+            "Oh My Scrap is NOT a media downloader, video file host, or content redistribution tool. Saved items are personal bookmarks linked to their original sources. Only Spaces you choose to share publicly can be seen by others through their link.",
           ],
         },
         {
@@ -26,7 +26,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI-Generated Content Disclaimer",
           paragraphs: [
-            "Summaries, tags, content classifications, and Ask AI answers are generated automatically using Google Gemini AI based on extracted page text, official video metadata/descriptions, or video streams.",
+            "Summaries, tags, content classifications, AI Insights, and AI answers are generated automatically using Google Gemini AI based on extracted page text, screenshots you add, your saved summaries and notes, official video metadata/descriptions, or video streams.",
             "AI outputs may contain inaccuracies, omissions, or misinterpretations. Always verify important details against the original source page before relying on them for critical decisions.",
           ],
         },
@@ -47,7 +47,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "6. Account Termination & Deletion",
           paragraphs: [
-            "You can permanently delete your account and all stored archive data at any time from your Profile settings inside the app. Once confirmed, your scraps, user profile, and quota records are deleted immediately.",
+            "You can delete your account at any time from your Profile settings inside the app. This deletes your scraps, Spaces, AI Insights, share links, profile, and sign-in account. A few records remain, such as that day's AI usage, which is kept briefly to prevent limits from being reset. See Section 4 of the Privacy Policy for details.",
             "If you hold an active subscription through Apple App Store or Google Play in the future, deleting your app account does not automatically cancel store billing; you must cancel recurring billing directly in your store subscription settings.",
           ],
         },
@@ -67,30 +67,36 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "1. Information We Collect",
           paragraphs: [
-            "Account Information: When you sign in with Google, we receive your Firebase user ID (UID), email address, and default display name.",
+            "Account Information: When you sign in with Google, we receive your Firebase user ID (UID), email address, and default display name. So that the operator can look up users and manage plans, we keep your UID, email address, plan, and last active time in a user list on our server.",
             "Profile & Preferences: Display name, optional uploaded profile image (compressed and stored as a Data URL), interface language, and AI preference toggle.",
-            "Archive Data: URLs you save, extracted titles/thumbnails, AI summaries, tags, personal notes, pin/read states, and recipe checklist progress.",
+            "Archive Data: URLs you save, extracted titles/thumbnails, reduced-size images of screenshots you add, AI summaries, tags, personal notes, pin/read states, recipe checklist progress, Spaces, and saved AI Insights.",
+            "Usage Data: We record the use of features such as opening the app, saving, searching, AI features, and sharing. Per-user records contain the date, feature, plan, and number of uses, and are stored under a value converted (hashed) from your UID. They do not include your search terms, saved content, or URLs.",
+            "Request Records for Abuse Prevention: To limit excessive requests, we record request times for each user and for each value converted (hashed) from an IP address. The IP-based records also apply to people who view a public share page without signing in.",
           ],
         },
         {
           heading: "2. Third-Party AI Processing (Google Gemini API)",
           paragraphs: [
-            "When you enable AI analysis or use Ask AI, the extracted webpage text, YouTube URL or official video metadata/description, relevant archive excerpts, and your question are transmitted securely through our Cloudflare Workers proxy (api.ohmyscrap.app) to the Google Gemini API solely to generate your requested summary or answer.",
-            "You may turn AI analysis OFF at any time in the Add Scrap or Re-analyze dialog to save links using basic metadata without sending page content to Gemini AI.",
+            "When you use AI features, the content needed for your request is sent through our Cloudflare Workers proxy (api.ohmyscrap.app) to the Google Gemini API to generate the result. Depending on the feature, this includes webpage text, text passed along when you share a link to the app, screenshot images you add, YouTube URLs or official video metadata/descriptions, titles, URLs, tags, and summaries of saved scraps, Space names and descriptions, and your questions, instructions, and recent conversation.",
+            "Personal notes are also sent in these cases: when you save a screenshot with a note while AI analysis is on, ask your archive a question, chat with AI about a scrap, auto-organize unassigned scraps with AI, or create an AI Insight for a Space. All or part of the notes on the scraps involved may be sent.",
+            "If you turn AI analysis OFF in the Add Scrap or Re-analyze dialog, that item is saved with basic information only and its content is not sent to Gemini. This switch does not apply to questions, chats, auto-organize, or AI Insights, which send content each time you run them.",
           ],
         },
         {
           heading: "3. Data Storage & Infrastructure",
           paragraphs: [
-            "Authentication is managed by Firebase Authentication. Your user settings and saved scraps are stored in Google Cloud Firestore (asia-northeast3 region) with strict owner-only access rules.",
-            "Fetched webpage HTML is processed in memory and discarded immediately after generating your summary—it is not stored permanently or placed in a shared public edge cache (we only retain per-site robots.txt policies, short-lived block statuses, and per-UID daily AI usage counters).",
+            "Authentication is managed by Firebase Authentication. Your user settings, scraps, Spaces, and AI Insights are stored in Google Cloud Firestore (asia-northeast3 region) with access rules that allow only you to read them through the app. Content you share publicly is the exception.",
+            "Public Sharing: When you turn on sharing for a Space, anyone with the link can view it without signing in. The page shows a copy made when you shared or last refreshed it: the Space name and description, and each item's title, link, thumbnail, tags, and summary. It also shows the AI Insights you select, your personal notes if you choose to include them, and your display name unless you turn it off. AI Insights may contain information from your notes. Screenshot scraps are not included. When you stop sharing, the link stops working, but copies other users have already saved to their own archives remain.",
+            "Fetched webpage HTML is processed in memory and discarded after your summary is generated. It is not stored permanently or placed in a shared public edge cache. Save requests, including links, notes, and screenshots, are held on our server only until processing finishes or an interrupted request is cleaned up. We also keep per-site robots.txt policies, short-lived block statuses, per-user daily AI usage counts, and the user list, usage data, and request records described in Section 1.",
           ],
         },
         {
           heading: "4. Data Retention & In-App Deletion",
           paragraphs: [
-            "We retain your saved scraps and profile data for as long as your account remains active.",
-            "You can delete individual scraps at any time, or permanently delete your entire account (including all scraps, user profile document, AI quota counters, and Firebase Auth credentials) directly inside Profile → Delete Account.",
+            "We keep your saved data, profile, and user list entry while your account is active. You can delete individual scraps at any time.",
+            "Per-user daily usage data is kept for 90 days. Records of your first and most recent use, kept to measure return visits, are removed after 400 days without activity. Totals that contain no user identifier are kept without a time limit. Daily AI usage counts older than 7 days are removed the next time you use AI. IP-based request records older than one minute are removed when the next request arrives from the same IP address, so they may remain longer if there is no further request.",
+            "When you run Profile → Delete Account and verify your identity, we delete your scraps, Spaces, AI Insights, public share links, user list entry, per-user usage data, profile, and sign-in account. If our server records cannot be removed, account deletion stops and you can try again in the app. Scraps and other data already deleted by then cannot be restored.",
+            "The following remain after account deletion: (1) that day's AI usage counts and per-minute request records, kept to prevent limits from being reset by deleting an account and deleted automatically shortly after the next midnight UTC; (2) totals that contain no user identifier; (3) IP-based request records that are not linked to an account; and (4) copies of your public shares that other users have already saved.",
           ],
         },
         {
@@ -117,7 +123,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. Zero Source Retention & Attribution",
           paragraphs: [
             "Extracted webpage HTML is processed transiently in server memory solely to create a concise structured summary and is discarded immediately afterward. We do not archive, cache, or redistribute full source HTML.",
-            "Every saved item stays isolated in the requesting user's private account and links directly back to the original publisher page.",
+            "Saved items are kept in the requesting user's private account and link directly back to the original publisher page. If the user turns on public sharing, anyone with the link can view the title, link, thumbnail, tags, and summary, but not the source HTML.",
           ],
         },
         {
@@ -142,7 +148,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. 서비스 개요",
           paragraphs: [
             "Oh My Scrap은 웹페이지 및 YouTube 링크를 저장하고, AI 기반 구조화 요약·태그 정리·개인 메모·보관함 검색 기능을 제공하는 개인 지식 아카이브 서비스입니다.",
-            "본 서비스는 영상·웹페이지 파일의 다운로드, 복제 또는 재배포 도구가 아니며, 저장된 항목은 원문 출처로 연결되는 개인 북마크로만 관리됩니다.",
+            "본 서비스는 영상·웹페이지 파일의 다운로드, 복제 또는 재배포 도구가 아닙니다. 저장된 항목은 원문 출처로 연결되는 개인 북마크이며, 이용자가 공개 공유를 켠 공간만 링크를 통해 다른 사람이 볼 수 있습니다.",
           ],
         },
         {
@@ -155,7 +161,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI 생성 콘텐츠 면책",
           paragraphs: [
-            "요약, 태그, 콘텐츠 유형 분류 및 Ask AI 답변은 추출된 본문 텍스트, 공식 영상 메타데이터·설명 또는 영상 스트림을 바탕으로 Google Gemini AI가 자동 생성합니다.",
+            "요약, 태그, 콘텐츠 유형 분류, AI 인사이트 및 AI 답변은 추출된 본문 텍스트, 이용자가 추가한 스크린샷, 저장된 요약과 메모, 공식 영상 메타데이터·설명 또는 영상 스트림을 바탕으로 Google Gemini AI가 자동 생성합니다.",
             "AI가 생성한 결과에는 부정확하거나 누락된 정보가 포함될 수 있으므로, 중요한 판단 전에는 반드시 원문 페이지를 직접 확인하시기 바랍니다.",
           ],
         },
@@ -176,7 +182,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "6. 회원 탈퇴 및 계정 삭제",
           paragraphs: [
-            "이용자는 앱 내 프로필 설정 화면에서 언제든지 직접 회원 탈퇴를 진행할 수 있으며, 확인 즉시 저장된 모든 스크랩, 프로필 정보 및 AI 사용량 기록이 영구 삭제됩니다.",
+            "이용자는 앱 내 프로필 설정 화면에서 언제든지 직접 회원 탈퇴를 진행할 수 있습니다. 탈퇴하면 스크랩, 공간, AI 인사이트, 공유 링크, 프로필 정보와 로그인 계정이 삭제됩니다. 다만 한도 초기화를 막기 위해 잠시 보관하는 당일 AI 사용 기록 등 일부 기록은 남습니다. 자세한 내용은 개인정보처리방침 4항에서 확인할 수 있습니다.",
             "추후 Apple App Store 또는 Google Play 인앱 정기 구독을 이용하는 경우, 앱 내 계정 탈퇴만으로는 스토어 정기 결제가 자동 해지되지 않으므로 해당 스토어의 구독 관리 메뉴에서 직접 해지해야 합니다.",
           ],
         },
@@ -196,30 +202,36 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "1. 수집하는 정보",
           paragraphs: [
-            "계정 정보: Google 로그인 시 Firebase 사용자 식별자(UID), 이메일 주소, 기본 표시 이름을 수집합니다.",
+            "계정 정보: Google 로그인 시 Firebase 사용자 식별자(UID), 이메일 주소, 기본 표시 이름을 수집합니다. 운영자가 사용자를 조회하고 플랜을 관리할 수 있도록 UID, 이메일 주소, 이용 플랜, 마지막 접속 시각을 서버의 사용자 목록에 보관합니다.",
             "프로필 및 설정 정보: 사용자가 설정한 표시 이름, 프로필 사진(브라우저에서 정사각형으로 압축된 Data URL), 앱 언어 설정 및 AI 사용 여부 설정.",
-            "보관함 데이터: 저장한 URL, 추출된 제목·썸네일, AI 요약 내용, 태그, 개인 메모, 핀/읽음 상태 및 레시피 체크리스트 기록.",
+            "보관함 데이터: 저장한 URL, 추출된 제목·썸네일, 직접 추가한 스크린샷의 축소 이미지, AI 요약 내용, 태그, 개인 메모, 핀/읽음 상태, 레시피 체크리스트 기록, 공간 및 저장한 AI 인사이트.",
+            "이용 기록: 앱 열기, 저장, 검색, AI 기능, 공유 등 기능을 이용한 기록을 남깁니다. 사용자별 기록에는 날짜, 이용한 기능, 플랜, 이용 횟수가 포함되며, UID를 변환(해시)한 값으로 구분해 보관합니다. 검색어, 저장한 내용, URL은 포함하지 않습니다.",
+            "남용 방지를 위한 요청 기록: 과도한 요청을 제한하기 위해 사용자별, 그리고 IP 주소를 변환(해시)한 값별로 요청 시각을 기록합니다. IP 기반 기록은 로그인하지 않고 공개 공유 페이지를 보는 사람에게도 적용됩니다.",
           ],
         },
         {
           heading: "2. 제3자 AI 처리(Google Gemini API) 안내",
           paragraphs: [
-            "사용자가 AI 요약 분석 또는 Ask AI 기능을 사용할 때, 추출된 웹페이지 본문, YouTube URL 또는 공식 영상 메타데이터·설명, 보관함 요약 발췌문 및 질문 내용은 Cloudflare Workers 프록시(api.ohmyscrap.app)를 거쳐 Google Gemini API로 전송됩니다.",
-            "전송된 데이터는 요청한 요약 및 답변 생성 목적으로만 처리되며, 스크랩 추가/재분석 창에서 AI 스위치를 OFF로 전환하면 Gemini AI로 본문을 전송하지 않고 기본 링크 정보만 저장할 수 있습니다.",
+            "AI 기능을 사용하면 요청에 필요한 내용이 Cloudflare Workers 프록시(api.ohmyscrap.app)를 거쳐 Google Gemini API로 전송되어 결과를 만드는 데 사용됩니다. 기능에 따라 웹페이지 본문, 앱으로 링크를 공유할 때 함께 전달된 글, 직접 추가한 스크린샷 이미지, YouTube URL 또는 공식 영상 메타데이터·설명, 저장한 스크랩의 제목·URL·태그·요약, 공간 이름과 설명, 질문·지시 내용과 최근 대화가 포함됩니다.",
+            "다음 경우에는 개인 메모도 전송됩니다: AI 분석을 켠 채 메모와 함께 스크린샷을 저장할 때, 보관함에 질문할 때, 스크랩에 대해 AI와 대화할 때, 미분류 스크랩을 AI로 자동 정리할 때, 공간의 AI 인사이트를 만들 때. 해당 스크랩에 적은 메모의 전부 또는 일부가 전송될 수 있습니다.",
+            "스크랩 추가/재분석 창에서 AI 스위치를 OFF로 전환하면 해당 항목은 기본 정보만 저장되고 내용이 Gemini로 전송되지 않습니다. 이 스위치는 질문, 대화, 자동 정리, AI 인사이트에는 적용되지 않으며, 이 기능들은 실행할 때마다 내용을 전송합니다.",
           ],
         },
         {
           heading: "3. 보관 위치 및 보안 인프라",
           paragraphs: [
-            "인증은 Firebase Authentication으로 처리되며, 사용자 설정과 스크랩 데이터는 소유자 본인만 접근 가능한 보안 규칙이 적용된 Cloud Firestore(asia-northeast3 서울 리전)에 저장됩니다.",
-            "수집한 웹페이지 원문 HTML은 요약 생성 직후 서버 메모리에서 즉시 파기하며 별도 저장하거나 공용 엣지 캐시에 보관하지 않습니다(단, 사이트별 robots.txt 정책과 단기 차단 상태, UID별 일일 AI 사용량 카운터만 유지합니다).",
+            "인증은 Firebase Authentication으로 처리됩니다. 사용자 설정, 스크랩, 공간, AI 인사이트는 앱에서 본인만 읽을 수 있도록 접근 규칙을 적용한 Cloud Firestore(asia-northeast3 서울 리전)에 저장됩니다. 단, 직접 공개 공유한 내용은 예외입니다.",
+            "공개 공유: 공간의 공유를 켜면 링크를 아는 누구나 로그인 없이 볼 수 있습니다. 공유 페이지에는 공유하거나 마지막으로 최신화한 시점의 사본이 표시되며, 공간 이름과 설명, 각 항목의 제목·링크·썸네일·태그·요약이 포함됩니다. 선택한 AI 인사이트와 포함하기로 선택한 개인 메모도 공개되고, 표시 이름은 직접 끄지 않으면 공개됩니다. AI 인사이트에는 메모에서 가져온 내용이 들어 있을 수 있습니다. 스크린샷 스크랩은 포함되지 않습니다. 공유를 중지하면 링크는 더 이상 열리지 않지만, 다른 사용자가 이미 자기 보관함에 복제한 사본은 남습니다.",
+            "수집한 웹페이지 원문 HTML은 메모리에서 처리하고 요약 생성 후 폐기하며, 영구 저장하거나 공용 엣지 캐시에 보관하지 않습니다. 링크, 메모, 스크린샷을 포함한 저장 요청은 처리가 끝나거나 중단된 요청이 정리될 때까지만 서버에 보관합니다. 이 밖에 사이트별 robots.txt 정책, 단기 차단 상태, 사용자별 일일 AI 사용 횟수와 1항에서 설명한 사용자 목록, 이용 기록, 요청 기록을 보관합니다.",
           ],
         },
         {
-          heading: "4. 보유 기간 및 즉시 삭제(인앱 탈퇴)",
+          heading: "4. 보유 기간 및 삭제(인앱 탈퇴)",
           paragraphs: [
-            "수집된 정보는 계정이 유지되는 동안 보관되며, 개별 스크랩은 언제든 즉시 삭제할 수 있습니다.",
-            "앱 내 '프로필 수정 → 계정 삭제'를 실행하면 본인 재인증 후 모든 스크랩 문서, 사용자 프로필 문서, AI 쿼터 카운터 및 Firebase 인증 계정이 지체 없이 영구 삭제됩니다.",
+            "저장한 데이터, 프로필, 사용자 목록 정보는 계정이 유지되는 동안 보관합니다. 개별 스크랩은 언제든 삭제할 수 있습니다.",
+            "사용자별 일일 이용 기록은 90일 동안 보관합니다. 재방문을 측정하기 위한 첫 이용일과 최근 이용일 등의 기록은 400일 동안 이용이 없으면 삭제합니다. 사용자 식별자가 없는 집계는 기간 제한 없이 보관합니다. 7일이 지난 일일 AI 사용 횟수는 다음에 AI를 사용할 때 삭제됩니다. 1분이 지난 IP 기반 요청 기록은 같은 IP 주소에서 다음 요청이 올 때 삭제되므로, 추가 요청이 없으면 더 오래 남을 수 있습니다.",
+            "앱 내 '프로필 수정 → 계정 삭제'를 실행하고 본인 확인을 마치면 스크랩, 공간, AI 인사이트, 공개 공유 링크, 사용자 목록 정보, 사용자별 이용 기록, 프로필과 로그인 계정을 삭제합니다. 서버 기록을 지우지 못하면 계정 삭제가 중단되며, 앱에서 다시 시도할 수 있습니다. 그때까지 이미 삭제된 스크랩 등의 데이터는 복구할 수 없습니다.",
+            "계정을 삭제해도 다음 정보는 남습니다: (1) 계정 삭제로 한도를 초기화하는 것을 막기 위한 당일 AI 사용 횟수와 분당 요청 기록(다음 UTC 자정 직후 자동 삭제), (2) 사용자 식별자가 없는 집계, (3) 계정과 연결되지 않은 IP 기반 요청 기록, (4) 다른 사용자가 이미 복제한 공개 공유의 사본.",
           ],
         },
         {
@@ -246,7 +258,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 원문 미보관·미캐싱·출처 링크 원칙",
           paragraphs: [
             "추출한 웹페이지 HTML은 서버 메모리에서 간결한 요약을 생성한 직후 즉시 폐기하며, 원문 HTML을 DB나 공용 엣지 캐시에 저장·재배포하지 않습니다.",
-            "저장된 모든 요약은 요청한 사용자 본인의 비공개 보관함에만 격리되며, 원문 출처 페이지로의 직접 링크를 유지합니다.",
+            "저장된 항목은 요청한 사용자의 비공개 보관함에 보관되며, 원문 출처 페이지로의 직접 링크를 유지합니다. 사용자가 공개 공유를 켜면 링크를 아는 누구나 제목, 링크, 썸네일, 태그, 요약을 볼 수 있지만 원문 HTML은 공개되지 않습니다.",
           ],
         },
         {
@@ -271,7 +283,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. サービス概要",
           paragraphs: [
             "Oh My Scrap は、ウェブリンクや YouTube URL を保存し、AI による構造化要約・タグ整理・個人メモ・アーカイブ検索を提供する個人向け知識アーカイブサービスです。",
-            "本サービスは動画やウェブページのダウンロード、複製、再配布を行うものではなく、保存された項目は元ページへの個人ブックマークとして管理されます。",
+            "本サービスは動画やウェブページのダウンロード、複製、再配布を行うツールではありません。保存された項目は元ページにリンクする個人のブックマークであり、ユーザーが公開共有をオンにしたスペースだけが、リンクを通じて他の人に公開されます。",
           ],
         },
         {
@@ -284,7 +296,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI 生成コンテンツに関する免責",
           paragraphs: [
-            "要約、タグ、コンテンツ種別判定、および Ask AI の回答は、抽出された本文・公式動画メタデータや説明文・動画ストリームをもとに Google Gemini AI によって自動生成されます。",
+            "要約、タグ、コンテンツ種別判定、AI インサイト、および AI の回答は、抽出された本文、ユーザーが追加したスクリーンショット、保存済みの要約やメモ、公式動画メタデータや説明文、または動画ストリームをもとに Google Gemini AI によって自動生成されます。",
             "AI の出力には誤りや欠落が含まれる場合があるため、重要な判断の際は必ず元ページをご確認ください。",
           ],
         },
@@ -298,13 +310,14 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "5. 禁止事項",
           paragraphs: [
-            "自動化スクリプトによる AI クォータの悪用、レート制限や認証チェックの回避、不正アクセス試行などの行為は禁止します。",
+            "自動化スクリプトによる AI クォータの悪用、レート制限や認証チェックの回避、内部システムの探索、他のユーザーのデータへの不正アクセスの試みは禁止します。",
+            "不正利用や自動収集が確認されたアカウントは、事前の通知なく利用を停止または削除する場合があります。",
           ],
         },
         {
           heading: "6. アカウント削除と解約",
           paragraphs: [
-            "アプリ内のプロフィール設定からいつでもアカウントと保存データ一式を即時削除できます。",
+            "アプリ内のプロフィール設定から、いつでもアカウントを削除できます。削除すると、スクラップ、スペース、AI インサイト、共有リンク、プロフィール、ログインアカウントが削除されます。ただし、上限のリセットを防ぐために短期間保管する当日の AI 利用記録など、一部の記録は残ります。詳しくはプライバシーポリシーの第 4 項をご覧ください。",
             "今後 App Store または Google Play の定期購読を利用される場合、アプリ内でのアカウント削除のみではストア課金は自動解約されませんので、各ストアのサブスクリプション設定からお手続きください。",
           ],
         },
@@ -324,29 +337,36 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "1. 収集する情報",
           paragraphs: [
-            "アカウント情報: Google ログイン時に Firebase ユーザー ID (UID)、メールアドレス、表示名を取得します。",
+            "アカウント情報: Google ログイン時に Firebase ユーザー ID (UID)、メールアドレス、表示名を取得します。運営者がユーザーを確認しプランを管理できるよう、UID、メールアドレス、利用プラン、最終アクセス日時をサーバーのユーザー一覧に保管します。",
             "プロフィール・設定情報: 表示名、任意のプロフィール画像（圧縮後の Data URL）、言語設定、AI 分析のオン/オフ設定。",
-            "アーカイブデータ: 保存した URL、タイトル・サムネイル、AI 要約、タグ、個人メモ、ピン留め・既読状態、レシピチェックリスト。",
+            "アーカイブデータ: 保存した URL、タイトル・サムネイル、追加したスクリーンショットの縮小画像、AI 要約、タグ、個人メモ、ピン留め・既読状態、レシピチェックリスト、スペース、保存した AI インサイト。",
+            "利用記録: アプリの起動、保存、検索、AI 機能、共有などの機能の利用を記録します。ユーザーごとの記録には日付、利用した機能、プラン、利用回数が含まれ、UID を変換（ハッシュ化）した値で区別して保管します。検索語、保存した内容、URL は含みません。",
+            "不正利用防止のためのリクエスト記録: 過剰なリクエストを制限するため、ユーザーごと、および IP アドレスを変換（ハッシュ化）した値ごとにリクエスト時刻を記録します。IP ベースの記録は、ログインせずに公開共有ページを閲覧する人にも適用されます。",
           ],
         },
         {
           heading: "2. 第三者 AI 処理 (Google Gemini API) について",
           paragraphs: [
-            "AI 分析または Ask AI を利用する場合、抽出されたウェブページ本文、YouTube URL または公式動画メタデータ・説明文、関連スクラップの抜粋、および質問内容が Cloudflare Workers プロキシ (api.ohmyscrap.app) を経由して Google Gemini API へ送信されます。",
-            "スクラップ追加・再分析ダイアログで AI を OFF にすると、Gemini API へ本文を送信せず基本情報のみを保存できます。",
+            "AI 機能を利用すると、リクエストに必要な内容が Cloudflare Workers プロキシ (api.ohmyscrap.app) を経由して Google Gemini API に送信され、結果の生成に使われます。機能に応じて、ウェブページ本文、アプリにリンクを共有したときに一緒に渡された文章、追加したスクリーンショット画像、YouTube URL または公式動画メタデータ・説明文、保存済みスクラップのタイトル・URL・タグ・要約、スペースの名前と説明、質問・指示の内容と直近の会話が含まれます。",
+            "次の場合は個人メモも送信されます: AI 分析をオンにしてメモ付きでスクリーンショットを保存するとき、アーカイブに質問するとき、スクラップについて AI と会話するとき、未分類のスクラップを AI で自動整理するとき、スペースの AI インサイトを作成するとき。対象のスクラップに書いたメモの全部または一部が送信される場合があります。",
+            "スクラップ追加・再分析ダイアログで AI を OFF にすると、その項目は基本情報のみで保存され、内容は Gemini に送信されません。このスイッチは質問、会話、自動整理、AI インサイトには適用されず、これらの機能は実行するたびに内容を送信します。",
           ],
         },
         {
           heading: "3. 保管場所とセキュリティ",
           paragraphs: [
-            "認証は Firebase Authentication、データ保存は本人限定アクセスルールを備えた Cloud Firestore (asia-northeast3) を使用しています。",
-            "取得したウェブページ HTML は要約生成後にサーバーメモリから即時破棄され、永続保存や共有エッジキャッシュへの保管は行いません（サイトごとの robots.txt ポリシー、短期ブロック状態、および UID 単位の日次 AI 利用回数のみ保持します）。",
+            "認証は Firebase Authentication で行います。ユーザー設定、スクラップ、スペース、AI インサイトは、アプリで本人だけが読み取れるアクセスルールを適用した Cloud Firestore (asia-northeast3) に保存されます。ただし、ご自身で公開共有した内容は例外です。",
+            "公開共有: スペースの共有をオンにすると、リンクを知っている人は誰でもログインせずに閲覧できます。共有ページには、共有した時点または最後に更新した時点のコピーが表示され、スペースの名前と説明、各項目のタイトル・リンク・サムネイル・タグ・要約が含まれます。選択した AI インサイトと、含めることを選んだ個人メモも公開され、表示名はオフにしない限り公開されます。AI インサイトにはメモの内容が含まれる場合があります。スクリーンショットのスクラップは含まれません。共有を停止するとリンクは開けなくなりますが、他のユーザーがすでに自分のアーカイブに複製したコピーは残ります。",
+            "取得したウェブページ HTML はメモリ上で処理し、要約の生成後に破棄します。永続保存や共有エッジキャッシュへの保管は行いません。リンク、メモ、スクリーンショットを含む保存リクエストは、処理が終わるか、中断されたリクエストが整理されるまでの間だけサーバーに保管します。このほか、サイトごとの robots.txt ポリシー、短期ブロック状態、ユーザーごとの日次 AI 利用回数、および第 1 項で説明したユーザー一覧、利用記録、リクエスト記録を保管します。",
           ],
         },
         {
-          heading: "4. 保持期間と即時削除",
+          heading: "4. 保持期間とアカウント削除",
           paragraphs: [
-            "データはアカウントが有効な間保持されます。プロフィール画面の「アカウント削除」を実行すると、再認証後にすべてのスクラップ、ユーザー設定、クォータ記録および認証アカウントが即時に完全削除されます。",
+            "保存データ、プロフィール、ユーザー一覧の情報は、アカウントが有効な間保管します。個々のスクラップはいつでも削除できます。",
+            "ユーザーごとの日次利用記録は 90 日間保管します。再訪を測定するための初回利用日や直近の利用日などの記録は、400 日間利用がなければ削除します。ユーザー識別子を含まない集計は期限を設けずに保管します。7 日を過ぎた日次 AI 利用回数は、次に AI を利用したときに削除されます。1 分を過ぎた IP ベースのリクエスト記録は、同じ IP アドレスから次のリクエストが届いたときに削除されるため、その後のリクエストがなければより長く残る場合があります。",
+            "プロフィール画面の「アカウント削除」を実行して本人確認を終えると、スクラップ、スペース、AI インサイト、公開共有リンク、ユーザー一覧の情報、ユーザーごとの利用記録、プロフィール、ログインアカウントを削除します。サーバーの記録を削除できない場合はアカウント削除が中断され、アプリから再試行できます。それまでに削除されたスクラップなどのデータは復元できません。",
+            "アカウントを削除しても、次の情報は残ります: (1) アカウント削除による上限のリセットを防ぐための当日の AI 利用回数と分単位のリクエスト記録（次の UTC 午前 0 時の直後に自動削除）、(2) ユーザー識別子を含まない集計、(3) アカウントに紐づかない IP ベースのリクエスト記録、(4) 他のユーザーがすでに複製した公開共有のコピー。",
           ],
         },
         {
@@ -373,7 +393,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 原文非保持・非キャッシュ・出典リンク原則",
           paragraphs: [
             "取得したウェブページの HTML はサーバーメモリ上で構造化要約を作成した直後に破棄され、DB や共有エッジキャッシュに保存・再配布されることはありません。",
-            "生成された要約はユーザー本人の非公開アカウント内にのみ保存され、常に元記事への直接リンクを保持します。",
+            "保存された項目はリクエストしたユーザーの非公開アカウントに保管され、元記事への直接リンクを保持します。ユーザーが公開共有をオンにすると、リンクを知っている人は誰でもタイトル、リンク、サムネイル、タグ、要約を閲覧できますが、元の HTML は公開されません。",
           ],
         },
         {
@@ -398,7 +418,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. 服务说明",
           paragraphs: [
             "Oh My Scrap 是一款个人网页书签与 AI 知识归档应用，支持保存网页链接和 YouTube 视频链接、生成结构化摘要、管理标签、记录个人笔记以及检索收藏内容。",
-            "本服务并非视频或网页文件下载、复制或再分发工具，所有收藏条目仅作为指向原始来源的个人书签保存。",
+            "本服务并非视频或网页文件下载、复制或再分发工具。收藏条目是指向原始来源的个人书签，只有您开启公开分享的空间才能被他人通过链接查看。",
           ],
         },
         {
@@ -411,7 +431,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. AI 生成内容免责声明",
           paragraphs: [
-            "摘要、标签、内容分类及 Ask AI 回答均由 Google Gemini AI 基于提取的网页正文、官方视频元数据与简介或视频流自动生成。",
+            "摘要、标签、内容分类、AI 洞察及 AI 回答均由 Google Gemini AI 基于提取的网页正文、您添加的截图、已保存的摘要和笔记、官方视频元数据与简介或视频流自动生成。",
             "AI 输出可能存在不准确或遗漏之处，在做出重要决策前请务必核对原始页面。",
           ],
         },
@@ -426,12 +446,13 @@ const LEGAL_DOCUMENTS = {
           heading: "5. 禁止行为",
           paragraphs: [
             "禁止使用自动化脚本刷取 AI 配额、绕过速率限制或身份验证、探测后台基础设施或未经授权访问他人数据。",
+            "对于存在滥用或自动化抓取行为的账号，我们可能在不事先通知的情况下暂停或终止其使用。",
           ],
         },
         {
           heading: "6. 账号注销与数据删除",
           paragraphs: [
-            "您可随时在应用内“个人资料”设置中执行账号注销，确认后系统将立即永久删除您的所有收藏、个人设置与配额记录。",
+            "您可随时在应用内“个人资料”设置中删除账号。删除后，您的收藏、空间、AI 洞察、分享链接、个人资料和登录账号都会被删除。但为防止重置限额而短暂保留的当日 AI 用量等部分记录仍会保留。详情请参阅隐私政策第 4 条。",
             "如后续通过 Apple App Store 或 Google Play 开通自动续费订阅，仅删除应用账号不会自动取消商店扣费，您需在对应应用商店的订阅设置中手动取消。",
           ],
         },
@@ -451,29 +472,36 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "1. 我们收集的信息",
           paragraphs: [
-            "账号信息：使用 Google 登录时，我们会获取您的 Firebase 用户 ID (UID)、电子邮箱及默认显示名称。",
+            "账号信息：使用 Google 登录时，我们会获取您的 Firebase 用户 ID (UID)、电子邮箱及默认显示名称。为便于运营者查询用户和管理方案，我们会在服务器的用户列表中保存您的 UID、电子邮箱、使用方案和最近访问时间。",
             "个人资料与偏好：显示名称、可选上传的头像（裁剪压缩后的 Data URL）、界面语言及 AI 开关设置。",
-            "收藏数据：您保存的 URL、抓取的标题与缩略图、AI 摘要、标签、个人笔记、置顶/已读状态以及食谱清单勾选状态。",
+            "收藏数据：您保存的 URL、抓取的标题与缩略图、您添加的截图的缩小图像、AI 摘要、标签、个人笔记、置顶/已读状态、食谱清单勾选状态、空间以及保存的 AI 洞察。",
+            "使用记录：我们会记录打开应用、保存、搜索、AI 功能、分享等功能的使用情况。按用户保存的记录包含日期、所用功能、方案和使用次数，并以 UID 转换（哈希）后的值加以区分。其中不包含搜索词、收藏内容或 URL。",
+            "用于防止滥用的请求记录：为限制过量请求，我们会按用户以及按 IP 地址转换（哈希）后的值记录请求时间。基于 IP 的记录也适用于未登录而查看公开分享页面的人。",
           ],
         },
         {
           heading: "2. 第三方 AI 处理说明 (Google Gemini API)",
           paragraphs: [
-            "当您使用 AI 摘要分析或 Ask AI 功能时，提取的网页正文、YouTube 链接或官方视频元数据与简介、相关收藏摘要片段及您的提问将通过 Cloudflare Workers 代理 (api.ohmyscrap.app) 安全发送至 Google Gemini API，仅用于生成您请求的摘要或回答。",
-            "您可随时在添加或重新分析弹窗中关闭 AI 开关，仅保存基础链接信息而不向 Gemini AI 发送内容。",
+            "当您使用 AI 功能时，请求所需的内容会通过 Cloudflare Workers 代理 (api.ohmyscrap.app) 发送至 Google Gemini API，用于生成结果。根据功能不同，内容包括网页正文、向应用分享链接时一并传入的文字、您添加的截图图像、YouTube 链接或官方视频元数据与简介、已保存收藏的标题、URL、标签和摘要、空间名称与说明，以及您的提问、指示和最近的对话。",
+            "在以下情况下，个人笔记也会被发送：开启 AI 分析并连同笔记保存截图时、向收藏提问时、就某条收藏与 AI 对话时、用 AI 自动整理未分类收藏时，以及为空间生成 AI 洞察时。相关收藏中的笔记可能会全部或部分发送。",
+            "在添加或重新分析弹窗中关闭 AI 开关后，该条目仅保存基本信息，其内容不会发送至 Gemini。此开关不适用于提问、对话、自动整理和 AI 洞察，这些功能每次运行时都会发送内容。",
           ],
         },
         {
           heading: "3. 数据存储与安全",
           paragraphs: [
-            "身份认证由 Firebase Authentication 提供，您的设置与收藏数据保存在受严格仅限本人访问规则保护的 Cloud Firestore（asia-northeast3 区域）中。",
-            "抓取的网页原文 HTML 在内存中生成摘要后即刻销毁，不会持久存储或写入公共边缘缓存（系统仅保留站点 robots.txt 策略、短期拦截状态及按 UID 统计的每日 AI 用量计数）。",
+            "身份认证由 Firebase Authentication 提供。您的设置、收藏、空间和 AI 洞察保存在 Cloud Firestore（asia-northeast3 区域）中，访问规则仅允许您本人通过应用读取。您自行公开分享的内容除外。",
+            "公开分享：开启空间分享后，任何知道链接的人无需登录即可查看。分享页面显示的是您分享时或最近一次更新时的副本，包括空间名称与说明，以及每个条目的标题、链接、缩略图、标签和摘要。您选择的 AI 洞察以及您选择包含的个人笔记也会公开；除非您关闭，否则显示名称也会公开。AI 洞察中可能含有来自笔记的内容。截图收藏不包含在内。停止分享后链接将无法打开，但其他用户已复制到自己收藏中的副本仍会保留。",
+            "抓取的网页原文 HTML 在内存中处理，生成摘要后即销毁，不会永久存储或写入公共边缘缓存。包含链接、笔记和截图的保存请求仅在处理完成或中断的请求被清理之前保留在服务器上。此外，我们还会保留站点 robots.txt 策略、短期拦截状态、按用户统计的每日 AI 使用次数，以及第 1 条所述的用户列表、使用记录和请求记录。",
           ],
         },
         {
-          heading: "4. 数据保留与即时删除",
+          heading: "4. 数据保留与账号删除",
           paragraphs: [
-            "我们仅在您的账号有效期间保留相关数据。您可随时删除单条收藏，或在“编辑个人资料 → 删除账号”中完成重新验证后立即永久删除全部收藏、用户文档、配额计数及认证账号。",
+            "在您的账号有效期间，我们会保留您的收藏数据、个人资料和用户列表信息。您可随时删除单条收藏。",
+            "按用户统计的每日使用记录保留 90 天。用于衡量回访情况的首次和最近使用日期等记录，在连续 400 天未使用后删除。不含用户标识的汇总数据不设保留期限。超过 7 天的每日 AI 使用次数会在您下次使用 AI 时删除。超过 1 分钟的基于 IP 的请求记录会在同一 IP 地址的下一次请求到达时删除，因此如果没有后续请求，可能会保留更长时间。",
+            "在“编辑个人资料 → 删除账号”中完成身份验证后，我们会删除您的收藏、空间、AI 洞察、公开分享链接、用户列表信息、按用户保存的使用记录、个人资料和登录账号。如果无法清除服务器记录，账号删除将中止，您可以在应用中重试。此前已删除的收藏等数据无法恢复。",
+            "删除账号后，以下信息仍会保留：(1) 为防止通过删除账号重置限额而保留的当日 AI 使用次数和每分钟请求记录（在下一个 UTC 零点后不久自动删除）；(2) 不含用户标识的汇总数据；(3) 未与账号关联的基于 IP 的请求记录；(4) 其他用户已复制的公开分享副本。",
           ],
         },
         {
@@ -500,7 +528,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 原文不留存、不缓存与来源链接原则",
           paragraphs: [
             "提取的网页 HTML 仅在服务端内存中用于生成简洁的结构化摘要，随后立即销毁，绝不保存或写入公共边缘缓存，也不对外再分发。",
-            "每条收藏均严格隔离在请求用户本人账号内，并保留直达原始页面的来源链接。",
+            "收藏条目保存在请求用户的私密账号中，并保留直达原始页面的来源链接。如果用户开启公开分享，任何知道链接的人都可以查看标题、链接、缩略图、标签和摘要，但不会公开原文 HTML。",
           ],
         },
         {
