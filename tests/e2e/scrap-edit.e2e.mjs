@@ -165,3 +165,47 @@ for (const { name, options } of viewports) {
     }
   });
 }
+
+test("로그아웃하면 로그인 화면으로 돌아가고 브라우저 사본이 지워진다", { timeout: 60_000 }, async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    locale: "ko-KR",
+    serviceWorkers: "block",
+  });
+  t.after(() => context.close());
+  context.setDefaultTimeout(20_000);
+  await context.route(`${WORKER_URL}/**`, (route) =>
+    route.fulfill({ status: 503, json: { error: "e2e" } })
+  );
+  const page = await context.newPage();
+  try {
+    const email = "signout@example.com";
+    await signIn(page, email);
+    await createScrap("e2e-signout", await findUid(email));
+    await page.locator("#scrap-item-e2e-signout").waitFor();
+
+    // 새로고침해도 로그인과 목록이 유지되어야 합니다.
+    await page.reload();
+    await page.locator("#scrap-item-e2e-signout").waitFor();
+
+    await page.locator(".desktop-profile-btn").click();
+    await page.locator(".profile-dialog-box, .dialog-box").getByTitle("로그아웃").click();
+    await page.locator(".login-google-btn").waitFor();
+    await page.waitForFunction(
+      () =>
+        localStorage.getItem("oms_cache_epoch") === "1" &&
+        localStorage.getItem("oms_cache_purge_required") === null
+    );
+    await page.reload();
+    await page.locator(".login-google-btn").waitFor();
+    const leftovers = await page.evaluate(() =>
+      Object.keys(localStorage).filter(
+        (key) => key.startsWith("oms_scrap_sync_v1:") || key === "oms_cache_has_user"
+      )
+    );
+    assert.deepEqual(leftovers, []);
+  } catch (error) {
+    await page.screenshot({ path: `${SHOT_DIR}/signout-failure.png` }).catch(() => {});
+    throw error;
+  }
+});
