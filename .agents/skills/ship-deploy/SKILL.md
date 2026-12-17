@@ -1,9 +1,9 @@
 ---
-name: ship
-description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. ship, /ship, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
+name: ship-deploy
+description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. ship-deploy, /ship-deploy, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
 ---
 
-# 일괄 출하 파이프라인 (`ship`: Commit → Sync Branches → Deploy)
+# 일괄 출하 파이프라인 (`ship-deploy`: Commit → Sync Branches → Deploy)
 
 로컬 변경사항 커밋부터 브랜치 수렴 동기화(`main`), 사전 검증 및 운영 배포까지 3단계를 순서대로 안전하게 연결해 실행하는 프로젝트 로컬 오케스트레이션 스킬입니다.
 
@@ -20,9 +20,9 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 
 | 모드 | 트리거 예시 | 동작 방식 |
 | --- | --- | --- |
-| **기본 모드** | `/ship`, `ship` | 각 단계에서 드라이런·미리보기 결과를 제시하고 명시적 승인(`ask_question` 또는 대화 답변) 후 진행 |
-| **자동 실행 모드** | `/ship -f`, `/ship -y`, `/ship --yes`, "바로 출하해줘" | 3단계 모두 대화형 승인 없이 순차 자동 실행 (`commit -f` → `sync-branches -y` → `deploy -f`)<br>※ 단, 드라이런 사전 진단 및 안전장치(충돌·`main` 오염·린트/빌드 실패 차단)는 동일하게 강제 |
-| **드라이런 모드** | `/ship -n`, `/ship --dry-run` | 실제 커밋·병합·배포 없이 3단계 예정 작업(초안 커밋 메시지, `sync-branches.mjs --dry-run`, `npm run deploy:dry`)만 시뮬레이션해 요약 보고 |
+| **기본 모드** | `/ship-deploy`, `ship-deploy` | 각 단계에서 드라이런·미리보기 결과를 제시하고 명시적 승인(`ask_question` 또는 대화 답변) 후 진행 |
+| **자동 실행 모드** | `/ship-deploy -f`, `/ship-deploy -y`, `/ship-deploy --yes`, "바로 출하해줘" | 3단계 모두 대화형 승인 없이 순차 자동 실행 (`commit -f` → `sync-branches -y` → `deploy -f`)<br>※ 단, 드라이런 사전 진단 및 안전장치(충돌·`main` 오염·린트/빌드 실패 차단)는 동일하게 강제 |
+| **드라이런 모드** | `/ship-deploy -n`, `/ship-deploy --dry-run` | 실제 커밋·병합·배포 없이 3단계 예정 작업(초안 커밋 메시지, `sync-branches.mjs --dry-run`, `npm run deploy:dry`)만 시뮬레이션해 요약 보고 |
 
 ---
 
