@@ -10,20 +10,17 @@ import {
   updateProfile as updateAuthProfile,
 } from "firebase/auth";
 import {
-  collection,
   deleteDoc,
   doc,
-  getDocs,
-  limit,
   onSnapshot,
-  query,
   setDoc,
-  where,
-  writeBatch,
 } from "firebase/firestore";
-import { normalizeLanguage, SUPPORTED_LANGUAGES } from "../i18n/translations";
+import { normalizeLanguage, resolveInitialLanguage, SUPPORTED_LANGUAGES } from "../i18n/translations";
 import { isValidProfilePhotoDataUrl, PROFILE_DISPLAY_NAME_MAX_LENGTH } from "../utils/profileImage";
 import { deleteAccountQuota, fetchAiQuota } from "../services/gemini";
+import { deleteOwnedDocuments, runAccountDeletion } from "../services/accountDeletion";
+import { createUserSettingsIfMissing, decideUserSettingsAction } from "../services/userSettings";
+import { resolveCuratorName } from "../utils/curatorName";
 import { clearTelemetryQueue, setTelemetryAuthToken, trackEvent } from "../services/telemetry";
 import { clearAllScrapChatSessions } from "../utils/scrapChatSession";
 
@@ -32,7 +29,7 @@ const SHARE_STORAGE_KEY = "oms_pending_share_url";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
 const SCRAP_SYNC_STORAGE_PREFIX = "oms_scrap_sync_v1:";
 const APP_OPENED_STORAGE_PREFIX = "oms_last_app_opened_day:";
-const DELETE_BATCH_LIMIT = 400;
+const SETTINGS_LOADING_TIMEOUT_MS = 5000;
 
 const clearAppOpenedMeta = (uid) => {
   if (typeof window === "undefined" || !uid) return;
@@ -52,13 +49,17 @@ const clearScrapSyncMeta = (uid) => {
   }
 };
 
-const readCachedLanguage = () => {
+// 저장된 선택이 없으면 브라우저 언어를 따릅니다. 감지한 언어는 사용자의 선택이 아니므로 저장하지 않습니다.
+const readInitialLanguage = () => {
   if (typeof window === "undefined") return "en";
+  let stored = null;
   try {
-    return normalizeLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
+    stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
   } catch {
-    return "en";
+    // storage unavailable: fall back to the browser language
   }
+  const { languages, language } = window.navigator;
+  return resolveInitialLanguage(stored, languages?.length ? languages : [language]);
 };
 
 const writeCachedLanguage = (lang) => {
@@ -78,7 +79,7 @@ export const useAuth = () => useContext(AuthContext);
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [cachedLanguage, setCachedLanguage] = useState(() => readCachedLanguage());
+  const [cachedLanguage, setCachedLanguage] = useState(() => readInitialLanguage());
   const [aiQuota, setAiQuota] = useState(null);
   const unsubscribeSettingsRef = useRef(null);
   const isDeletingAccountRef = useRef(false);
@@ -131,6 +132,72 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
+  // Firestore에서 유저 설정 실시간 감시 (언어 등)
+  const subscribeUserSettings = useCallback((uid) => {
+    unsubscribeSettingsRef.current?.();
+
+    let seenBefore = false;
+    let creating = false;
+    let lastSerialized = null;
+    const applySettings = (settings) =>
+      setUser((prev) => (prev?.uid === uid ? { ...prev, settings } : prev));
+
+    // 연결이 느려 첫 스냅샷이 늦어져도 로딩 화면에 머물지 않게 합니다.
+    const loadingTimer = setTimeout(() => setLoading(false), SETTINGS_LOADING_TIMEOUT_MS);
+    const finishLoading = () => {
+      clearTimeout(loadingTimer);
+      setLoading(false);
+    };
+
+    const unsubscribe = onSnapshot(
+      doc(db, "users", uid),
+      // 캐시의 "문서 없음"이 서버에서 확정되는 시점도 받아야 신규 계정을 생성할 수 있습니다.
+      { includeMetadataChanges: true },
+      (docSnap) => {
+        if (isDeletingAccountRef.current) return;
+        const action = decideUserSettingsAction({
+          exists: docSnap.exists(),
+          fromCache: docSnap.metadata.fromCache,
+          seenBefore,
+        });
+        if (action === "apply") {
+          seenBefore = true;
+          const data = docSnap.data();
+          const serialized = JSON.stringify(data);
+          if (serialized !== lastSerialized) {
+            lastSerialized = serialized;
+            if (SUPPORTED_LANGUAGES.includes(data?.language)) {
+              writeCachedLanguage(data.language);
+              setCachedLanguage(data.language);
+            }
+            applySettings(data);
+          }
+        } else if (action === "create" && !creating) {
+          creating = true;
+          const initialSettings = { language: readInitialLanguage(), useAi: false };
+          applySettings(initialSettings);
+          createUserSettingsIfMissing(db, uid, initialSettings)
+            .catch((error) => {
+              console.error("Failed to create user settings:", error);
+            })
+            .finally(() => {
+              creating = false;
+            });
+        }
+        finishLoading();
+      },
+      (error) => {
+        console.error("Failed to subscribe user settings:", error);
+        finishLoading();
+      }
+    );
+
+    unsubscribeSettingsRef.current = () => {
+      clearTimeout(loadingTimer);
+      unsubscribe();
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const unsubscribeAuth = onAuthStateChanged(auth, async (authUser) => {
@@ -170,32 +237,7 @@ export const AuthProvider = ({ children }) => {
           })
           .catch(() => {});
 
-        // Firestore에서 유저 설정 실시간 감시 (언어 등)
-        const userDocRef = doc(db, "users", authUser.uid);
-        unsubscribeSettingsRef.current = onSnapshot(
-          userDocRef,
-          (docSnap) => {
-            if (isDeletingAccountRef.current) return;
-            if (docSnap.exists()) {
-              const data = docSnap.data();
-              if (SUPPORTED_LANGUAGES.includes(data?.language)) {
-                writeCachedLanguage(data.language);
-                setCachedLanguage(data.language);
-              }
-              setUser((prev) => (prev ? { ...prev, settings: data } : prev));
-            } else {
-              // 초기 설정 생성 (캐시된 언어 우선, 기본값: 영어)
-              const initialSettings = { language: readCachedLanguage(), useAi: false };
-              setDoc(userDocRef, initialSettings);
-              setUser((prev) => (prev ? { ...prev, settings: initialSettings } : prev));
-            }
-            setLoading(false);
-          },
-          (error) => {
-            console.error("Failed to subscribe user settings:", error);
-            setLoading(false);
-          }
-        );
+        subscribeUserSettings(authUser.uid);
       } else {
         setUser(null);
         setAiQuota(null);
@@ -215,7 +257,7 @@ export const AuthProvider = ({ children }) => {
         unsubscribeSettingsRef.current = undefined;
       }
     };
-  }, []);
+  }, [subscribeUserSettings]);
 
   const preferredLanguage = normalizeLanguage(user?.settings?.language || cachedLanguage);
 
@@ -367,71 +409,44 @@ export const AuthProvider = ({ children }) => {
       unsubscribeSettingsRef.current = undefined;
     }
 
+    const uid = currentUser.uid;
+    let profileDeleted = false;
     try {
       onProgress?.("deletingData");
-      const uid = currentUser.uid;
-      while (true) {
-        const snap = await getDocs(
-          query(collection(db, "scraps"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
-        );
-        if (snap.empty) break;
-        const batch = writeBatch(db);
-        snap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-
-      while (true) {
-        const spaceSnap = await getDocs(
-          query(collection(db, "spaces"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
-        );
-        if (spaceSnap.empty) break;
-        const batch = writeBatch(db);
-        spaceSnap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-
-      while (true) {
-        const artifactSnap = await getDocs(
-          query(collection(db, "spaceArtifacts"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
-        );
-        if (artifactSnap.empty) break;
-        const batch = writeBatch(db);
-        artifactSnap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-
-      while (true) {
-        const sharedSnap = await getDocs(
-          query(collection(db, "sharedSpaces"), where("userId", "==", uid), limit(DELETE_BATCH_LIMIT))
-        );
-        if (sharedSnap.empty) break;
-        const batch = writeBatch(db);
-        sharedSnap.docs.forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-
-      clearTelemetryQueue();
-      clearAppOpenedMeta(uid);
-      lastAppOpenedDayRef.current = { uid: "", day: "" };
-
-      await deleteAccountQuota();
-      await deleteDoc(doc(db, "users", uid));
-
-      try {
-        sessionStorage.removeItem(SHARE_STORAGE_KEY);
-        sessionStorage.removeItem("oms_pending_clone_share_id");
-        localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
-        clearScrapSyncMeta(uid);
-        clearAppOpenedMeta(uid);
-        clearAllScrapChatSessions();
-        clearTelemetryQueue();
-      } catch {
-        // ignore storage failures
-      }
-
-      onProgress?.("deletingAccount");
-      await deleteUser(currentUser);
+      await runAccountDeletion({
+        deleteDocuments: () => deleteOwnedDocuments(db, uid),
+        cleanupServer: async () => {
+          clearTelemetryQueue();
+          clearAppOpenedMeta(uid);
+          lastAppOpenedDayRef.current = { uid: "", day: "" };
+          await deleteAccountQuota();
+        },
+        deleteProfile: async () => {
+          await deleteDoc(doc(db, "users", uid));
+          profileDeleted = true;
+          try {
+            sessionStorage.removeItem(SHARE_STORAGE_KEY);
+            sessionStorage.removeItem("oms_pending_clone_share_id");
+            localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
+            clearScrapSyncMeta(uid);
+            clearAppOpenedMeta(uid);
+            clearAllScrapChatSessions();
+            clearTelemetryQueue();
+          } catch {
+            // ignore storage failures
+          }
+          onProgress?.("deletingAccount");
+        },
+        deleteAuthUser: () => deleteUser(currentUser),
+      });
       setAiQuota(null);
+    } catch (error) {
+      // 이미 삭제한 스크랩이 로컬 캐시 목록으로 남지 않도록 다음 실행에서 전체 동기화합니다.
+      clearScrapSyncMeta(uid);
+      if (!profileDeleted && auth.currentUser?.uid === uid) {
+        subscribeUserSettings(uid);
+      }
+      throw error;
     } finally {
       isDeletingAccountRef.current = false;
     }
@@ -445,6 +460,12 @@ export const AuthProvider = ({ children }) => {
 
   const profile = {
     displayName: profileDisplayName,
+    // 공개 공유용 이름. displayName과 달리 이메일로 대체하지 않습니다.
+    curatorName: resolveCuratorName({
+      settingsName: user?.settings?.displayName,
+      authName: user?.displayName,
+      email: user?.email,
+    }),
     photoDataUrl: isValidProfilePhotoDataUrl(user?.settings?.photoDataUrl)
       ? user.settings.photoDataUrl
       : null,

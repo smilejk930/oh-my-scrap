@@ -105,21 +105,15 @@ export const filterShareableScraps = (scraps = []) => {
 
 /**
  * Firestore `sharedSpaces/{shareId}` 규칙과 프라이버시 기본값(개인 메모 기본 제외, 이미지 URL만 허용)에 맞는 스냅샷을 구성합니다.
+ * 누구나 읽는 문서이므로 소유자 식별 정보(`userId`, `sourceSpaceId`)는 넣지 않습니다.
  */
 export const buildSharedSpaceSnapshot = ({
-  userId,
   space,
   scraps = [],
   artifacts = [],
   curatorName = null,
   includeNotes = false,
 }) => {
-  const cleanUserId = typeof userId === "string" ? userId.trim().slice(0, 128) : "";
-  const cleanSpaceId = typeof space?.id === "string" ? space.id.trim().slice(0, 128) : "";
-  if (!cleanUserId || !cleanSpaceId) {
-    throw new Error("User ID and Space ID are required");
-  }
-
   const rawTitle = typeof space?.name === "string" ? space.name.replace(/\s+/g, " ").trim() : "";
   const title = (rawTitle || "Shared Space").slice(0, 80);
   const description =
@@ -187,8 +181,6 @@ export const buildSharedSpaceSnapshot = ({
   }
 
   return {
-    userId: cleanUserId,
-    sourceSpaceId: cleanSpaceId,
     title,
     description,
     icon,

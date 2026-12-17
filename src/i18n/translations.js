@@ -7,12 +7,25 @@ export const LANGUAGE_OPTIONS = [
   { code: "ja", label: "日本語" },
 ];
 
-export const normalizeLanguage = (lang) => {
-  if (typeof lang !== "string") return "en";
-  const lower = lang.trim().toLowerCase();
-  if (lower === "ja" || lower.startsWith("ja-")) return "ja";
-  if (lower === "ko" || lower.startsWith("ko-")) return "ko";
-  if (lower === "zh" || lower.startsWith("zh-")) return "zh";
+/**
+ * 지역 코드(`ko-KR`, `zh-TW`)를 포함한 언어 태그를 지원 언어로 변환합니다. 지원하지 않으면 null입니다.
+ */
+export const matchSupportedLanguage = (lang) => {
+  if (typeof lang !== "string") return null;
+  const primary = lang.trim().toLowerCase().split("-")[0];
+  return SUPPORTED_LANGUAGES.includes(primary) ? primary : null;
+};
+
+export const normalizeLanguage = (lang) => matchSupportedLanguage(lang) || "en";
+
+/**
+ * 첫 화면 언어를 결정합니다: 저장된 선택 → 브라우저 선호 순서의 첫 지원 언어 → 영어.
+ */
+export const resolveInitialLanguage = (storedLanguage, browserLanguages = []) => {
+  for (const candidate of [storedLanguage, ...browserLanguages]) {
+    const matched = matchSupportedLanguage(candidate);
+    if (matched) return matched;
+  }
   return "en";
 };
 
@@ -309,13 +322,15 @@ export const TRANSLATIONS = {
     "account.dangerZoneTitle": "Account Deletion",
     "account.deleteTrigger": "Delete Account",
     "account.deleteHeading": "Permanently delete your account?",
-    "account.deleteWarningIntro": "This action cannot be undone. Deleting your account immediately removes:",
+    "account.deleteWarningIntro": "This action cannot be undone. Deleting your account removes:",
     "account.deleteWarningScraps": "All saved scraps ({{count}}) and personal notes",
-    "account.deleteWarningProfile": "Your profile, language settings, and daily AI quota records",
+    "account.deleteWarningProfile": "Your Spaces, AI Insights, share links, profile, and language settings",
     "account.deleteWarningAuth": "Your Firebase authentication link to Oh My Scrap",
+    "account.deleteRetentionNotice":
+      "Some records remain: today's AI usage is kept to prevent limits from being reset and is deleted automatically shortly after the next midnight UTC. Copies of your shared Spaces that others have already saved also remain. See Section 4 of the Privacy Policy for details.",
     "account.deleteSubscriptionNotice":
       "Note: If you have an active App Store or Google Play subscription, deleting your account does not automatically cancel store billing. Cancel recurring billing in your store settings.",
-    "account.deleteConfirmCheckbox": "I understand all saved data will be permanently deleted.",
+    "account.deleteConfirmCheckbox": "I understand the data listed above will be permanently deleted.",
     "account.deleteReauthNotice":
       "Clicking 'Permanently Delete Account' opens a Google re-authentication popup. Your account is deleted only after re-authentication is completed.",
     "account.deleteConfirmBtn": "Permanently Delete Account",
@@ -326,6 +341,7 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "Account verification was cancelled. No data was deleted.",
     "account.deleteErrorMismatch": "Please re-authenticate using the same Google account you are signed in with.",
     "account.deleteErrorGeneric": "Failed to delete account. Please try again.",
+    "account.deleteErrorCleanup": "Your saved data was deleted, but some server records could not be removed, so your account has not been deleted yet. Please try again to finish.",
 
     "legal.sectionTitle": "Legal & AI Notice",
     "legal.terms": "Terms of Service",
@@ -761,6 +777,7 @@ export const TRANSLATIONS = {
     "share.imagesExcluded": "{{count}} screenshot scraps are automatically excluded for privacy.",
     "share.curatorToggle": "Show curator display name",
     "share.curatorToggleDesc": "Display \"{{name}}\" as the curator on the public page.",
+    "share.curatorNoName": "Your profile has no name, so the page is shared without one. Add a name in your profile to show it.",
     "share.includeNotesToggle": "Include my personal notes",
     "share.includeNotesDesc": "Off by default to keep private notes hidden.",
     "share.artifactsHeading": "Include AI Insights ({{selected}} / {{max}})",
@@ -774,6 +791,7 @@ export const TRANSLATIONS = {
     "share.revokedToast": "Public sharing stopped.",
     "share.copiedToast": "Share link copied to clipboard.",
     "share.error": "Failed to update space sharing.",
+    "share.revokeError": "Could not stop sharing. The public link may still work. Please try again.",
     "publicSpace.cloneCta": "Clone to My Oh My Scrap",
     "publicSpace.cloneCtaSignedIn": "Clone Space to Archive",
     "publicSpace.notFoundTitle": "Shared Space Unavailable",
@@ -1087,13 +1105,15 @@ export const TRANSLATIONS = {
     "account.dangerZoneTitle": "アカウント削除",
     "account.deleteTrigger": "アカウントを削除",
     "account.deleteHeading": "本当にアカウントを削除しますか？",
-    "account.deleteWarningIntro": "この操作は取り消せません。削除を実行すると以下が即時に完全消去されます。",
+    "account.deleteWarningIntro": "この操作は取り消せません。アカウントを削除すると、以下が削除されます。",
     "account.deleteWarningScraps": "保存されたすべてのスクラップ（{{count}}件）とメモ",
-    "account.deleteWarningProfile": "プロフィール情報、言語設定、日次 AI 利用履歴",
+    "account.deleteWarningProfile": "スペース、AI インサイト、共有リンク、プロフィール、言語設定",
     "account.deleteWarningAuth": "Oh My Scrap の認証アカウント情報",
+    "account.deleteRetentionNotice":
+      "一部の記録は残ります。当日の AI 利用記録は上限のリセットを防ぐために保持され、次の UTC 午前 0 時の直後に自動削除されます。他のユーザーがすでに複製した共有スペースのコピーも残ります。詳しくはプライバシーポリシー第 4 条をご覧ください。",
     "account.deleteSubscriptionNotice":
       "ご注意: App Store または Google Play で定期購読をご利用中の場合、アカウントを削除してもストア課金は自動解約されません。各ストア設定から解約してください。",
-    "account.deleteConfirmCheckbox": "すべての保存データが完全に削除されることを理解しました。",
+    "account.deleteConfirmCheckbox": "上記のデータが完全に削除されることを理解しました。",
     "account.deleteReauthNotice":
       "「アカウントを完全に削除」を押すと Google アカウントの再認証画面が開き、再認証を完了した場合のみ削除が実行されます。",
     "account.deleteConfirmBtn": "アカウントを完全に削除",
@@ -1104,6 +1124,7 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "再認証がキャンセルされたため、アカウントは削除されませんでした。",
     "account.deleteErrorMismatch": "現在ログイン中の Google アカウントで再認証してください。",
     "account.deleteErrorGeneric": "アカウントの削除に失敗しました。もう一度お試しください。",
+    "account.deleteErrorCleanup": "保存データは削除されましたが、サーバー上の記録の一部を削除できなかったため、アカウントはまだ削除されていません。もう一度お試しいただくと、続きから完了できます。",
 
     "legal.sectionTitle": "規約・AI ご案内",
     "legal.terms": "利用規約",
@@ -1539,6 +1560,7 @@ export const TRANSLATIONS = {
     "share.imagesExcluded": "プライバシー保護のためスクリーンショット {{count}} 件は除外されます。",
     "share.curatorToggle": "キュレーター名を表示",
     "share.curatorToggleDesc": "公開ページに「{{name}}」を表示します。",
+    "share.curatorNoName": "プロフィールに名前がないため、名前なしで公開されます。表示するにはプロフィールで名前を設定してください。",
     "share.includeNotesToggle": "個人メモを含める",
     "share.includeNotesDesc": "私的なメモが漏れないよう初期状態はオフです。",
     "share.artifactsHeading": "AI インサイトを含める ({{selected}} / {{max}})",
@@ -1552,6 +1574,7 @@ export const TRANSLATIONS = {
     "share.revokedToast": "公開共有を停止しました。",
     "share.copiedToast": "共有リンクをコピーしました。",
     "share.error": "共有設定の更新に失敗しました。",
+    "share.revokeError": "共有を停止できませんでした。公開リンクがまだ有効な可能性があります。もう一度お試しください。",
     "publicSpace.cloneCta": "自分の Oh My Scrap に複製",
     "publicSpace.cloneCtaSignedIn": "自分の保管庫に複製",
     "publicSpace.notFoundTitle": "共有スペースが見つかりません",
@@ -1866,13 +1889,15 @@ export const TRANSLATIONS = {
     "account.dangerZoneTitle": "회원 탈퇴",
     "account.deleteTrigger": "계정 삭제",
     "account.deleteHeading": "계정을 영구적으로 삭제할까요?",
-    "account.deleteWarningIntro": "이 작업은 되돌릴 수 없으며, 확인 즉시 아래 데이터가 모두 삭제됩니다.",
+    "account.deleteWarningIntro": "이 작업은 되돌릴 수 없습니다. 계정을 삭제하면 아래 데이터가 삭제됩니다.",
     "account.deleteWarningScraps": "저장된 모든 스크랩 ({{count}}개) 및 개인 메모",
-    "account.deleteWarningProfile": "프로필, 언어 설정 및 일일 AI 사용량 기록",
+    "account.deleteWarningProfile": "공간, AI 인사이트, 공유 링크, 프로필 및 언어 설정",
     "account.deleteWarningAuth": "Oh My Scrap 로그인 인증 계정",
+    "account.deleteRetentionNotice":
+      "일부 기록은 남습니다. 당일 AI 사용 기록은 한도 초기화를 막기 위해 보관하며 다음 UTC 자정 직후 자동 삭제됩니다. 다른 사용자가 이미 복제한 공유 공간의 사본도 남습니다. 자세한 내용은 개인정보처리방침 4절을 확인하세요.",
     "account.deleteSubscriptionNotice":
       "안내: App Store 또는 Google Play 정기 구독이 활성 상태인 경우, 계정을 삭제해도 스토어 결제가 자동 해지되지 않습니다. 스토어 구독 관리에서 직접 해지해주세요.",
-    "account.deleteConfirmCheckbox": "모든 데이터가 영구 삭제되며 복구할 수 없음을 확인했습니다.",
+    "account.deleteConfirmCheckbox": "위 데이터가 영구 삭제되며 복구할 수 없음을 확인했습니다.",
     "account.deleteReauthNotice":
       "'계정 영구 삭제'를 누르면 Google 계정 재인증 창이 열리며, 재인증을 완료해야만 실제로 삭제됩니다.",
     "account.deleteConfirmBtn": "계정 영구 삭제",
@@ -1883,6 +1908,7 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "본인 재인증이 취소되어 계정이 삭제되지 않았습니다.",
     "account.deleteErrorMismatch": "현재 로그인된 동일한 Google 계정으로 다시 인증해주세요.",
     "account.deleteErrorGeneric": "계정 삭제에 실패했습니다. 잠시 후 다시 시도해주세요.",
+    "account.deleteErrorCleanup": "저장된 데이터는 삭제했지만 서버 기록 일부를 지우지 못해 계정은 아직 삭제되지 않았습니다. 다시 시도하면 이어서 완료됩니다.",
 
     "legal.sectionTitle": "약관 및 AI 안내",
     "legal.terms": "이용약관",
@@ -2318,6 +2344,7 @@ export const TRANSLATIONS = {
     "share.imagesExcluded": "스크린샷 스크랩 {{count}}건은 프라이버시 보호를 위해 자동 제외됩니다.",
     "share.curatorToggle": "큐레이터 이름 표시",
     "share.curatorToggleDesc": "공개 페이지 상단에 \"{{name}}\" 님을 작성자로 표시합니다.",
+    "share.curatorNoName": "프로필에 이름이 없어 이름 없이 공개됩니다. 표시하려면 프로필에서 이름을 설정하세요.",
     "share.includeNotesToggle": "내 개인 메모 포함",
     "share.includeNotesDesc": "사적인 메모 노출을 막기 위해 기본적으로 꺼져 있습니다.",
     "share.artifactsHeading": "함께 공유할 AI 인사이트 ({{selected}} / {{max}})",
@@ -2331,6 +2358,7 @@ export const TRANSLATIONS = {
     "share.revokedToast": "공간 공개 공유를 중지했습니다.",
     "share.copiedToast": "공유 링크가 클립보드에 복사되었습니다.",
     "share.error": "공유 설정을 처리하지 못했습니다.",
+    "share.revokeError": "공유를 중지하지 못했습니다. 공개 링크가 아직 열릴 수 있으니 다시 시도해주세요.",
     "publicSpace.cloneCta": "내 Oh My Scrap으로 복제하기",
     "publicSpace.cloneCtaSignedIn": "내 보관함으로 복제하기",
     "publicSpace.notFoundTitle": "공유된 공간을 찾을 수 없습니다",
@@ -2643,13 +2671,15 @@ export const TRANSLATIONS = {
     "account.dangerZoneTitle": "账号注销",
     "account.deleteTrigger": "删除账号",
     "account.deleteHeading": "确认永久删除账号吗？",
-    "account.deleteWarningIntro": "此操作不可撤销。删除后以下数据将被立即永久清除：",
+    "account.deleteWarningIntro": "此操作不可撤销。删除账号后，以下数据将被删除：",
     "account.deleteWarningScraps": "全部已保存的收藏（{{count}} 条）及个人笔记",
-    "account.deleteWarningProfile": "个人资料、语言偏好与每日 AI 用量记录",
+    "account.deleteWarningProfile": "空间、AI 洞察、分享链接、个人资料与语言偏好",
     "account.deleteWarningAuth": "Oh My Scrap 的身份验证账号",
+    "account.deleteRetentionNotice":
+      "部分记录会保留：为防止重置限额，当日的 AI 使用记录会保留到下一个 UTC 零点后不久自动删除；其他用户已复制的分享空间副本也会保留。详情请参阅隐私政策第 4 节。",
     "account.deleteSubscriptionNotice":
       "注意：如果您在 App Store 或 Google Play 开通了自动续费订阅，删除账号不会自动取消商店扣费，请前往应用商店订阅设置中取消。",
-    "account.deleteConfirmCheckbox": "我已了解所有数据将被永久删除且无法恢复。",
+    "account.deleteConfirmCheckbox": "我已了解上述数据将被永久删除且无法恢复。",
     "account.deleteReauthNotice":
       "点击“永久删除账号”后将弹出 Google 账号重新验证窗口，只有在完成重新验证后才会执行删除。",
     "account.deleteConfirmBtn": "永久删除账号",
@@ -2660,6 +2690,7 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "身份验证已取消，未删除任何数据。",
     "account.deleteErrorMismatch": "请使用当前登录的同一个 Google 账号进行验证。",
     "account.deleteErrorGeneric": "删除账号失败，请稍后重试。",
+    "account.deleteErrorCleanup": "已删除保存的数据，但部分服务器记录未能清除，因此账号尚未删除。请重试以继续完成。",
 
     "legal.sectionTitle": "条款与 AI 说明",
     "legal.terms": "服务条款",
@@ -3095,6 +3126,7 @@ export const TRANSLATIONS = {
     "share.imagesExcluded": "出于隐私保护，{{count}} 条截图收藏已自动排除。",
     "share.curatorToggle": "显示整理者名称",
     "share.curatorToggleDesc": "在公开页面显示 “{{name}}”。",
+    "share.curatorNoName": "你的个人资料中没有名称，因此公开页面不会显示名称。如需显示，请先在个人资料中设置。",
     "share.includeNotesToggle": "包含我的个人笔记",
     "share.includeNotesDesc": "默认关闭，以防私人笔记内容泄露。",
     "share.artifactsHeading": "附带 AI 洞察 ({{selected}} / {{max}})",
@@ -3108,6 +3140,7 @@ export const TRANSLATIONS = {
     "share.revokedToast": "已停止公开分享。",
     "share.copiedToast": "分享链接已复制到剪贴板。",
     "share.error": "更新分享设置失败。",
+    "share.revokeError": "未能停止分享，公开链接可能仍然有效。请重试。",
     "publicSpace.cloneCta": "克隆到我的 Oh My Scrap",
     "publicSpace.cloneCtaSignedIn": "克隆到我的收藏库",
     "publicSpace.notFoundTitle": "无法访问此分享空间",

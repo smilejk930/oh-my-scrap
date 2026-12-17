@@ -80,9 +80,7 @@ service cloud.firestore {
     }
 
     function isValidSharedSpaceFields(data) {
-      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
-        && data.sourceSpaceId is string && data.sourceSpaceId.size() > 0 && data.sourceSpaceId.size() <= 128
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && (!('description' in data) || (data.description is string && data.description.size() <= 300))
         && (!('icon' in data) || (data.icon is string && data.icon in [
           'folder', 'sparkles', 'code', 'utensils', 'map-pin', 'shopping-bag',
@@ -161,28 +159,106 @@ service cloud.firestore {
         && isValidArtifactFields(request.resource.data);
     }
 
+    function isValidShareId(shareId) {
+      return shareId.matches('^[A-Za-z0-9_-]{16,64}$');
+    }
+
+    function publicSharePath(shareId) {
+      return /databases/$(database)/documents/sharedSpaces/$(shareId);
+    }
+
+    function shareOwnerPath(shareId) {
+      return /databases/$(database)/documents/sharedSpaceOwners/$(shareId);
+    }
+
+    // Legacy public documents still carry the owner's uid until the owner reopens the app.
+    function isLegacyShareOwner(data) {
+      return data.get('userId', null) == request.auth.uid;
+    }
+
+    function hasNoOwnerFields(data) {
+      return !data.keys().hasAny(['userId', 'sourceSpaceId']);
+    }
+
+    // Public snapshot: anyone with the link can read it, so it must not identify the owner.
     match /sharedSpaces/{shareId} {
-      allow get: if shareId.matches('^[A-Za-z0-9_-]{16,64}$');
+      allow get: if isValidShareId(shareId);
       allow list: if request.auth != null && request.auth.uid == resource.data.userId;
       allow create: if request.auth != null
-        && shareId.matches('^[A-Za-z0-9_-]{16,64}$')
-        && request.resource.data.userId == request.auth.uid
+        && isValidShareId(shareId)
         && request.resource.data.keys().hasOnly([
-          'userId', 'sourceSpaceId', 'title', 'description', 'icon', 'color',
+          'title', 'description', 'icon', 'color',
           'curatorName', 'includeNotes', 'itemCount', 'items', 'artifacts',
           'createdAt', 'updatedAt'
         ])
-        && isValidSharedSpaceFields(request.resource.data);
+        && isValidSharedSpaceFields(request.resource.data)
+        && getAfter(shareOwnerPath(shareId)).data.userId == request.auth.uid;
+      // Content refresh by the owner (current or legacy document).
       allow update: if request.auth != null
-        && request.auth.uid == resource.data.userId
-        && request.resource.data.userId == resource.data.userId
-        && request.resource.data.sourceSpaceId == resource.data.sourceSpaceId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title', 'description', 'icon', 'color', 'curatorName',
           'includeNotes', 'itemCount', 'items', 'artifacts', 'updatedAt'
         ])
-        && isValidSharedSpaceFields(request.resource.data);
-      allow delete: if request.auth != null && request.auth.uid == resource.data.userId;
+        && isValidSharedSpaceFields(request.resource.data)
+        && (
+          'userId' in resource.data
+            ? isLegacyShareOwner(resource.data)
+            : get(shareOwnerPath(shareId)).data.userId == request.auth.uid
+        );
+      // One-way migration: move owner fields out of a legacy document.
+      allow update: if request.auth != null
+        && isLegacyShareOwner(resource.data)
+        && hasNoOwnerFields(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'userId', 'sourceSpaceId', 'curatorName'
+        ])
+        && isValidSharedSpaceFields(request.resource.data)
+        && getAfter(shareOwnerPath(shareId)).data.userId == request.auth.uid
+        && getAfter(shareOwnerPath(shareId)).data.sourceSpaceId == resource.data.sourceSpaceId;
+      // Deleting an already missing document is a harmless no-op, which keeps retries idempotent.
+      allow delete: if request.auth != null
+        && (
+          resource == null
+          || isLegacyShareOwner(resource.data)
+          || (
+            !('userId' in resource.data)
+            && get(shareOwnerPath(shareId)).data.userId == request.auth.uid
+          )
+        );
+    }
+
+    // Private ownership record for sharedSpaces/{shareId}.
+    match /sharedSpaceOwners/{shareId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.userId;
+      // Ownership can only be claimed for a snapshot created in the same batch,
+      // or for a legacy snapshot that already belongs to the caller.
+      allow create: if request.auth != null
+        && isValidShareId(shareId)
+        && request.resource.data.keys().hasOnly(['userId', 'sourceSpaceId', 'createdAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.sourceSpaceId is string
+        && request.resource.data.sourceSpaceId.size() > 0
+        && request.resource.data.sourceSpaceId.size() <= 128
+        && request.resource.data.createdAt == request.time
+        && existsAfter(publicSharePath(shareId))
+        && (
+          exists(publicSharePath(shareId))
+            ? (
+              isLegacyShareOwner(get(publicSharePath(shareId)).data)
+              && hasNoOwnerFields(getAfter(publicSharePath(shareId)).data)
+            )
+            : true
+        );
+      allow update: if false;
+      // The record must outlive its snapshot; otherwise nobody could take the snapshot down.
+      allow delete: if request.auth != null
+        && (
+          resource == null
+          || (
+            resource.data.userId == request.auth.uid
+            && !existsAfter(publicSharePath(shareId))
+          )
+        );
     }
 
     function isValidUserFields(data) {

@@ -8,7 +8,7 @@
 - `[gemini.js:ingestScrap]` — `async (payload = {}) => Promise<{ scrapId, status, queued }>`: Worker `POST /scraps/ingest`에 비동기 수집·AI 요약 작업을 접수합니다(`image` 미포함 & 60,000바이트 미만 요청 시 `keepalive: true`).
 - `[gemini.js:analyzeContent]` — `async (content, language = "en", videoUrl = null, options = {}) => Promise<{title, tags, contentType, fullSummary, quota?}>`: Worker `POST /analyze`로 도메인별 스마트 템플릿 요약과 `contentType`·최신 `quota`를 생성합니다.
 - `[gemini.js:askMyScraps]` — `async (question, scraps = [], language = "en") => Promise<{answer, matchedIds, followUpSuggestions, quota?}>`: 질문 토큰 매칭 및 최신순으로 최대 120건의 스크랩을 선별해 Worker `POST /ask`에 전달하고 답변·출처 ID·후속 질문·최신 `quota`를 반환합니다.
-- `[gemini.js:fetchAiQuota]` / `[gemini.js:deleteAccountQuota]` — Worker `GET /quota` 조회 및 `DELETE /account/quota` 계정 쿼터 정리 헬퍼입니다.
+- `[gemini.js:fetchAiQuota]` / `[gemini.js:deleteAccountQuota]` — Worker `GET /quota` 조회 및 `DELETE /account/quota` 계정 데이터 정리 헬퍼입니다. `deleteAccountQuota`는 15초 안에 `200`을 받지 못하면 `ACCOUNT_CLEANUP_INCOMPLETE` 오류를 던집니다.
 - `[gemini.js:QUOTA_ERROR_CODES]` / `[gemini.js:isAiQuotaError]` / `[gemini.js:formatAiQuotaErrorMessage]` / `[gemini.js:formatResetTimeLocal]` — 일일 한도·Rate Limit·플랜 오류 판별 및 다국어 안내 포맷터입니다.
 - `[scraper.js:buildPendingScrapPayload]` — `({ userId, sourceType, url, shareContext, titleHint, note, thumbnail, language }) => object`: 비동기 즉시 저장(`status: "pending"`)용 초기 Firestore 문서 페이로드를 생성합니다.
 - `[scraper.js:extractSharePayload]` / `[scraper.js:getSiteMetadata]` — 공유 인텐트·북마클릿·클립보드 텍스트에서 URL과 동반 `title`/`text`를 분리·보존하고, 커머스·지도·SNS·개발 도메인의 표시명·태그·`contentTypeHint`를 매핑합니다.
@@ -20,7 +20,10 @@
 - `[admin.js:fetchAdminMetrics]` — `GET /admin/metrics?days=7|14|30|90|365|all` 활성화 지표·차트 시계열·2축 코호트·건강 경보·스토리지 현황 집계를 조회합니다.
 - `[telemetry.js]` / `[telemetryCore.js]` — 순수 상태 머신 `createTelemetryClient` (`sessionEpoch` 격리, 만료 60초 초과 메모리 토큰 캐시 기반 동기 `pagehide` `keepalive`, 5xx/429/네트워크 1회 재시도 + `MAX_QUEUE_LENGTH = 40` 최신 보존, `_retried` 제거 직렬화 `serializeEvents`, 4xx 폐기, `clearTelemetryQueue`)를 래핑해 17종 클라이언트 이벤트(`app_opened`, `scrap_added_manual`, `archive_searched` 포함, `POST /telemetry/events`, 15초 디바운스·10건 배치) 및 비인증 공개 페이지 전용 `trackPublicShareView`(`POST /telemetry/public`)를 제공합니다.
 - `[spaceArtifacts.js]` — 공간별 `spaceArtifacts` 실시간 구독·목록·저장(공간당 최대 10개 가드)·삭제·일괄 정리를 제공합니다.
-- `[sharedSpaces.js]` — 공개 스냅샷 `sharedSpaces/{shareId}` 단건 조회 및 삭제 헬퍼를 제공합니다.
+- `[sharedSpaces.js]` — 공개 스냅샷 `sharedSpaces/{shareId}` 단건 조회 헬퍼를 제공합니다.
+- `[sharedSpaceStore.js]` — `db`를 인자로 받는 공유 쓰기 모듈입니다. 공개 문서와 `sharedSpaceOwners/{shareId}`를 한 배치로 게시·중지하고(`publishSharedSpace`, `revokeSharedSpace`), 최신화(`refreshSharedSpace`), 구형 문서 이전(`migrateLegacySharedSpaces`), 탈퇴 시 5건 단위 전체 삭제(`deleteAllSharedSpaces`)를 제공합니다.
+- `[accountDeletion.js]` — 탈퇴 단계 실행(`runAccountDeletion`), 서버 기준 소유 문서 삭제(`deleteOwnedDocuments`), Worker 정리 결과 확인(`requestAccountCleanup`)을 제공합니다.
+- `[userSettings.js]` — `users/{uid}` 스냅샷 처리 결정(`decideUserSettingsAction`)과 트랜잭션 기반 초기 설정 생성(`createUserSettingsIfMissing`)을 제공합니다.
 - `[scraper.js:getProxyBaseUrl]`, `[scraper.js:getAuthHeaders]`, `[scraper.js:fetchWithTimeout]`, `[scraper.js:sanitizeHttpUrl]`, `[scraper.js:openSafeUrl]`, `[scraper.js:FORCED_SITE_TAGS]`, `[scraper.js:getForcedSiteTag]`, `[scraper.js:generateBasicTags]`
 
 ## Invariants
@@ -37,4 +40,5 @@
 
 ## Verification
 - Run: `npm run lint`
-- Unit test: `npm test` (`tests/telemetry-export.test.js` #9 `telemetryCore.js` 회귀 테스트 포함)
+- Unit test: `npm test` (`tests/telemetry-export.test.js` #9 `telemetryCore.js` 회귀 테스트, `tests/account-language-sharing.test.js` 탈퇴·언어·공유 테스트 포함)
+- Firestore 규칙·공유 저장소 테스트(에뮬레이터 필요): 실행 방법은 `tests/firestore-rules.emulator.mjs` 머리말 참고

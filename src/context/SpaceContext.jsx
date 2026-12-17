@@ -10,7 +10,6 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -19,7 +18,12 @@ import { useAuth } from "./AuthContext";
 import { useScraps } from "./ScrapContext";
 import { trackEvent } from "../services/telemetry";
 import { deleteArtifactsForSpace } from "../services/spaceArtifacts";
-import { deleteSharedSpaceDoc } from "../services/sharedSpaces";
+import {
+  migrateLegacySharedSpaces,
+  publishSharedSpace,
+  refreshSharedSpace,
+  revokeSharedSpace,
+} from "../services/sharedSpaceStore";
 import { normalizeUrlForDedup } from "../services/scraper";
 import { MAX_SPACES, SPACE_COLOR_KEYS, SPACE_ICON_KEYS } from "../utils/spaceMeta";
 import {
@@ -68,6 +72,7 @@ export const SpaceProvider = ({ children }) => {
     batchUpdateScraps,
   } = useScraps();
   const uid = user?.uid || null;
+  const email = user?.email || "";
 
   const [snapshotState, setSnapshotState] = useState(null);
   const [filterState, setFilterState] = useState({ uid: null, filter: "all" });
@@ -118,6 +123,14 @@ export const SpaceProvider = ({ children }) => {
       activeUnsub?.();
     };
   }, [uid]);
+
+  // 공개 문서에 uid가 남은 구형 공유를 새 구조로 옮깁니다. 실패해도 다음 실행에서 다시 시도합니다.
+  useEffect(() => {
+    if (!uid) return;
+    migrateLegacySharedSpaces(db, { uid, email }).catch((error) => {
+      console.warn("Failed to check legacy shared spaces:", error?.code || error);
+    });
+  }, [uid, email]);
 
   const spaces = useMemo(
     () => (uid && snapshotState?.uid === uid ? snapshotState.items : []),
@@ -243,7 +256,13 @@ export const SpaceProvider = ({ children }) => {
     async (spaceId) => {
       if (!uid || !spaceId) return;
 
-      // 1. Detach scraps referencing this space (scraps are never deleted)
+      // 1. Revoke the public snapshot first so a failure leaves the space untouched
+      const existingShareId = spaceMap.get(spaceId)?.shareId;
+      if (existingShareId) {
+        await revokeSharedSpace(db, { spaceId, shareId: existingShareId });
+      }
+
+      // 2. Detach scraps referencing this space (scraps are never deleted)
       const scrapsSnap = await getDocs(
         query(collection(db, "scraps"), where("userId", "==", uid))
       );
@@ -267,14 +286,8 @@ export const SpaceProvider = ({ children }) => {
         await batchUpdateScraps(detachUpdates);
       }
 
-      // 2. Delete saved artifacts owned by this space
+      // 3. Delete saved artifacts owned by this space
       await deleteArtifactsForSpace(uid, spaceId);
-
-      // 3. Revoke active public snapshot if shared
-      const existingShareId = spaceMap.get(spaceId)?.shareId;
-      if (existingShareId && SHARE_ID_REGEX.test(existingShareId)) {
-        await deleteSharedSpaceDoc(existingShareId).catch(() => {});
-      }
 
       // 4. Delete space document
       await deleteDoc(doc(db, "spaces", spaceId));
@@ -366,7 +379,6 @@ export const SpaceProvider = ({ children }) => {
 
       const shareId = generateShareId(22);
       const snapshot = buildSharedSpaceSnapshot({
-        userId: uid,
         space,
         scraps,
         artifacts,
@@ -374,16 +386,7 @@ export const SpaceProvider = ({ children }) => {
         includeNotes,
       });
 
-      await setDoc(doc(db, "sharedSpaces", shareId), {
-        ...snapshot,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      await updateDoc(doc(db, "spaces", space.id), {
-        shareId,
-        updatedAt: serverTimestamp(),
-      });
+      await publishSharedSpace(db, { uid, spaceId: space.id, shareId, snapshot });
 
       trackEvent("share_published");
       return { shareId, snapshot };
@@ -404,7 +407,6 @@ export const SpaceProvider = ({ children }) => {
       }
 
       const snapshot = buildSharedSpaceSnapshot({
-        userId: uid,
         space,
         scraps,
         artifacts,
@@ -412,35 +414,18 @@ export const SpaceProvider = ({ children }) => {
         includeNotes,
       });
 
-      await updateDoc(doc(db, "sharedSpaces", space.shareId), {
-        title: snapshot.title,
-        description: snapshot.description,
-        icon: snapshot.icon,
-        color: snapshot.color,
-        curatorName: snapshot.curatorName,
-        includeNotes: snapshot.includeNotes,
-        itemCount: snapshot.itemCount,
-        items: snapshot.items,
-        artifacts: snapshot.artifacts,
-        updatedAt: serverTimestamp(),
-      });
+      await refreshSharedSpace(db, { uid, email, shareId: space.shareId, snapshot });
 
       trackEvent("share_refreshed");
       return { shareId: space.shareId, snapshot };
     },
-    [uid]
+    [uid, email]
   );
 
   const revokeSpaceShare = useCallback(
     async (space) => {
       if (!uid || !space?.id) return;
-      if (space.shareId && SHARE_ID_REGEX.test(space.shareId)) {
-        await deleteSharedSpaceDoc(space.shareId).catch(() => {});
-      }
-      await updateDoc(doc(db, "spaces", space.id), {
-        shareId: null,
-        updatedAt: serverTimestamp(),
-      });
+      await revokeSharedSpace(db, { spaceId: space.id, shareId: space.shareId });
       trackEvent("share_revoked");
     },
     [uid]

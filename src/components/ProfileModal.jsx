@@ -292,6 +292,8 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
         setDeleteErrorMsg(t("account.deleteErrorCancelled"));
       } else if (code === "auth/user-mismatch") {
         setDeleteErrorMsg(t("account.deleteErrorMismatch"));
+      } else if (code === "ACCOUNT_CLEANUP_INCOMPLETE") {
+        setDeleteErrorMsg(t("account.deleteErrorCleanup"));
       } else {
         setDeleteErrorMsg(t("account.deleteErrorGeneric"));
       }
@@ -666,6 +668,7 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
                 <li>{t("account.deleteWarningProfile")}</li>
                 <li>{t("account.deleteWarningAuth")}</li>
               </ul>
+              <p className="profile-danger-note">{t("account.deleteRetentionNotice")}</p>
               <p className="profile-danger-note">{t("account.deleteSubscriptionNotice")}</p>
 
               <label className="profile-danger-check">

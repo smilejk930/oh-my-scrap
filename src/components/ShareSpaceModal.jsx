@@ -110,12 +110,14 @@ const ShareSpaceModal = ({
   const snapshotDoc =
     activeShareId && snapshotState?.shareId === activeShareId ? snapshotState.doc : null;
 
+  const curatorName = profile?.curatorName || null;
   const showCurator =
-    showCuratorOverride !== null
+    curatorName !== null &&
+    (showCuratorOverride !== null
       ? showCuratorOverride
       : snapshotDoc
         ? Boolean(snapshotDoc.curatorName)
-        : true;
+        : true);
 
   const includeNotes =
     includeNotesOverride !== null
@@ -168,7 +170,7 @@ const ShareSpaceModal = ({
     ).length;
     const countDiff = Math.abs(targetTop50.length - snapshotCount);
     const changedCount = Math.max(updatedScrapsCount, countDiff);
-    const curatorWanted = showCurator ? profile?.displayName || null : null;
+    const curatorWanted = showCurator ? curatorName : null;
     const spaceMetaChanged =
       (space?.name || "").replace(/\s+/g, " ").trim().slice(0, 80) !==
         (snapshotDoc.title || "") ||
@@ -200,7 +202,7 @@ const ShareSpaceModal = ({
     activeShareId,
     shareableScraps,
     showCurator,
-    profile?.displayName,
+    curatorName,
     includeNotes,
     selectedArtifactIdsOverride,
     space?.name,
@@ -237,7 +239,7 @@ const ShareSpaceModal = ({
         space,
         scraps: spaceScraps,
         artifacts: chosenArtifacts,
-        curatorName: showCurator ? profile?.displayName || null : null,
+        curatorName: showCurator ? curatorName : null,
         includeNotes,
       });
       setSnapshotState({
@@ -263,7 +265,7 @@ const ShareSpaceModal = ({
         space,
         scraps: spaceScraps,
         artifacts: chosenArtifacts,
-        curatorName: showCurator ? profile?.displayName || null : null,
+        curatorName: showCurator ? curatorName : null,
         includeNotes,
       });
       setSnapshotState({
@@ -299,7 +301,7 @@ const ShareSpaceModal = ({
       toast.success(t("share.revokedToast"));
     } catch (err) {
       console.error("Failed to revoke share:", err);
-      toast.error(err?.message || t("share.error"));
+      toast.error(t("share.revokeError"));
     } finally {
       setRevoking(false);
     }
@@ -482,14 +484,16 @@ const ShareSpaceModal = ({
                   <span>{t("share.curatorToggle")}</span>
                 </span>
                 <span className="share-toggle-desc">
-                  {t("share.curatorToggleDesc", { name: profile?.displayName || "-" })}
+                  {curatorName
+                    ? t("share.curatorToggleDesc", { name: curatorName })
+                    : t("share.curatorNoName")}
                 </span>
               </div>
               <input
                 type="checkbox"
                 checked={showCurator}
                 onChange={(e) => setShowCuratorOverride(e.target.checked)}
-                disabled={isBusy}
+                disabled={isBusy || !curatorName}
               />
             </label>
 

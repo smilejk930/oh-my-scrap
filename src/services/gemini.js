@@ -2,6 +2,7 @@ import { getProxyBaseUrl, getAuthHeaders, fetchWithTimeout } from "./scraper";
 import { normalizeLanguage, translate } from "../i18n/translations";
 import { selectAdaptiveAskContext } from "../utils/ragRetriever";
 import { truncateMarkdownSafely } from "../utils/markdown";
+import { requestAccountCleanup } from "./accountDeletion";
 
 const ANALYZE_TIMEOUT_MS = 80000;
 const IMAGE_ANALYZE_TIMEOUT_MS = 85000;
@@ -10,6 +11,7 @@ const INGEST_TIMEOUT_MS = 15000;
 const ASK_TIMEOUT_MS = 75000;
 const SYNTHESIZE_TIMEOUT_MS = 90000;
 const QUOTA_TIMEOUT_MS = 5000;
+const ACCOUNT_CLEANUP_TIMEOUT_MS = 15000;
 
 export const QUOTA_ERROR_CODES = new Set([
   "DAILY_LIMIT_EXCEEDED",
@@ -393,25 +395,19 @@ export const fetchAiQuota = async () => {
 };
 
 /**
- * 계정 탈퇴 시 Worker Durable Object 내 AI 쿼터/사용 이력을 정리합니다(best-effort).
+ * 계정 탈퇴 시 Worker에 남은 사용자 데이터를 정리합니다.
+ * 완료를 확인하지 못하면 `ACCOUNT_CLEANUP_INCOMPLETE` 오류를 던지며, 여러 번 호출해도 안전합니다.
  */
-export const deleteAccountQuota = async () => {
-  try {
-    const baseUrl = getProxyBaseUrl();
-    const authHeaders = await getAuthHeaders();
-    if (!authHeaders.Authorization) return;
-    await fetchWithTimeout(
-      `${baseUrl}/account/quota`,
-      {
-        method: "DELETE",
-        headers: authHeaders,
-      },
-      QUOTA_TIMEOUT_MS
-    );
-  } catch {
-    // best-effort cleanup
-  }
-};
+export const deleteAccountQuota = () =>
+  requestAccountCleanup({
+    getAuthHeaders,
+    sendDelete: (authHeaders) =>
+      fetchWithTimeout(
+        `${getProxyBaseUrl()}/account/quota`,
+        { method: "DELETE", headers: authHeaders },
+        ACCOUNT_CLEANUP_TIMEOUT_MS
+      ),
+  });
 
 /**
  * 미분류(Inbox) 스크랩 목록을 기존 공간 및 새 공간 제안으로 일괄 AI 분류합니다 (POST /spaces/classify).
