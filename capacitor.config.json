@@ -1,6 +1,6 @@
 {
   "appId": "app.ohmyscrap",
-  "appName": "Oh My Scrap",
+  "appName": "OhMyScrap",
   "webDir": "dist",
   "server": {
     "hostname": "app.ohmyscrap.app"

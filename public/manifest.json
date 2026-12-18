@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Oh My Scrap",
-  "short_name": "Oh My Scrap",
+  "name": "OhMyScrap",
+  "short_name": "OhMyScrap",
   "description": "AI-powered personal knowledge archive.",
   "start_url": "/",
   "scope": "/",
