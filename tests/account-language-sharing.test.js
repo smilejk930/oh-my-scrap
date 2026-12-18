@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   matchSupportedLanguage,
@@ -8,10 +9,15 @@ import {
   TRANSLATIONS,
 } from "../src/i18n/translations.js";
 import {
+  ACCOUNT_DELETION_REASONS,
+  getAccountTenureBucket,
   ACCOUNT_CLEANUP_INCOMPLETE,
   requestAccountCleanup,
   runAccountDeletion,
 } from "../src/services/accountDeletion.js";
+import { getConsentStatus, TERMS_VERSION } from "../src/services/consent.js";
+import { REQUIRED_TERMS_VERSION } from "../workers/scrape-proxy/src/consent.js";
+import { getLegalDocument } from "../src/i18n/legalContent.js";
 import { decideUserSettingsAction } from "../src/services/userSettings.js";
 import { isEmailAsName, resolveCuratorName } from "../src/utils/curatorName.js";
 import { buildSharedSpaceSnapshot } from "../src/utils/sharedSpaceSnapshot.js";
@@ -43,6 +49,14 @@ test("new messages exist in all four languages", () => {
       "account.deleteErrorCleanup",
       "account.deleteRetentionNotice",
       "share.curatorNoName",
+      "consent.title",
+      "consent.signupTitle",
+      "consent.cancelSignup",
+      "consent.checkingSlow",
+      "consent.ageLabel",
+      "consent.termsLabel",
+      "account.deleteReason_none",
+      ...ACCOUNT_DELETION_REASONS.map((reason) => `account.deleteReason_${reason}`),
       "share.revokeError",
     ]) {
       assert.ok(TRANSLATIONS[lang][key], `${lang} ${key}`);
@@ -118,7 +132,7 @@ test("account deletion completes when retried after a failed cleanup", async () 
 test("profile is created only when the server confirms a never-seen document is missing", () => {
   const decide = (exists, fromCache, seenBefore) =>
     decideUserSettingsAction({ exists, fromCache, seenBefore });
-  assert.equal(decide(false, false, false), "create");
+  assert.equal(decide(false, false, false), "new");
   assert.equal(decide(false, true, false), "wait");
   assert.equal(decide(false, false, true), "ignore");
   assert.equal(decide(false, true, true), "ignore");
@@ -155,4 +169,48 @@ test("public snapshot carries no owner identifiers", () => {
   assert.equal("sourceSpaceId" in snapshot, false);
   assert.equal(snapshot.curatorName, null);
   assert.doesNotMatch(JSON.stringify(snapshot), /uid-1|space-1/);
+});
+
+test("the app opens only after the server has stored the current consent", () => {
+  const agreed = { termsVersion: TERMS_VERSION, termsAgreedAt: {} };
+  const status = (settings, confirmed) => getConsentStatus({ settings, confirmed });
+  assert.equal(status(undefined, undefined), "checking");
+  assert.equal(status({ language: "ko" }, false), "checking");
+  assert.equal(status({}, true), "required");
+  assert.equal(status({ ...agreed, termsVersion: "2000-01-01" }, true), "required");
+  // 저장 중에는 서버 시각이 아직 null입니다.
+  assert.equal(status({ ...agreed, termsAgreedAt: null }, true), "required");
+  assert.equal(status(agreed, true), "accepted");
+  // 이미 동의한 사용자는 오프라인에서도 열 수 있습니다.
+  assert.equal(status(agreed, false), "accepted");
+});
+
+test("the required terms version is the same in the app, rules, and worker", () => {
+  const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
+  assert.equal(rules.match(/function requiredTermsVersion\(\) \{\s*return '([^']+)'/)[1], TERMS_VERSION);
+  assert.equal(REQUIRED_TERMS_VERSION, TERMS_VERSION);
+});
+
+test("account age is reduced to a range before it is reported", () => {
+  const now = Date.UTC(2026, 11, 19);
+  const daysAgo = (days) => new Date(now - days * 24 * 60 * 60 * 1000).toUTCString();
+  for (const [days, bucket] of [
+    [0, "d0"], [1, "d1_7"], [7, "d1_7"], [8, "d8_30"], [30, "d8_30"], [31, "d31_90"], [90, "d31_90"], [91, "d91_plus"],
+  ]) {
+    assert.equal(getAccountTenureBucket(daysAgo(days), now), bucket, `${days} days`);
+  }
+  assert.equal(getAccountTenureBucket(undefined, now), "unknown");
+});
+
+test("legal documents have the same sections in every language", () => {
+  for (const [type, count] of [["terms", 8], ["privacy", 7]]) {
+    for (const lang of ["en", "ja", "ko", "zh"]) {
+      const { sections } = getLegalDocument(type, lang);
+      assert.deepEqual(
+        sections.map((section) => section.heading.split(".")[0]),
+        Array.from({ length: count }, (_, i) => String(i + 1)),
+        `${lang} ${type}`
+      );
+    }
+  }
 });

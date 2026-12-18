@@ -132,7 +132,23 @@ export const buildMetricsCsv = (
     );
   }
 
-  // 4. [Cohorts - ${safePeriod}/${safeSegment}]
+  // 4. [AccountDeletions]
+  const deletions = metricsData?.accountDeletions || {};
+  lines.push("");
+  lines.push("[AccountDeletions]");
+  lines.push(toCsvRow(["dimension", "key", "count"]));
+  lines.push(toCsvRow(["total", "", deletions.total ?? 0]));
+  for (const [dimension, counts] of [
+    ["tenure", deletions.byTenure],
+    ["plan", deletions.byPlan],
+    ["reason", deletions.byReason],
+  ]) {
+    for (const [key, count] of Object.entries(counts || {})) {
+      lines.push(toCsvRow([dimension, key, count]));
+    }
+  }
+
+  // 5. [Cohorts - ${safePeriod}/${safeSegment}]
   const maxOffset = safePeriod === "month" ? 11 : 12;
   const prefix = safePeriod === "month" ? "M" : "W";
   const cohortRows =
@@ -161,7 +177,7 @@ export const buildMetricsCsv = (
     );
   }
 
-  // 5. [PeriodActive - ${safePeriod}]
+  // 6. [PeriodActive - ${safePeriod}]
   const periodActiveRows =
     safePeriod === "month"
       ? metricsData?.cohorts?.periodActiveSeries?.monthly || []

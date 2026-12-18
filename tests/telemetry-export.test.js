@@ -339,6 +339,12 @@ test("Suite #10b: buildMetricsCsv outputs UTF-8 BOM, CRLF, multi-section layout,
       synthesizeUsers14d: 5,
       quotaExceededCount: 2,
     },
+    accountDeletions: {
+      total: 3,
+      byTenure: { d0: 2, d1_7: 1 },
+      byPlan: { free: 3 },
+      byReason: { other: 1 },
+    },
     dailySeries: [
       {
         dayKey: "2026-12-07",
@@ -398,6 +404,7 @@ test("Suite #10b: buildMetricsCsv outputs UTF-8 BOM, CRLF, multi-section layout,
 
   const weeklyCsv = buildMetricsCsv(sampleData, { cohortPeriod: "week", cohortSegment: "any" });
   assert.equal(weeklyCsv.startsWith("\uFEFF"), true);
+  assert.ok(weeklyCsv.includes("[AccountDeletions]\r\ndimension,key,count\r\ntotal,,3\r\ntenure,d0,2"));
   assert.equal(weeklyCsv.includes("\r\n"), true);
   const lines = weeklyCsv.slice(1).split("\r\n");
 

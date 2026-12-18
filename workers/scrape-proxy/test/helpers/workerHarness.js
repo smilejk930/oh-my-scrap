@@ -20,6 +20,7 @@ registerHooks({
 });
 
 const workerModule = await import("../../src/index.js");
+const { forgetConsent, REQUIRED_TERMS_VERSION } = await import("../../src/consent.js");
 
 const PROJECT_ID = "oh-my-scrap";
 const ORIGIN = "https://ohmyscrap.app";
@@ -281,6 +282,9 @@ export const createHarness = (envOverrides = {}) => {
   const harness = {
     env,
     docs: new Map(),
+    /** uid => users 문서의 termsVersion. null이면 문서 없음, Response면 그대로 반환 */
+    termsVersion: () => REQUIRED_TERMS_VERSION,
+    consentLookups: 0,
     /** (fields, scrapId) => Response | undefined. throw하면 네트워크 오류로 처리됩니다. */
     onPatch: null,
     /** videoId => YouTube Data API 응답 본문 또는 Response */
@@ -295,6 +299,13 @@ export const createHarness = (envOverrides = {}) => {
   };
 
   const handleFirestore = async (url, init) => {
+    if (url.pathname.includes("/documents/users/")) {
+      harness.consentLookups += 1;
+      const version = harness.termsVersion(decodeURIComponent(url.pathname.split("/").pop()));
+      if (version instanceof Response) return version;
+      if (version === null) return json({ error: { message: "not found" } }, 404);
+      return json({ fields: version ? { termsVersion: { stringValue: version } } : {} });
+    }
     const scrapId = url.pathname.split("/").pop();
     const doc = harness.docs.get(scrapId);
     if ((init.method || "GET") === "GET") {
@@ -346,7 +357,11 @@ export const createHarness = (envOverrides = {}) => {
     Object.assign(console, originalConsole);
   };
 
+  const seenUids = new Set();
   harness.request = async (uid, method, path, body) => {
+    // 동의 캐시는 모듈 전역이므로 하네스마다 처음 쓰는 사용자는 비우고 시작합니다.
+    if (!seenUids.has(uid)) forgetConsent(uid);
+    seenUids.add(uid);
     const pending = [];
     const response = await workerModule.default.fetch(
       new Request(`https://api.ohmyscrap.app${path}`, {

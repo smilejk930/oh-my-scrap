@@ -11,6 +11,7 @@ import AdminPage from "./components/AdminPage";
 import PublicSpacePage from "./components/PublicSpacePage";
 import CloneSpaceModal from "./components/CloneSpaceModal";
 import LoginOnboardingPreview from "./components/LoginOnboardingPreview";
+import ConsentGate, { ConsentChecking } from "./components/ConsentGate";
 import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
 import { extractSharePayload } from "./services/scraper";
@@ -136,7 +137,7 @@ const getInitialPendingShare = () => {
 };
 
 const MainApp = () => {
-  const { user, profile, login, refreshAiQuota } = useAuth();
+  const { user, profile, login, consentStatus, refreshAiQuota } = useAuth();
   const { toast } = useFeedback();
   const { language, setLanguage, t } = useTranslation();
   const [viewMode, setViewMode] = useState("list");
@@ -507,6 +508,7 @@ const MainApp = () => {
                   </span>
                   <span>{t("auth.signInGoogle")}</span>
                 </button>
+                <p className="login-privacy-note">{t("consent.loginNotice")}</p>
               </div>
             </div>
 
@@ -575,6 +577,17 @@ const MainApp = () => {
           </div>
         </main>
       </div>
+    );
+  }
+
+  if (consentStatus === "checking") {
+    return <ConsentChecking />;
+  }
+
+  if (consentStatus === "required") {
+    const hasPendingShare = pendingShareUrl || pendingShareMeta || hasPendingSharedImage;
+    return (
+      <ConsentGate pendingAction={hasPendingShare ? "share" : pendingCloneShareId ? "clone" : ""} />
     );
   }
 

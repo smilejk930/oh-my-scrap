@@ -96,6 +96,14 @@ const signIn = async (page, email) => {
   await page.locator(".login-google-btn").waitFor({ state: "detached" });
 };
 
+const acceptTerms = async (page) => {
+  const gate = page.locator(".consent-card");
+  await gate.waitFor();
+  for (const box of await gate.locator('input[type="checkbox"]').all()) await box.check();
+  await gate.locator(".consent-submit").click();
+  await gate.waitFor({ state: "detached" });
+};
+
 const viewports = [
   { name: "desktop", options: { viewport: { width: 1280, height: 800 } } },
   {
@@ -124,6 +132,7 @@ for (const { name, options } of viewports) {
       const email = `${name}@example.com`;
       const scrapId = `e2e-${name}`;
       await signIn(page, email);
+      await acceptTerms(page);
       await createScrap(scrapId, await findUid(email));
 
       const item = page.locator(`#scrap-item-${scrapId}`);
@@ -181,6 +190,7 @@ test("로그아웃하면 로그인 화면으로 돌아가고 브라우저 사본
   try {
     const email = "signout@example.com";
     await signIn(page, email);
+    await acceptTerms(page);
     await createScrap("e2e-signout", await findUid(email));
     await page.locator("#scrap-item-e2e-signout").waitFor();
 
@@ -208,4 +218,130 @@ test("로그아웃하면 로그인 화면으로 돌아가고 브라우저 사본
     await page.screenshot({ path: `${SHOT_DIR}/signout-failure.png` }).catch(() => {});
     throw error;
   }
+});
+
+for (const { name, options } of viewports) {
+  test(`${name}: 약관에 동의해야 앱이 열리고, 동의하지 않고도 탈퇴할 수 있다`, { timeout: 90_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    const reports = [];
+    const workerCalls = [];
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "*, DELETE",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      workerCalls.push(pathname);
+      if (pathname === "/account/deleted") {
+        reports.push({ body: request.postDataJSON(), auth: request.headers().authorization });
+        return route.fulfill({ status: 202, headers, json: { ok: true } });
+      }
+      if (pathname === "/account/quota") return route.fulfill({ headers, json: { ok: true } });
+      return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
+    });
+    const page = await context.newPage();
+    const shot = (step) => page.screenshot({ path: `${SHOT_DIR}/${name}-consent-${step}.png` });
+    const profileButton = page.locator(".desktop-profile-btn, .mobile-profile-btn").filter({ visible: true });
+
+    try {
+      const email = `consent-${name}@example.com`;
+      await page.goto(APP_URL);
+      await page.locator(".login-google-btn").waitFor();
+      await shot("0-login");
+      await signIn(page, email);
+      const gate = page.locator(".consent-card");
+      await gate.waitFor();
+      assert.equal(await profileButton.count(), 0);
+
+      // 동의 전에는 아무것도 저장하지 않고 Worker도 호출하지 않습니다.
+      const userDoc = async (id) =>
+        (await fetch(`${DOCS_URL}/users/${id}`, { headers: { Authorization: "Bearer owner" } })).status;
+      const declinedUid = await findUid(email);
+      await page.getByRole("button", { name: "English" }).click();
+      await gate.getByRole("button", { name: "Cancel sign-up" }).waitFor();
+      await page.getByRole("button", { name: "한국어" }).click();
+      assert.equal(await userDoc(declinedUid), 404);
+      assert.deepEqual(workerCalls, []);
+
+      // 가입을 취소하면 로그인 계정도 남지 않습니다.
+      const reloaded = page.waitForEvent("load"); // 브라우저 데이터를 지운 뒤 한 번 새로고침합니다.
+      await gate.getByRole("button", { name: "가입 취소" }).click();
+      await reloaded;
+      await page.locator(".login-google-btn").waitFor();
+      assert.equal(await findUid(email), undefined);
+
+      await signIn(page, email);
+      await gate.waitFor();
+      const submit = gate.locator(".consent-submit");
+      const boxes = gate.locator('input[type="checkbox"]');
+      assert.equal(await submit.isDisabled(), true);
+      await boxes.nth(0).check();
+      assert.equal(await submit.isDisabled(), true);
+      await boxes.nth(1).check();
+      await shot("1-gate");
+      await submit.click();
+      await profileButton.waitFor();
+
+      const uid = await findUid(email);
+      const { fields } = await admin(`${DOCS_URL}/users/${uid}`);
+      assert.match(fields.termsVersion.stringValue, /^\d{4}-\d{2}-\d{2}$/);
+      assert.equal(fields.ageConfirmed.booleanValue, true);
+      assert.ok(fields.termsAgreedAt.timestampValue);
+
+      await page.reload();
+      await profileButton.waitFor();
+      assert.equal(await gate.count(), 0, "동의한 뒤 새로고침하면 다시 묻지 않아야 함");
+
+      // 동의한 사용자는 연결이 끊겨도 앱을 쓸 수 있습니다.
+      await context.setOffline(true);
+      await page.waitForTimeout(500);
+      assert.equal(await profileButton.count(), 1);
+      await context.setOffline(false);
+
+      // 약관이 바뀐 상황: 이전 버전에 동의한 사용자는 다시 확인합니다.
+      await admin(`${DOCS_URL}/users/${uid}?updateMask.fieldPaths=termsVersion`, {
+        method: "PATCH",
+        body: JSON.stringify({ fields: { termsVersion: { stringValue: "2000-01-01" } } }),
+      });
+      await gate.waitFor();
+
+      await gate.getByRole("button", { name: "계정 삭제" }).click();
+      const dialog = page.locator(".profile-dialog-box");
+      await dialog.locator(".profile-danger-reason select").selectOption("hard_to_use");
+      await dialog.locator(".profile-danger-check input").check();
+      await page.waitForTimeout(600);
+      await shot("2-delete");
+      const popupPromise = page.waitForEvent("popup");
+      await dialog.locator(".profile-danger-btn").click();
+      const popup = await popupPromise;
+      await popup.waitForLoadState("load");
+      await popup.getByText(email).first().click();
+      await page.locator(".login-google-btn").waitFor();
+      assert.equal(await findUid(email), undefined);
+      assert.equal(reports.length, 1);
+      assert.deepEqual(reports[0].body, { tenure: "d0", plan: "free", reason: "hard_to_use" });
+      assert.match(reports[0].auth, /^Bearer .+/);
+    } catch (error) {
+      await shot("failure").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+test("계정 확인이 늦어지면 앱을 열지 않고 안내한다", { timeout: 60_000 }, async (t) => {
+  const context = await browser.newContext({ locale: "ko-KR", serviceWorkers: "block" });
+  t.after(() => context.close());
+  context.setDefaultTimeout(20_000);
+  await context.route(`${WORKER_URL}/**`, (route) => route.fulfill({ status: 503, json: {} }));
+  await context.route("http://127.0.0.1:8080/**", (route) => route.abort());
+  const page = await context.newPage();
+  await signIn(page, "slow@example.com");
+  await page.locator(".consent-checking").getByRole("button", { name: "다시 시도" }).waitFor();
+  assert.equal(await page.locator(".desktop-profile-btn, .consent-card").count(), 0);
+  await page.screenshot({ path: `${SHOT_DIR}/consent-slow.png` });
 });

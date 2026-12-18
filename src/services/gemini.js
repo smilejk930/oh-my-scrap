@@ -410,6 +410,24 @@ export const deleteAccountQuota = () =>
   });
 
 /**
+ * 탈퇴가 모두 끝난 뒤 익명 탈퇴 집계를 1건 남깁니다. 실패해도 탈퇴 결과에는 영향을 주지 않습니다.
+ * Auth 계정이 이미 없으므로 삭제 전에 받아 둔 ID 토큰을 사용하고, 직후의 새로고침에도 전송되도록 keepalive를 씁니다.
+ */
+export const reportAccountDeleted = async (idToken, { tenure, plan, reason }) => {
+  if (!idToken) return;
+  try {
+    await fetch(`${getProxyBaseUrl()}/account/deleted`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ tenure, plan, ...(reason ? { reason } : {}) }),
+      keepalive: true,
+    });
+  } catch {
+    // best-effort
+  }
+};
+
+/**
  * 미분류(Inbox) 스크랩 목록을 기존 공간 및 새 공간 제안으로 일괄 AI 분류합니다 (POST /spaces/classify).
  */
 export const classifyUnassignedScraps = async ({

@@ -804,3 +804,69 @@ workerTest("refund: clients cannot mark a failure as uncounted", HIGH_LIMITS, as
   const row = dailyRow(h, "u1");
   assert.deepEqual([row.analyze_count, row.refund_count], [1, 10]);
 });
+
+// ---------- 탈퇴 익명 집계
+
+workerTest("account deletion is counted once, anonymously, without recreating user records", { ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  await h.request("gone", "DELETE", "/account/quota");
+  const report = { tenure: "d1_7", plan: "pro", reason: "hard_to_use" };
+  assert.equal((await h.request("gone", "POST", "/account/deleted", report)).status, 202);
+  assert.equal((await h.request("gone", "POST", "/account/deleted", report)).status, 202);
+  // 허용 목록에 없는 값은 저장하지 않습니다.
+  await h.request("gone2", "POST", "/account/deleted", { tenure: "x@y.z", plan: "?", reason: "free text" });
+
+  const { body } = await h.request("boss", "GET", "/admin/metrics?days=7");
+  assert.equal(body.accountDeletions.total, 2);
+  assert.equal(body.accountDeletions.byTenure.d1_7, 1);
+  assert.equal(body.accountDeletions.byTenure.unknown, 1);
+  assert.deepEqual(body.accountDeletions.byPlan, { free: 1, pro: 1 });
+  assert.equal(body.accountDeletions.byReason.hard_to_use, 1);
+  assert.equal(Object.values(body.accountDeletions.byReason).reduce((a, b) => a + b), 1);
+  assert.equal(body.overview.activeUsers, 0);
+  assert.equal((await h.request("gone", "GET", "/account/deleted")).status, 405);
+});
+
+// ---------- 약관 동의 강제
+
+workerTest("consent: every feature is blocked until the current terms are accepted", {}, async (h) => {
+  const features = [
+    ["GET", "/quota"],
+    ["POST", "/scraps/ingest"],
+    ["POST", "/analyze"],
+    ["POST", "/ask"],
+    ["POST", "/scrap-chat"],
+    ["POST", "/spaces/classify"],
+    ["POST", "/spaces/synthesize"],
+    ["POST", "/telemetry/events"],
+  ];
+  // 문서 없음(신규), 동의 기록 없음(기존), 이전 버전 동의
+  for (const version of [null, "", "2026-01-01"]) {
+    h.termsVersion = () => version;
+    for (const [method, path] of features) {
+      const res = await h.request("u1", method, path, method === "POST" ? { content: "x" } : undefined);
+      assert.equal(res.status, 403, `${path} ${version}`);
+      assert.equal(res.body.code, "TERMS_REQUIRED");
+    }
+  }
+  assert.equal(h.geminiPayloads.length, 0);
+  assert.deepEqual(h.env.QUOTA_GUARD.rows("policy:global", "SELECT uid FROM user_directory"), []);
+  // 동의하지 않아도 탈퇴는 할 수 있습니다.
+  assert.equal((await h.request("u1", "DELETE", "/account/quota")).status, 200);
+  assert.equal((await h.request("u1", "POST", "/account/deleted", {})).status, 202);
+});
+
+workerTest("consent: a failed check blocks, an accepted one is remembered until deletion", {}, async (h) => {
+  h.termsVersion = () => json({}, 500);
+  const failed = await h.request("u1", "GET", "/quota");
+  assert.deepEqual([failed.status, failed.body.code], [503, "CONSENT_CHECK_FAILED"]);
+
+  h.termsVersion = () => "2026-12-19";
+  h.consentLookups = 0;
+  assert.equal((await h.request("u1", "GET", "/quota")).status, 200);
+  assert.equal((await h.request("u1", "GET", "/quota")).status, 200);
+  assert.equal(h.consentLookups, 1);
+
+  h.termsVersion = () => null;
+  await h.request("u1", "DELETE", "/account/quota");
+  assert.equal((await h.request("u1", "GET", "/quota")).status, 403);
+});

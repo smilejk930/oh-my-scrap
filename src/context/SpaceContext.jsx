@@ -65,7 +65,7 @@ const SpaceContext = createContext(null);
 export const useSpaces = () => useContext(SpaceContext);
 
 export const SpaceProvider = ({ children }) => {
-  const { user, preferredLanguage } = useAuth();
+  const { user, hasConsent, preferredLanguage } = useAuth();
   const {
     findDuplicateScrap,
     batchCreateScraps,
@@ -128,11 +128,11 @@ export const SpaceProvider = ({ children }) => {
 
   // 공개 문서에 uid가 남은 구형 공유를 새 구조로 옮깁니다. 실패해도 다음 실행에서 다시 시도합니다.
   useEffect(() => {
-    if (!uid) return;
+    if (!uid || !hasConsent) return;
     migrateLegacySharedSpaces(db, { uid, email }).catch((error) => {
       console.warn("Failed to check legacy shared spaces:", error?.code || error);
     });
-  }, [uid, email]);
+  }, [uid, email, hasConsent]);
 
   const spaces = useMemo(
     () => (uid && snapshotState?.uid === uid ? snapshotState.items : []),

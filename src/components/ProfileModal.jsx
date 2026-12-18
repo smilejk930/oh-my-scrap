@@ -6,6 +6,7 @@ import { useSignOut } from "../context/useSignOut";
 import { useScraps } from "../context/ScrapContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { formatResetTimeLocal } from "../services/gemini";
+import { ACCOUNT_DELETION_REASONS } from "../services/accountDeletion";
 import UserAvatar from "./UserAvatar";
 import {
   compressProfileImage,
@@ -39,7 +40,7 @@ const scrollDialogToDangerPanel = (dialogEl, panelEl, { onlyIfClipped = false } 
   });
 };
 
-const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
+const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = false }) => {
   const { profile, isAdmin, updateUserProfile, aiQuota, refreshAiQuota, deleteAccount } = useAuth();
   const signOutSafely = useSignOut();
   const { scraps } = useScraps();
@@ -54,10 +55,11 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [isDragging, setIsDragging] = useState(false);
-  const [showDeletePanel, setShowDeletePanel] = useState(false);
+  const [showDeletePanel, setShowDeletePanel] = useState(initialShowDelete);
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
   const [deleteStage, setDeleteStage] = useState("");
   const [showReauthCancelHint, setShowReauthCancelHint] = useState(false);
+  const [deleteReason, setDeleteReason] = useState("");
   const [deleteErrorMsg, setDeleteErrorMsg] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [signOutErrorMsg, setSignOutErrorMsg] = useState("");
@@ -267,6 +269,7 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
     try {
       await deleteAccount({
         signal: controller.signal,
+        reason: deleteReason,
         onProgress: (stage) => {
           if (deleteAbortRef.current !== controller) return;
           setDeleteStage(stage);
@@ -675,6 +678,22 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin }) => {
               </ul>
               <p className="profile-danger-note">{t("account.deleteRetentionNotice")}</p>
               <p className="profile-danger-note">{t("account.deleteSubscriptionNotice")}</p>
+
+              <label className="profile-danger-reason">
+                <span>{t("account.deleteReasonLabel")}</span>
+                <select
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  disabled={deletingAccount}
+                >
+                  <option value="">{t("account.deleteReason_none")}</option>
+                  {ACCOUNT_DELETION_REASONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {t(`account.deleteReason_${reason}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               <label className="profile-danger-check">
                 <input

@@ -17,6 +17,7 @@ React 애플리케이션 진입점(`main.jsx`), 최상위 인증·보관함 셸 
 
 ## Invariants
 - `[App.jsx:MainApp]` — `/terms`, `/privacy`, `/bot` 경로일 때는 비로그인 상태에서도 `<LegalPage />`를 우선 렌더링하며, 그 외 `!user` 상태일 때는 Google 로그인 카드와 도메인별 AI 요약 샘플 온보딩 프리뷰(`<LoginOnboardingPreview />`)만 렌더링되어(로그인 전 언어 전환기, 약관/개인정보/봇 정책 링크, 대기 중인 공유 링크/스크린샷 안내 배지 노출) 로그인 전까지 보관함·관리자 콘솔(`/admin`) 및 모달에 접근할 수 없습니다. 로그인 후 `/admin` 경로일 때는 `<AdminPage />`를 렌더링하고, 뒤로 돌아갈 때 `refreshAiQuota()`로 최신 정책·플랜 상태를 동기화합니다.
+- `[App.jsx:MainApp]` — 로그인 후 `consentStatus`가 `accepted`가 아니면 보관함·관리자 콘솔 대신 `<ConsentChecking />` 또는 `<ConsentGate />`를 렌더링합니다. 공개 약관·공유 경로는 막지 않으며, 대기 중인 공유·복제 작업은 동의 후 이어집니다.
 - `[App.jsx:getInitialPendingShare]` — `/share-target` 또는 `?addUrl=`/`?url=`/`?text=`/`?title=`/`?sharedImage=1` 파라미터에서 `[scraper.js:extractSharePayload]`로 URL과 동반 제목·설명 텍스트를 추출해 `sessionStorage`(`oms_pending_share_url`, `oms_pending_share_meta`, `oms_pending_share_image`)에 보관하고, `sharedImage=1`일 때는 Cache Storage(`oms-share-target-v1`)의 공유 이미지를 비동기 복원해 로그인 직후 `AddScrapDialog`에 자동 주입합니다(`/share-target` 또는 공유 파라미터 유입 시 `cameFromUrlParams: true`).
 - `[App.jsx:MainApp]` — `viewMode` 상태는 `"list"`로 초기화되며 `"list"`와 `"card"` 사이에서 전환됩니다.
 - `[App.jsx:handleScrollToTop]` — `prefers-reduced-motion` 미디어 쿼리를 확인해 `window`와 `mainContentRef.current` 스크롤을 최상단으로 이동합니다.

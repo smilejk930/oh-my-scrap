@@ -27,7 +27,9 @@ import {
   parseRobotsTxt,
   validateBlockedDomainsInput,
 } from "./compliance.js";
+import { checkTermsConsent, forgetConsent } from "./consent.js";
 import {
+  buildAccountDeletionEvents,
   ALLOWED_PLANS,
   SHARE_ID_REGEX,
   UID_HASH_REGEX,
@@ -1284,6 +1286,16 @@ export class QuotaGuard extends DurableObject {
     if (!hasRefundCount) {
       this.sql.exec("ALTER TABLE daily_usage ADD COLUMN refund_count INTEGER NOT NULL DEFAULT 0");
     }
+    // 같은 계정의 탈퇴가 여러 번 집계되지 않게 하는 표시입니다. 당일 사용량과 함께 자동 삭제됩니다.
+    const hasDeletionCounted = this.sql
+      .exec("PRAGMA table_info(daily_usage)")
+      .toArray()
+      .some((col) => col.name === "deletion_counted");
+    if (!hasDeletionCounted) {
+      this.sql.exec(
+        "ALTER TABLE daily_usage ADD COLUMN deletion_counted INTEGER NOT NULL DEFAULT 0"
+      );
+    }
     ensureMetricsSchema({
       sql: this.sql,
       transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
@@ -2005,6 +2017,22 @@ export class QuotaGuard extends DurableObject {
       return jsonResponse({ wiped: true }, 200);
     }
 
+    if (reqUrl.pathname === "/mark-deletion" && request.method === "POST") {
+      const { dayKey } = getUtcDayInfo(now);
+      const counted = this.sql
+        .exec("SELECT deletion_counted FROM daily_usage WHERE day_key = ?", dayKey)
+        .toArray()[0]?.deletion_counted;
+      if (Number(counted) > 0) return jsonResponse({ first: false }, 200);
+      this.sql.exec(
+        `INSERT INTO daily_usage (day_key, deletion_counted, updated_at) VALUES (?, 1, ?)
+         ON CONFLICT(day_key) DO UPDATE SET deletion_counted = 1`,
+        dayKey,
+        now
+      );
+      await this.scheduleUsageCleanup(now);
+      return jsonResponse({ first: true }, 200);
+    }
+
     if (reqUrl.pathname === "/metrics/record" && request.method === "POST") {
       const body = await request.json().catch(() => null);
       const rawEvents = Array.isArray(body?.events) ? body.events.slice(0, 50) : [];
@@ -2271,6 +2299,7 @@ const resetUserDailyUsage = async (env, uid, policy) => {
  */
 const wipeUserQuota = async (env, uid) => {
   directoryTouchCache.delete(uid);
+  forgetConsent(uid);
 
   const runStep = async (target, getRequest) => {
     try {
@@ -4054,6 +4083,29 @@ const handleTelemetryEvents = async (request, env, corsHeaders, authResult, ctx)
 
   await recordMetricEvents(env, ctx, gate.events, { isAdmin: false });
   return jsonResponse({ accepted: gate.events.length }, 202, corsHeaders);
+};
+
+/**
+ * 탈퇴를 마친 클라이언트가 보내는 익명 집계 (POST /account/deleted).
+ * 계정 삭제 후에도 만료 전인 ID 토큰으로 인증하며, 사용자 디렉터리에는 기록하지 않습니다.
+ */
+const handleAccountDeleted = async (request, env, corsHeaders, authResult, ctx) => {
+  const body = await request.json().catch(() => null);
+  if (!isAdminUser(authResult, env)) {
+    try {
+      const res = await getQuotaStub(env, `user:${authResult.uid}`).fetch(
+        "https://quota-guard.internal/mark-deletion",
+        { method: "POST", signal: AbortSignal.timeout(3000) }
+      );
+      const { first } = await res.json();
+      if (first) {
+        await recordMetricEvents(env, ctx, buildAccountDeletionEvents(body), { isAdmin: false });
+      }
+    } catch (err) {
+      logWorkerEvent("warn", "account_deleted_metric_error", { message: err?.name || "Error" });
+    }
+  }
+  return jsonResponse({ ok: true }, 202, corsHeaders);
 };
 
 /**
@@ -6410,6 +6462,8 @@ const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
   return jsonResponse({ scrapId, status: "pending", queued: true }, 202, corsHeaders);
 };
 
+const CONSENT_EXEMPT_PATHS = new Set(["/account/quota", "/account/deleted"]);
+
 export default {
   async fetch(request, env, ctx) {
     const receivedAt = Date.now();
@@ -6470,6 +6524,32 @@ export default {
       return handleAdminRequest(request, reqUrl, env, corsHeaders, authResult);
     }
 
+    // 5.5. 약관에 동의하지 않은 사용자는 탈퇴 관련 요청만 할 수 있습니다.
+    if (!CONSENT_EXEMPT_PATHS.has(reqUrl.pathname)) {
+      const consent = await checkTermsConsent({
+        projectId: env.FIREBASE_PROJECT_ID || "oh-my-scrap",
+        idToken: (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""),
+        uid: authResult.uid,
+      });
+      if (consent === "required") {
+        return jsonResponse(
+          {
+            error: "Please refresh the app and agree to the Terms of Service.",
+            code: "TERMS_REQUIRED",
+          },
+          403,
+          corsHeaders
+        );
+      }
+      if (consent !== "accepted") {
+        return jsonResponse(
+          { error: "Could not check your account. Please try again.", code: "CONSENT_CHECK_FAILED" },
+          503,
+          corsHeaders
+        );
+      }
+    }
+
     if (reqUrl.pathname === "/quota") {
       if (request.method !== "GET") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
@@ -6508,6 +6588,13 @@ export default {
         );
       }
       return jsonResponse({ ok: true }, 200, corsHeaders);
+    }
+
+    if (reqUrl.pathname === "/account/deleted") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+      }
+      return handleAccountDeleted(request, env, corsHeaders, authResult, ctx);
     }
 
     if (reqUrl.pathname === "/scraps/ingest") {

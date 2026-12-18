@@ -8,6 +8,7 @@ import {
   collection,
   connectFirestoreEmulator,
   deleteDoc,
+  deleteField,
   disableNetwork,
   doc,
   getDoc,
@@ -28,7 +29,7 @@ import {
   refreshSharedSpace,
   revokeSharedSpace,
 } from "../src/services/sharedSpaceStore.js";
-import { createUserSettingsIfMissing } from "../src/services/userSettings.js";
+import { TERMS_VERSION } from "../src/services/consent.js";
 import { buildSharedSpaceSnapshot, generateShareId } from "../src/utils/sharedSpaceSnapshot.js";
 
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -63,6 +64,11 @@ const denied = (promise) =>
 
 let seq = 0;
 const newUid = (label) => `${label}-${(seq += 1)}-${Date.now()}`;
+const agreedUid = async (label) => {
+  const uid = newUid(label);
+  await setDoc(doc(admin, "users", uid), { termsVersion: TERMS_VERSION });
+  return uid;
+};
 
 const spaceDoc = (uid, shareId = null) => ({ userId: uid, name: "Trip", shareId });
 const snapshotOf = (curatorName = "Kim", name = "Trip") =>
@@ -96,7 +102,7 @@ const seedLegacy = async (uid, curatorName) => {
 const read = async (name, id) => (await getDoc(doc(admin, name, id))).data();
 
 test("publish stores no owner fields publicly; only the owner can read the owner record", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   const { shareId, spaceId } = await publish(db, uid);
 
@@ -110,13 +116,13 @@ test("publish stores no owner fields publicly; only the owner can read the owner
   assert.equal(owner.userId, uid);
   assert.equal(owner.sourceSpaceId, spaceId);
   await denied(getDoc(doc(guest, "sharedSpaceOwners", shareId)));
-  await denied(getDoc(doc(asUser(newUid("other")), "sharedSpaceOwners", shareId)));
+  await denied(getDoc(doc(asUser(await agreedUid("other")), "sharedSpaceOwners", shareId)));
 });
 
 test("listing is denied to guests and other users", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   await publish(asUser(uid), uid);
-  const other = asUser(newUid("other"));
+  const other = asUser(await agreedUid("other"));
   for (const name of ["sharedSpaces", "sharedSpaceOwners"]) {
     await denied(getDocs(collection(guest, name)));
     await denied(getDocs(collection(other, name)));
@@ -125,7 +131,7 @@ test("listing is denied to guests and other users", async () => {
 });
 
 test("a new public document cannot carry owner fields or lack an owner record", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   for (const extra of [{ userId: uid }, { sourceSpaceId: "s1" }]) {
     const shareId = generateShareId();
@@ -152,8 +158,8 @@ test("a new public document cannot carry owner fields or lack an owner record", 
 });
 
 test("nobody can take over, modify, or delete another user's share", async () => {
-  const uid = newUid("victim");
-  const attackerUid = newUid("attacker");
+  const uid = await agreedUid("victim");
+  const attackerUid = await agreedUid("attacker");
   const attacker = asUser(attackerUid);
   const current = await publish(asUser(uid), uid);
   const legacy = await seedLegacy(uid);
@@ -187,7 +193,7 @@ test("nobody can take over, modify, or delete another user's share", async () =>
 });
 
 test("ownership is immutable and outlives the snapshot", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   const { shareId } = await publish(db, uid);
   await denied(updateDoc(doc(db, "sharedSpaceOwners", shareId), { sourceSpaceId: "x" }));
@@ -196,7 +202,7 @@ test("ownership is immutable and outlives the snapshot", async () => {
 });
 
 test("refresh and revoke work, and revoking an already missing share succeeds", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   const { shareId, spaceId } = await publish(db, uid);
   await refreshSharedSpace(db, { uid, email: "", shareId, snapshot: snapshotOf(null, "New") });
@@ -211,8 +217,8 @@ test("refresh and revoke work, and revoking an already missing share succeeds", 
 });
 
 test("revoke reports real failures and keeps the link for a retry", async () => {
-  const uid = newUid("owner");
-  const victim = await seedLegacy(newUid("victim"));
+  const uid = await agreedUid("owner");
+  const victim = await seedLegacy(await agreedUid("victim"));
   const spaceId = `space-${uid}`;
   await setDoc(doc(admin, "spaces", spaceId), spaceDoc(uid, victim.shareId));
   await denied(revokeSharedSpace(asUser(uid), { spaceId, shareId: victim.shareId }));
@@ -220,7 +226,7 @@ test("revoke reports real failures and keeps the link for a retry", async () => 
 });
 
 test("legacy shares migrate once, dropping only an email curator name", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const email = "Owner@Example.com";
   const db = asUser(uid);
   const withEmail = await seedLegacy(uid, "owner@example.com");
@@ -248,7 +254,7 @@ test("legacy shares migrate once, dropping only an email curator name", async ()
 });
 
 test("concurrent migration from two tabs leaves a consistent result", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const { shareId } = await seedLegacy(uid);
   await Promise.all([
     migrateLegacySharedSpaces(asUser(uid), { uid, email: "" }),
@@ -259,7 +265,7 @@ test("concurrent migration from two tabs leaves a consistent result", async () =
 });
 
 test("legacy shares stay manageable, including from a cached old client", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   const refreshed = await seedLegacy(uid);
   await updateDoc(doc(db, "sharedSpaces", refreshed.shareId), { title: "Old client" });
@@ -275,9 +281,9 @@ test("legacy shares stay manageable, including from a cached old client", async 
 });
 
 test("account deletion removes 30+ current and legacy shares and owner records", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
-  const bystanderUid = newUid("bystander");
+  const bystanderUid = await agreedUid("bystander");
   const bystander = await publish(asUser(bystanderUid), bystanderUid);
   const shares = [];
   for (let i = 0; i < 32; i += 1) shares.push(await publish(db, uid));
@@ -300,9 +306,9 @@ test("account deletion removes 30+ current and legacy shares and owner records",
 });
 
 test("a reused shareId grants nothing over the previous owner's data", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
-  const nextUid = newUid("next");
+  const nextUid = await agreedUid("next");
   const next = asUser(nextUid);
   await setDoc(doc(next, "spaces", `space-${nextUid}`), spaceDoc(nextUid));
   const reuse = (shareId) =>
@@ -330,7 +336,7 @@ test("a reused shareId grants nothing over the previous owner's data", async () 
 });
 
 test("account deletion resumes when only one of the two share documents is left", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   const ownerOnly = await publish(db, uid);
   await deleteDoc(doc(admin, "sharedSpaces", ownerOnly.shareId));
@@ -341,7 +347,7 @@ test("account deletion resumes when only one of the two share documents is left"
 });
 
 test("a single oversized batch exceeds the rules access limit", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   const batch = writeBatch(db);
   for (let i = 0; i < 30; i += 1) {
@@ -353,7 +359,7 @@ test("a single oversized batch exceeds the rules access limit", async () => {
 });
 
 test("account deletion stops while offline instead of trusting an empty cache", async () => {
-  const uid = newUid("owner");
+  const uid = await agreedUid("owner");
   const db = asUser(uid);
   await publish(db, uid);
   await disableNetwork(db);
@@ -362,11 +368,61 @@ test("account deletion stops while offline instead of trusting an empty cache", 
   assert.equal(left.size, 1);
 });
 
-test("initial settings never overwrite an existing profile", async () => {
-  const uid = newUid("owner");
+test("consent is stored only as a complete record with the server time", async () => {
+  const consent = { termsVersion: TERMS_VERSION, ageConfirmed: true, termsAgreedAt: serverTimestamp() };
+  const uid = newUid("consent");
+  const ref = doc(asUser(uid), "users", uid);
+
+  await denied(setDoc(ref, { language: "ko", useAi: false }));
+  await denied(setDoc(ref, { termsVersion: TERMS_VERSION }));
+  await denied(setDoc(ref, { ...consent, ageConfirmed: false }));
+  await denied(setDoc(ref, { ...consent, termsVersion: "latest" }));
+  await denied(setDoc(ref, { ...consent, termsVersion: "2026-01-01" }));
+  await denied(setDoc(ref, { ...consent, termsAgreedAt: new Date(0) }));
+  await setDoc(ref, { language: "ko", ...consent }, { merge: true });
+
+  await updateDoc(ref, { useAi: true });
+  await denied(updateDoc(ref, { ageConfirmed: false }));
+  await denied(updateDoc(ref, { termsVersion: deleteField() }));
+});
+
+test("agreeing keeps an existing user's settings", async () => {
+  const uid = newUid("existing");
+  await setDoc(doc(admin, "users", uid), { language: "ko", useAi: true, displayName: "Kim" });
+  const ref = doc(asUser(uid), "users", uid);
+  await denied(updateDoc(ref, { useAi: false }));
+  await setDoc(
+    ref,
+    { termsVersion: TERMS_VERSION, ageConfirmed: true, termsAgreedAt: serverTimestamp() },
+    { merge: true }
+  );
+  const saved = await read("users", uid);
+  assert.deepEqual([saved.useAi, saved.displayName], [true, "Kim"]);
+});
+
+test("without consent nothing can be created or edited, but everything can be read and deleted", async () => {
+  const uid = newUid("declined");
   const db = asUser(uid);
-  assert.equal(await createUserSettingsIfMissing(db, uid, { language: "ko", useAi: false }), true);
-  await updateDoc(doc(db, "users", uid), { useAi: true, displayName: "Kim" });
-  assert.equal(await createUserSettingsIfMissing(db, uid, { language: "en", useAi: false }), false);
-  assert.deepEqual(await read("users", uid), { language: "ko", useAi: true, displayName: "Kim" });
+  const scrap = { userId: uid, url: "https://example.com/a", title: "A" };
+  const artifact = { userId: uid, spaceId: "s1", presetType: "custom_prompt", title: "T", content: "C" };
+  for (const version of [null, "2026-01-01"]) {
+    if (version) await setDoc(doc(admin, "users", uid), { termsVersion: version });
+    await denied(setDoc(doc(db, "scraps", `${uid}-new`), scrap));
+    await denied(setDoc(doc(db, "spaces", `${uid}-new`), spaceDoc(uid)));
+    await denied(setDoc(doc(db, "spaceArtifacts", `${uid}-new`), artifact));
+    await denied(
+      publishSharedSpace(db, { uid, spaceId: "s1", shareId: generateShareId(), snapshot: snapshotOf() })
+    );
+  }
+
+  // 약관이 바뀌기 전에 만든 데이터
+  await setDoc(doc(admin, "scraps", `${uid}-old`), scrap);
+  await setDoc(doc(admin, "spaceArtifacts", `${uid}-old`), artifact);
+  const { shareId } = await seedLegacy(uid);
+  await denied(updateDoc(doc(db, "scraps", `${uid}-old`), { title: "B" }));
+  assert.equal((await getDoc(doc(db, "scraps", `${uid}-old`))).data().title, "A");
+  await deleteOwnedDocuments(db, uid);
+  for (const [name, id] of [["scraps", `${uid}-old`], ["spaceArtifacts", `${uid}-old`], ["sharedSpaces", shareId]]) {
+    assert.equal(await read(name, id), undefined, name);
+  }
 });

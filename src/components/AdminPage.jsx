@@ -2212,6 +2212,69 @@ const AdminPage = ({ onBack }) => {
                       })()}
                     </section>
 
+                    {/* Account Deletions (anonymous totals) */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <h2>
+                          {t("admin.metricsDeletionsTitle", {
+                            count: (metricsData.accountDeletions?.total ?? 0).toLocaleString(),
+                          })}
+                        </h2>
+                        <p>{t("admin.metricsDeletionsDesc")}</p>
+                      </div>
+                      {(() => {
+                        const { total = 0, byTenure = {}, byPlan = {}, byReason = {} } =
+                          metricsData.accountDeletions || {};
+                        if (!total) {
+                          return <p className="admin-field-default">{t("admin.metricsDeletionsEmpty")}</p>;
+                        }
+                        const answered = Object.values(byReason).reduce((sum, n) => sum + n, 0);
+                        const rows = [
+                          ...Object.entries(byTenure).map(([key, count]) => ({
+                            key: `tenure-${key}`,
+                            label: t(`admin.metricsTenure_${key}`),
+                            count,
+                          })),
+                          ...Object.entries(byPlan).map(([key, count]) => ({
+                            key: `plan-${key}`,
+                            label: key === "pro" ? t("quota.planPro") : t("quota.planFree"),
+                            count,
+                          })),
+                          ...Object.entries(byReason).map(([key, count]) => ({
+                            key: `reason-${key}`,
+                            label: t(`account.deleteReason_${key}`),
+                            count,
+                          })),
+                          {
+                            key: "reason-none",
+                            label: t("account.deleteReason_none"),
+                            count: Math.max(0, total - answered),
+                          },
+                        ].filter((row) => row.count > 0);
+                        return (
+                          <div className="admin-metrics-dist-list">
+                            {rows.map((row) => {
+                              const pct = Math.round((row.count / total) * 1000) / 10;
+                              return (
+                                <div key={row.key} className="admin-metrics-dist-row">
+                                  <span className="admin-metrics-dist-label">{row.label}</span>
+                                  <div className="admin-metrics-dist-track">
+                                    <div
+                                      className="admin-metrics-dist-fill"
+                                      style={{ width: `${Math.min(100, pct)}%` }}
+                                    />
+                                  </div>
+                                  <span className="admin-metrics-dist-val">
+                                    {row.count} ({pct}%)
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                    </section>
+
                     {/* Phase Conversion Funnels */}
                     <section className="admin-card">
                       <div className="admin-card-head">

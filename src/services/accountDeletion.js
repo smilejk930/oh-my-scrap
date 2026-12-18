@@ -10,7 +10,31 @@ import { deleteAllSharedSpaces } from "./sharedSpaceStore.js";
 
 export const ACCOUNT_CLEANUP_INCOMPLETE = "ACCOUNT_CLEANUP_INCOMPLETE";
 
+export const ACCOUNT_DELETION_REASONS = [
+  "not_needed",
+  "hard_to_use",
+  "missing_feature",
+  "ai_quality",
+  "privacy",
+  "other",
+];
+
 const DELETE_BATCH_LIMIT = 400;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 가입 시각을 탈퇴 집계용 기간 구간으로 바꿉니다. 정확한 가입일은 서버로 보내지 않습니다.
+ */
+export const getAccountTenureBucket = (creationTime, now = Date.now()) => {
+  const createdMs = Date.parse(creationTime || "");
+  if (!Number.isFinite(createdMs)) return "unknown";
+  const days = Math.floor(Math.max(0, now - createdMs) / DAY_MS);
+  if (days < 1) return "d0";
+  if (days <= 7) return "d1_7";
+  if (days <= 30) return "d8_30";
+  if (days <= 90) return "d31_90";
+  return "d91_plus";
+};
 
 const createCleanupError = (reason, cause) => {
   const err = new Error(`Account cleanup incomplete: ${reason}`, cause ? { cause } : undefined);

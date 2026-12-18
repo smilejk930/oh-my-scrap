@@ -15,14 +15,20 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
+  serverTimestamp,
   setDoc,
   waitForPendingWrites,
 } from "firebase/firestore";
 import { normalizeLanguage, resolveInitialLanguage, SUPPORTED_LANGUAGES } from "../i18n/translations";
 import { isValidProfilePhotoDataUrl, PROFILE_DISPLAY_NAME_MAX_LENGTH } from "../utils/profileImage";
-import { deleteAccountQuota, fetchAiQuota } from "../services/gemini";
-import { deleteOwnedDocuments, runAccountDeletion } from "../services/accountDeletion";
-import { createUserSettingsIfMissing, decideUserSettingsAction } from "../services/userSettings";
+import { deleteAccountQuota, fetchAiQuota, reportAccountDeleted } from "../services/gemini";
+import {
+  deleteOwnedDocuments,
+  getAccountTenureBucket,
+  runAccountDeletion,
+} from "../services/accountDeletion";
+import { getConsentStatus, TERMS_VERSION } from "../services/consent";
+import { decideUserSettingsAction } from "../services/userSettings";
 import {
   APP_OPENED_STORAGE_PREFIX,
   SCRAP_SYNC_STORAGE_PREFIX,
@@ -41,6 +47,7 @@ const LANGUAGE_STORAGE_KEY = "oms_language";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
 const SETTINGS_LOADING_TIMEOUT_MS = 5000;
 const SIGN_OUT_SYNC_TIMEOUT_MS = 4000;
+const CONSENT_SAVE_TIMEOUT_MS = 10000;
 // Worker는 실패 응답을 보낸 뒤 환불을 마칠 수 있어, 바로 조회하면 환불 전 값이 보입니다.
 const QUOTA_RECHECK_DELAY_MS = 1000;
 
@@ -176,10 +183,15 @@ export const AuthProvider = ({ children }) => {
     unsubscribeSettingsRef.current?.();
 
     let seenBefore = false;
-    let creating = false;
+    let confirmed = false;
+    let isNewAccount = false;
     let lastSerialized = null;
     const applySettings = (settings) =>
-      setUser((prev) => (prev?.uid === uid ? { ...prev, settings } : prev));
+      setUser((prev) =>
+        prev?.uid === uid
+          ? { ...prev, settings, settingsConfirmed: confirmed, isNewAccount }
+          : prev
+      );
 
     // 연결이 느려 첫 스냅샷이 늦어져도 로딩 화면에 머물지 않게 합니다.
     const loadingTimer = setTimeout(() => setLoading(false), SETTINGS_LOADING_TIMEOUT_MS);
@@ -194,6 +206,7 @@ export const AuthProvider = ({ children }) => {
       { includeMetadataChanges: true },
       (docSnap) => {
         if (isDeletingAccountRef.current) return;
+        if (!docSnap.metadata.fromCache) confirmed = true;
         const action = decideUserSettingsAction({
           exists: docSnap.exists(),
           fromCache: docSnap.metadata.fromCache,
@@ -202,7 +215,7 @@ export const AuthProvider = ({ children }) => {
         if (action === "apply") {
           seenBefore = true;
           const data = docSnap.data();
-          const serialized = JSON.stringify(data);
+          const serialized = JSON.stringify([data, confirmed]);
           if (serialized !== lastSerialized) {
             lastSerialized = serialized;
             if (SUPPORTED_LANGUAGES.includes(data?.language)) {
@@ -211,17 +224,10 @@ export const AuthProvider = ({ children }) => {
             }
             applySettings(data);
           }
-        } else if (action === "create" && !creating) {
-          creating = true;
-          const initialSettings = { language: readInitialLanguage(), useAi: false };
-          applySettings(initialSettings);
-          createUserSettingsIfMissing(db, uid, initialSettings)
-            .catch((error) => {
-              console.error("Failed to create user settings:", error);
-            })
-            .finally(() => {
-              creating = false;
-            });
+        } else if (action === "new") {
+          // 약관에 동의하기 전에는 아무것도 저장하지 않습니다.
+          isNewAccount = true;
+          applySettings({});
         }
         finishLoading();
       },
@@ -238,9 +244,8 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
     let hadUser = false;
-    const unsubscribeAuth = onAuthStateChanged(auth, async (authUser) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (authUser) => {
       if (authUser) {
         hadUser = true;
         markUserPresent();
@@ -250,36 +255,6 @@ export const AuthProvider = ({ children }) => {
         }
         // 기본 유저 정보 설정
         setUser(authUser);
-
-        const todayUtc = new Date().toISOString().slice(0, 10);
-        let lastOpenedDay =
-          lastAppOpenedDayRef.current.uid === authUser.uid ? lastAppOpenedDayRef.current.day : "";
-        try {
-          const storedDay =
-            window.localStorage.getItem(`${APP_OPENED_STORAGE_PREFIX}${authUser.uid}`) || "";
-          if (storedDay) lastOpenedDay = storedDay;
-        } catch {
-          // private mode fallback uses lastAppOpenedDayRef
-        }
-        if (lastOpenedDay !== todayUtc) {
-          lastAppOpenedDayRef.current = { uid: authUser.uid, day: todayUtc };
-          if (canPersistUserData()) {
-            try {
-              window.localStorage.setItem(`${APP_OPENED_STORAGE_PREFIX}${authUser.uid}`, todayUtc);
-            } catch {
-              // ignore storage failures
-            }
-          }
-          trackEvent("app_opened");
-        }
-
-        fetchAiQuota()
-          .then((quota) => {
-            if (!cancelled && quota) {
-              setAiQuota(quota);
-            }
-          })
-          .catch(() => {});
 
         subscribeUserSettings(authUser.uid);
       } else {
@@ -302,7 +277,6 @@ export const AuthProvider = ({ children }) => {
     });
 
     return () => {
-      cancelled = true;
       unsubscribeAuth();
       if (unsubscribeSettingsRef.current) {
         unsubscribeSettingsRef.current();
@@ -310,6 +284,48 @@ export const AuthProvider = ({ children }) => {
       }
     };
   }, [subscribeUserSettings]);
+
+  const uid = user?.uid;
+  const consentStatus = getConsentStatus({
+    settings: user?.settings,
+    confirmed: user?.settingsConfirmed,
+  });
+  const hasConsent = Boolean(uid) && consentStatus === "accepted";
+
+  // 이용 기록과 서버의 사용자 목록 등록은 약관 동의가 확인된 뒤에만 시작합니다.
+  useEffect(() => {
+    if (!hasConsent) return undefined;
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    let lastOpenedDay =
+      lastAppOpenedDayRef.current.uid === uid ? lastAppOpenedDayRef.current.day : "";
+    try {
+      const storedDay = window.localStorage.getItem(`${APP_OPENED_STORAGE_PREFIX}${uid}`) || "";
+      if (storedDay) lastOpenedDay = storedDay;
+    } catch {
+      // private mode fallback uses lastAppOpenedDayRef
+    }
+    if (lastOpenedDay !== todayUtc) {
+      lastAppOpenedDayRef.current = { uid, day: todayUtc };
+      if (canPersistUserData()) {
+        try {
+          window.localStorage.setItem(`${APP_OPENED_STORAGE_PREFIX}${uid}`, todayUtc);
+        } catch {
+          // ignore storage failures
+        }
+      }
+      trackEvent("app_opened");
+    }
+
+    let cancelled = false;
+    fetchAiQuota()
+      .then((quota) => {
+        if (!cancelled && quota) setAiQuota(quota);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, hasConsent]);
 
   const preferredLanguage = normalizeLanguage(user?.settings?.language || cachedLanguage);
 
@@ -353,7 +369,13 @@ export const AuthProvider = ({ children }) => {
     const normalized = normalizeLanguage(lang);
     writeCachedLanguage(normalized);
     setCachedLanguage(normalized);
-    if (!user) return;
+    // 동의 전에는 이 브라우저에만 반영하고, 동의할 때 함께 저장합니다.
+    if (!hasConsent) {
+      setUser((prev) =>
+        prev?.settings ? { ...prev, settings: { ...prev.settings, language: normalized } } : prev
+      );
+      return;
+    }
     setUser((prev) =>
       prev ? { ...prev, settings: { ...(prev.settings || {}), language: normalized } } : prev
     );
@@ -369,6 +391,47 @@ export const AuthProvider = ({ children }) => {
     if (!user) return;
     const userDocRef = doc(db, "users", user.uid);
     await setDoc(userDocRef, { useAi: val }, { merge: true });
+  };
+
+  /**
+   * 이용약관 동의와 만 18세 이상 확인을 함께 저장합니다. 신규 계정은 이때 문서가 만들어져 가입이 완료됩니다.
+   * 서버에 저장된 것이 확인되어야 앱이 열리므로, 제때 저장되지 않으면 오류를 던집니다.
+   */
+  const acceptTerms = async () => {
+    if (!user) return;
+    const save = setDoc(
+      doc(db, "users", user.uid),
+      {
+        language: preferredLanguage,
+        termsVersion: TERMS_VERSION,
+        ageConfirmed: true,
+        termsAgreedAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).then(() => true);
+    if (!(await settleWithin(save, CONSENT_SAVE_TIMEOUT_MS))) {
+      throw new Error("Consent was not saved");
+    }
+  };
+
+  /**
+   * 동의하지 않은 신규 사용자의 가입을 취소합니다. 로그인하면서 만들어진 Auth 계정도 삭제합니다.
+   * 로그인한 지 오래되어 삭제할 수 없으면 로그아웃만 합니다(저장된 데이터는 없음).
+   */
+  const cancelSignup = async () => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+    try {
+      await deleteUser(currentUser);
+    } catch (error) {
+      console.warn("Failed to delete the unfinished account:", error?.code);
+      await signOut(auth);
+    }
+    if (isNativePlatform()) {
+      const { clearNativeGoogleSession } = await import("../native/nativeAuth");
+      await clearNativeGoogleSession();
+    }
+    await leaveSession();
   };
 
   const updateUserProfile = async ({ displayName, photoDataUrl }) => {
@@ -422,7 +485,7 @@ export const AuthProvider = ({ children }) => {
     );
   };
 
-  const deleteAccount = async ({ onProgress, signal } = {}) => {
+  const deleteAccount = async ({ onProgress, signal, reason } = {}) => {
     const createAbortError = () => {
       const err = new Error("Re-authentication cancelled by user");
       err.code = "auth/reauth-cancelled";
@@ -476,6 +539,11 @@ export const AuthProvider = ({ children }) => {
     }
 
     const uid = currentUser.uid;
+    const deletionReport = {
+      tenure: getAccountTenureBucket(currentUser.metadata?.creationTime),
+      plan: aiQuota?.plan === "pro" ? "pro" : "free",
+      reason,
+    };
     let profileDeleted = false;
     try {
       onProgress?.("deletingData");
@@ -498,7 +566,11 @@ export const AuthProvider = ({ children }) => {
           }
           onProgress?.("deletingAccount");
         },
-        deleteAuthUser: () => deleteUser(currentUser),
+        deleteAuthUser: async () => {
+          const idToken = await currentUser.getIdToken().catch(() => null);
+          await deleteUser(currentUser);
+          void reportAccountDeleted(idToken, deletionReport);
+        },
       });
       setAiQuota(null);
     } catch (error) {
@@ -541,6 +613,11 @@ export const AuthProvider = ({ children }) => {
     logout,
     updateLanguage,
     updateUseAi,
+    consentStatus,
+    hasConsent,
+    isNewAccount: Boolean(user?.isNewAccount),
+    acceptTerms,
+    cancelSignup,
     updateUserProfile,
     deleteAccount,
     aiQuota,

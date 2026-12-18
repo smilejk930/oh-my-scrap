@@ -119,11 +119,16 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
         window.__native.ready("App.backButton") && window.__native.ready("ShareIntent.shareReceived")
     );
 
-    // 로그인 전에 받은 공유는 로그인 후 추가 창으로 이어집니다.
+    // 로그인 전에 받은 공유는 로그인과 약관 동의 후 추가 창으로 이어집니다.
     await share({ title: "공유한 글", text: "읽어보세요 https://example.com/shared" });
     await page.locator(".login-share-notice").waitFor();
     await page.locator(".login-google-btn").click();
+    const gate = page.locator(".consent-card");
+    await gate.locator(".login-share-notice").waitFor();
     const dialog = page.locator(".dialog-overlay");
+    assert.equal(await dialog.count(), 0, "동의 전에 추가 창이 열림");
+    for (const box of await gate.locator('input[type="checkbox"]').all()) await box.check();
+    await gate.locator(".consent-submit").click();
     await dialog.waitFor();
     assert.equal(
       await dialog.locator('input[type="url"], input[type="text"]').first().inputValue(),

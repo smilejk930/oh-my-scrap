@@ -45,7 +45,39 @@ export const ALLOWED_CLIENT_METRIC_EVENTS = new Set([
 
 export const ALLOWED_PUBLIC_METRIC_EVENTS = new Set(["public_share_viewed"]);
 
+/** 탈퇴 집계. 조합으로 개인이 드러나지 않도록 항목별로 따로 세며, 사용자 식별자를 붙이지 않습니다. */
+export const ACCOUNT_DELETION_EVENTS = {
+  total: "account_deleted",
+  tenure: "account_deleted_tenure",
+  plan: "account_deleted_plan",
+  reason: "account_deleted_reason",
+};
+
+const ACCOUNT_DELETION_TENURES = ["d0", "d1_7", "d8_30", "d31_90", "d91_plus", "unknown"];
+const ACCOUNT_DELETION_REASONS = [
+  "not_needed",
+  "hard_to_use",
+  "missing_feature",
+  "ai_quality",
+  "privacy",
+  "other",
+];
+
+export const buildAccountDeletionEvents = (body) => {
+  const tenure = ACCOUNT_DELETION_TENURES.includes(body?.tenure) ? body.tenure : "unknown";
+  const plan = ALLOWED_PLANS.has(body?.plan) ? body.plan : "free";
+  return [
+    { eventName: ACCOUNT_DELETION_EVENTS.total },
+    { eventName: ACCOUNT_DELETION_EVENTS.tenure, subKey: tenure },
+    { eventName: ACCOUNT_DELETION_EVENTS.plan, subKey: plan },
+    ...(ACCOUNT_DELETION_REASONS.includes(body?.reason)
+      ? [{ eventName: ACCOUNT_DELETION_EVENTS.reason, subKey: body.reason }]
+      : []),
+  ];
+};
+
 export const ALLOWED_METRIC_EVENTS = new Set([
+  ...Object.values(ACCOUNT_DELETION_EVENTS),
   ...ALLOWED_SERVER_METRIC_EVENTS,
   ...ALLOWED_CLIENT_METRIC_EVENTS,
   ...ALLOWED_PUBLIC_METRIC_EVENTS,
@@ -1195,6 +1227,32 @@ const queryOverviewAndFeatures = (sql, { sinceDayKey, untilDayKey, since14dKey }
   };
 };
 
+const queryAccountDeletions = (sql, { sinceDayKey, untilDayKey }) => {
+  const countBySubKey = (eventName, keys) => {
+    const counts = Object.fromEntries(keys.map((key) => [key, 0]));
+    const rows = sql
+      .exec(
+        `SELECT sub_key, SUM(count) AS cnt
+         FROM metric_daily_totals
+         WHERE day_key >= ? AND day_key <= ? AND event_name = ?
+         GROUP BY sub_key`,
+        sinceDayKey,
+        untilDayKey,
+        eventName
+      )
+      .toArray();
+    for (const row of rows) counts[row.sub_key] = Number(row.cnt) || 0;
+    return counts;
+  };
+
+  return {
+    total: countBySubKey(ACCOUNT_DELETION_EVENTS.total, [""])[""],
+    byTenure: countBySubKey(ACCOUNT_DELETION_EVENTS.tenure, ACCOUNT_DELETION_TENURES),
+    byPlan: countBySubKey(ACCOUNT_DELETION_EVENTS.plan, [...ALLOWED_PLANS]),
+    byReason: countBySubKey(ACCOUNT_DELETION_EVENTS.reason, ACCOUNT_DELETION_REASONS),
+  };
+};
+
 const queryActivitySeries = (sql, { sinceDayKey, untilDayKey, granularity, isEmptyAll }) => {
   if (isEmptyAll) return [];
 
@@ -1665,6 +1723,7 @@ export const buildMetricsSummary = ({
     topSubKeys: core.topSubKeys,
     synthesizeDistribution: core.synthesizeDistribution,
     quotaExceededByType: core.quotaExceededByType,
+    accountDeletions: queryAccountDeletions(sql, win),
     dailySeries,
     cohorts,
     health,
