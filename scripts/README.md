@@ -146,7 +146,7 @@ node scripts/deploy.mjs --all -f
 1. **기준 브랜치 최신화**: `main` 워크트리에서 `git pull --ff-only` 실행 (`--no-pull`로 생략 가능)
 2. **작업 브랜치 순차 통합**: `ahead > 0`인 작업 브랜치마다 `브랜치 ← main` (`merge` 또는 `--rebase`) 후 `main ← 브랜치` (`fast-forward` 기본, `--no-ff` 선택 가능) 순차 병합
 3. **최종 전 브랜치 현행화**: 통합이 끝난 최종 `main` 커밋으로 앞서 병합된 브랜치와 대기 브랜치(`ahead === 0`)를 모두 `fast-forward` 맞춤
-4. **원격 푸시 (선택)**: `--push` 옵션 지정 시 충돌·오류가 없을 때만 `main`을 업스트림으로 `git push`
+4. **원격 푸시 (선택)**: `--push` 옵션 지정 시 충돌·오류가 없을 때만 기준 브랜치와 동기화를 마친 브랜치 중 **원격에 같은 이름의 브랜치가 있는 것을 모두** `git push`
 
 > 기존처럼 `main → 나머지 브랜치`로 내리기만 하려면 `--down-only` 옵션을 사용합니다.
 
@@ -177,7 +177,7 @@ node scripts/sync-branches.mjs --down-only --no-pull
 | `--down-only` | 기준 → 작업 브랜치 단방향 동기화만 수행 (`main`으로 병합 안 함) |
 | `--fetch` | 동기화 전 `git fetch --all --prune` 실행 |
 | `--pull` / `--no-pull` | 기준 브랜치 `git pull --ff-only` 선행 여부 (기본값: 활성화) |
-| `--push` | 모든 통합이 성공한 뒤 기준 브랜치를 업스트림으로 `git push` |
+| `--push` | 통합 성공 후 기준 브랜치와 동기화된 브랜치 중 원격에 같은 이름이 있는 것을 모두 `git push` |
 | `--only <a,b,...>` | 지정한 브랜치만 대상에 포함 (쉼표 구분) |
 | `--exclude <a,b,...>` | 특정 브랜치 제외 (쉼표 구분) |
 | `--only-worktrees` | 워크트리에 체크아웃된 브랜치만 대상에 포함 |
@@ -193,6 +193,7 @@ node scripts/sync-branches.mjs --down-only --no-pull
 - **실행 전 계획 확인 프롬프트**: `main` 병합이나 원격 `push`가 예정된 경우 계획을 출력하고 `Y/n` 확인을 거칩니다 (`-y`/`-f`로 생략, 비대화형 환경에서는 `-y` 필수).
 - **특수·작업 중 워크트리 보호**: `detached HEAD`, `locked`, `prunable` 워크트리와 진행 중인 merge/rebase가 있는 워크트리는 건너뜁니다.
 - **충돌 시 자동 원복 및 푸시 차단**: 통합 중 충돌이 발생하면 해당 워크트리를 `--abort`로 원복해 `main` 오염을 막고, `--push`도 자동으로 건너뛴 뒤 오류 코드(`1`)로 종료합니다.
+- **푸시 범위 제한**: 강제 push는 하지 않습니다. 원격에 없는 로컬 전용 브랜치와 동기화에서 제외된 브랜치(WIP 등)는 건너뛰고, 원격에 로컬에 없는 커밋이 있는 브랜치는 오류(종료 코드 `1`)로 알린 뒤 나머지를 계속 push합니다.
 - **워크트리 의존성 동기화 감지**: 동기화 종료 후 각 워크트리의 루트 및 `workers/scrape-proxy`에서 `package.json`·`package-lock.json` 대비 누락·버전 불일치 패키지를 자동 점검해 안내합니다(`--install` 지정 시 자동 `npm install` 실행).
 
 ---

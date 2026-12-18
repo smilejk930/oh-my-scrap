@@ -62,7 +62,7 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
    ```powershell
    node "$HOME/.agents/skills/sync-branches/scripts/sync-branches.mjs" -y
    ```
-   > `--push` 옵션은 사용자가 명시적으로 요청/전달한 경우에만 추가합니다.
+   > `--push` 옵션은 사용자가 명시적으로 요청/전달한 경우에만 추가합니다. 지정하면 `main`뿐 아니라 동기화를 마친 브랜치 중 원격에 같은 이름이 있는 것을 모두 push합니다.
 3. **Stage 2 검증 및 중단 조건**:
    ```powershell
    git status --short --branch ; git branch -vv
