@@ -1932,7 +1932,7 @@ export const TRANSLATIONS = {
     "legal.backToApp": "앱으로 돌아가기",
     "legal.effectiveDate": "시행일 {{date}}",
     "legal.aiDisclosureHint": "AI 요약을 위해 본문, 스크린샷 또는 영상 링크가 Google Gemini로 전송됩니다.",
-    "legal.aiDisclaimerAsk": "AI 답변은 저장된 보관함을 기반으로 생성되며 부정확할 수 있습니다.",
+    "legal.aiDisclaimerAsk": "AI 답변은 보관함을 바탕으로 생성되며 부정확할 수 있습니다.",
     "legal.aiDisclaimerSummary": "AI 자동 요약입니다. 중요한 정보는 원문에서 확인하세요.",
 
     "admin.badge": "Admin",
@@ -2297,7 +2297,7 @@ export const TRANSLATIONS = {
     "synthesize.createBtn": "인사이트 만들기",
     "synthesize.savedBtn": "저장된 인사이트 ({{count}})",
     "synthesize.minScrapsTooltip": "2차 가공 인사이트를 만들려면 공간 내 분석 완료 스크랩이 {{min}}건 이상 필요해요.",
-    "synthesize.modalTitle": "공간 AI 인사이트 가공",
+    "synthesize.modalTitle": "AI 인사이트",
     "synthesize.modalSubtitle": "{{name}} · {{count}}건 참조",
     "synthesize.tabCreate": "새로 만들기",
     "synthesize.tabSaved": "저장됨 ({{count}})",
