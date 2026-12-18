@@ -16,6 +16,10 @@ npm run android:open   # Android Studio에서 열기
 
 웹 코드를 고치면 `android:sync`를 다시 실행해야 앱에 반영됩니다.
 
+## 테스터에게 배포
+
+`/ship-deploy -fpa` 또는 `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`로 APK를 빌드해 Firebase App Distribution에 올립니다. 준비물과 동작은 [scripts/README.md](../scripts/README.md)를 참고하세요.
+
 ## 구성과 불변식
 - 패키지 이름은 `app.ohmyscrap`입니다. Google Play에 한 번 올리면 바꿀 수 없습니다.
 - WebView 주소는 `https://app.ohmyscrap.app`(`capacitor.config.json`의 `server.hostname`)입니다. 실제 접속하는 사이트가 아니며, Worker의 `ALLOWED_ORIGINS`에 같은 값이 있어야 합니다. 출시 후 바꾸면 사용자의 로그인과 로컬 데이터가 초기화됩니다.

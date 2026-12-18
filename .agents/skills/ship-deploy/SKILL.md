@@ -1,6 +1,6 @@
 ---
 name: ship-deploy
-description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. ship-deploy, /ship-deploy, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
+description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. -a 옵션으로 Android 앱 빌드와 테스터 전달까지 포함한다. ship-deploy, /ship-deploy, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
 ---
 
 # 일괄 출하 파이프라인 (`ship-deploy`: Commit → Sync Branches → Deploy)
@@ -13,6 +13,28 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 > - **Stage 3 (운영 배포)**: [../deploy/SKILL.md](../deploy/SKILL.md)
 >
 > **Windows PowerShell 규칙**: 여러 명령어를 한 줄로 연결할 때는 반드시 세미콜론(`;`)을 사용합니다.
+
+---
+
+## 0. 자주 쓰는 옵션
+
+| 짧은 옵션 | 긴 옵션 | 하는 일 |
+| --- | --- | --- |
+| `-f` (`-y`) | `--yes` | 확인 질문 없이 3단계를 끝까지 실행 |
+| `-p` | `--push` | 동기화한 브랜치 중 원격에 같은 이름이 있는 것을 모두 push |
+| `-a` | `--android` | 앱 버전을 올리고 빌드해 테스터에게 전달 (앱에 담기는 변경이 있을 때만) |
+| `-n` | `--dry-run` | 아무것도 바꾸지 않고 예정 작업만 표시 |
+
+- **함께 쓰기**: 붙여 쓰거나(`/ship-deploy -fpa`) 띄어 써도(`/ship-deploy -f -p -a`) 같으며 순서는 상관없습니다. `-n`이 포함되면 다른 옵션과 관계없이 드라이런만 합니다.
+- **해석 규칙**: 위 짧은 옵션은 이 스킬에서만 씁니다. 하위 스크립트에는 `--push`, `--android`처럼 긴 이름으로 바꿔 전달합니다. `-a`는 `--all`이 아닙니다. 표에 없는 글자가 섞이면 추측하지 말고 사용자에게 확인합니다.
+
+| 예시 | 결과 |
+| --- | --- |
+| `/ship-deploy` | 단계마다 확인하며 커밋 → 동기화 → 변경된 웹/서버 배포 |
+| `/ship-deploy -f` | 위와 같지만 질문 없이 실행 (push·앱 배포 없음) |
+| `/ship-deploy -fp` | 추가로 GitHub에 push |
+| `/ship-deploy -fpa` | 추가로 앱까지 빌드해 테스터에게 전달 |
+| `/ship-deploy -npa` | `-fpa`를 실행하면 무엇이 되는지 미리보기 |
 
 ---
 
@@ -34,14 +56,21 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
    ```powershell
    git status --short ; git branch --show-current
    ```
-2. **변경사항이 없는 경우**:
+2. **앱 버전 올리기 (`-a` / `--android` 지정 시에만)**:
+   ```powershell
+   node scripts/deploy.mjs --bump-android
+   ```
+   - 앱에 담기는 변경이 있고 현재 버전이 이미 배포된 경우에만 `android/app/build.gradle`을 수정합니다. 버전을 직접 올리지 않습니다.
+   - 버전 변경은 이번 작업 커밋에 함께 넣고, 다른 변경이 없으면 `Chore: Android 앱 버전 x.y.z 상향`으로 커밋합니다.
+   - **드라이런 모드 (`-n`)**에서는 `--dry-run`을 함께 붙입니다.
+3. **변경사항이 없는 경우**:
    - `Skipped (변경사항 없음)`으로 기록하고 즉시 Stage 2로 넘어갑니다.
-3. **변경사항이 있는 경우**:
+4. **변경사항이 있는 경우**:
    - `git-commit` 규칙에 따라 작업 단위 분리 필요 여부, 한국어 명사형 종결체 메시지 작성, `Co-Authored-By` 트레일러 금지, 목적 미확인 untracked 파일 미포함 원칙을 적용합니다.
    - **기본 모드**: 대상 파일과 커밋 메시지 전문을 제시하고 승인(`ask_question` 단일 선택) 후 커밋합니다.
    - **자동 모드 (`-f` / `-y`)**: 승인 질문을 생략하고 작업 단위별로 즉시 커밋합니다.
    - **드라이런 모드 (`-n`)**: staging·커밋 없이 제안할 커밋 메시지와 대상 파일 목록만 기록하고 Stage 2 드라이런으로 넘어갑니다.
-4. **Stage 1 검증 및 중단 조건**:
+5. **Stage 1 검증 및 중단 조건**:
    - 실제 커밋 수행 후 `git status --short`와 `git log -1 --format=%B`로 검증합니다.
    - 사용자가 취소했거나 커밋/hook이 실패하거나 의도하지 않은 tracked 변경이 남아 있으면 **즉시 파이프라인을 중단**합니다.
 
@@ -83,6 +112,8 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
    ```powershell
    npm run deploy:dry
    ```
+   - `-a` / `--android`를 받았다면 `node scripts/deploy.mjs --android --dry-run`으로 실행합니다. 자동 감지된 웹/서버 대상에 앱이 추가됩니다.
+   - `-a` 없이 `Android 앱`에 `앱 재빌드 필요`가 표시되면 배포는 계속하고 최종 보고에 알립니다. 서버·규칙도 바뀌었다면 설치된 구버전 앱이 계속 동작하는지 함께 확인합니다.
    - 사용자가 `--all`, `--workers`, `--hosting`, `--firestore`, `--rules`, `--indexes`, `--preview [채널]`, `--check` 등 `deploy` 옵션을 전달한 경우:
      ```powershell
      node scripts/deploy.mjs <전달 옵션> --dry-run
@@ -97,6 +128,7 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
    - 배포 대상에 따라 운영 엔드포인트 HTTP 200 응답을 확인합니다:
      - Workers 포함 시: `https://api.ohmyscrap.app/health` (`{"status":"ok","service":"oh-my-scrap-proxy"}`)
      - Hosting 포함 시: `https://ohmyscrap.app`
+     - Android 포함 시: 출력의 `uploaded new release`와 `distributed to testers` 확인
 
 ---
 
@@ -106,7 +138,8 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 | --- | --- | --- |
 | **파이프라인 공통** | `-f`, `-y`, `--yes` | Stage 1(`-f`) · Stage 2(`-y`) · Stage 3(`-f`) 모두 자동 승인 |
 | **시뮬레이션** | `-n`, `--dry-run` | 3단계 모두 드라이런만 수행 (커밋·병합·배포 미실행) |
-| **브랜치 동기화** | `--push`, `--rebase`, `--no-ff`, `--no-pull`, `--fetch`, `--down-only` | Stage 2 `sync-branches.mjs`로 전달 |
+| **앱 배포** | `-a`, `--android` | Stage 1 `deploy.mjs --bump-android` · Stage 3 `deploy.mjs --android` |
+| **브랜치 동기화** | `-p`, `--push`, `--rebase`, `--no-ff`, `--no-pull`, `--fetch`, `--down-only` | Stage 2 `sync-branches.mjs`로 전달 |
 | **배포 제어** | `--all`, `--firebase`, `--workers`, `--hosting`, `--firestore`, `--rules`, `--indexes`, `--preview [채널]`, `--expires <기간>`, `--check`, `--no-install`, `--no-health-check` | Stage 3 `scripts/deploy.mjs`로 전달 |
 
 ---
@@ -115,7 +148,7 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 
 1. **Fail-Fast**: 앞 단계의 실패·사용자 취소·충돌 발생 시 후속 단계는 절대 실행하지 않습니다.
 2. **보호 플래그 임의 추가 금지**: `-f`/`-y` 자동 모드라도 `--allow-branch`, `--allow-dirty`, `--no-abort`는 사용자가 명시적으로 요청하지 않는 한 절대 추가하지 않습니다.
-3. **원격 푸시 보수성**: `--push`가 명시되지 않으면 `sync-branches`에서 임의로 `git push`를 수행하지 않습니다.
+3. **원격 푸시·앱 전달 보수성**: `-a`가 명시되지 않으면 앱 버전을 올리거나 테스터에게 전달하지 않습니다. `--push`가 명시되지 않으면 `sync-branches`에서 임의로 `git push`를 수행하지 않습니다.
 4. **AI 트레일러 금지**: 커밋 메시지에 `Co-Authored-By` 등 AI 공동 작성자 표기를 넣지 않습니다.
 
 ---
@@ -128,4 +161,5 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 - **Stage 1 (커밋)**: 커밋 해시·제목(또는 `Skipped: 변경사항 없음`)
 - **Stage 2 (브랜치 동기화)**: 동기화된 브랜치 목록, 최종 `main` HEAD, 원격 푸시 여부
 - **Stage 3 (운영 배포)**: 배포 대상, 서비스/API URL 및 헬스체크 결과(또는 `Skipped: 변경 타겟 없음`)
+- **Android 앱**: 전달한 버전과 설치 링크, 또는 `재빌드 필요(-a 미지정)` / `변경 없음`
 - **중단 시(해당하는 경우)**: 실패한 단계, 원인, 현재 Git/워크트리 상태, 수동 조치 후 이어서 실행할 단일 스킬(`/sync-branches` 또는 `/deploy`) 안내

@@ -80,7 +80,7 @@ PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-arm64 npx playwright install chrom
 
 ## `deploy.mjs`
 
-Cloudflare Workers(`workers/scrape-proxy`)와 Firebase(Hosting, Firestore Rules/Indexes)의 사전 검증 및 프로덕션·프리뷰 배포를 자동화합니다. AI 호출 없이 로컬 터미널에서 바로 실행할 수 있습니다.
+Cloudflare Workers(`workers/scrape-proxy`)와 Firebase(Hosting, Firestore Rules/Indexes)의 사전 검증 및 프로덕션·프리뷰 배포, Android 앱 테스트 배포를 자동화합니다. AI 호출 없이 로컬 터미널에서 바로 실행할 수 있습니다.
 
 ### 기본 사용법
 
@@ -119,6 +119,8 @@ node scripts/deploy.mjs --all -f
 | `--firestore` | Firestore Rules + Indexes 선택 |
 | `--rules` / `--indexes` | Firestore Rules 또는 Indexes 만 개별 선택 |
 | `--workers` | Cloudflare Workers(`workers/scrape-proxy`) 만 선택 |
+| `--android` | 선택된 대상에 더해 Android 앱을 빌드하고 App Distribution 테스터에게 전달 (앱 변경이 있을 때만) |
+| `--bump-android [자리]` | 배포 없이 앱 버전만 올림 (`patch` 기본, `minor`, `major`). 커밋 전에 실행 |
 | `--preview [채널명]` | Firebase Hosting 프리뷰 채널 배포 (기본 채널: `preview`) |
 | `--expires <기간>` | 프리뷰 채널 만료 기간 (기본: `7d`, 예: `24h`, `7d`) |
 | `-f`, `-y`, `--yes` | 대화형 승인 프롬프트 생략 |
@@ -136,6 +138,19 @@ node scripts/deploy.mjs --all -f
 2. **브랜치·작업 트리 보호**: 프로덕션 배포 시 `main` 브랜치가 아니거나 커밋되지 않은 변경사항이 있으면 경고를 띄우며, `-f`/`-y` 비대화형 모드에서는 `--allow-branch` / `--allow-dirty` 없이는 중단합니다.
 3. **사전 검증 우선**: 원격 배포를 시작하기 전에 배포 대상(루트/`workers/scrape-proxy`)의 `package.json`·`package-lock.json` 대비 의존성 누락·버전 불일치를 먼저 점검해 자동 동기화(`--no-install` 시 오류 중단)한 뒤, Hosting은 `npm run lint` → `npm run build`, Workers는 `npx wrangler deploy --dry-run`을 통과해야 진행합니다.
 4. **의존성 순서 준수**: Workers 변경이 포함된 경우 `Workers 배포` → `https://api.ohmyscrap.app/health` 헬스체크(최대 3회) 통과 후에만 `Firebase` 배포를 실행합니다.
+
+### Android 앱 배포 (`android-utils.mjs`)
+
+```powershell
+node scripts/deploy.mjs --bump-android   # 버전 올리기 → 커밋 → main 병합
+node scripts/deploy.mjs --android -f     # main에서 빌드 후 테스터에게 전달
+```
+
+- **변경 감지**: 앱에는 웹 화면이 담기므로 `src/`, `public/`, `android/`, `capacitor.config.json` 등이 바뀌면 `앱 재빌드 필요`로 표시합니다. `--android`가 없으면 표시만 하고, `--all`에도 앱은 포함되지 않습니다.
+- **순서**: 원격 배포 전에 APK를 빌드해 버전과 서명(Firebase에 등록된 SHA-1)을 확인하고, Workers·Firebase 배포가 성공한 뒤 마지막에 전달합니다.
+- **버전 보호**: 이미 전달한 `versionCode`면 원격 배포 전에 중단합니다. 기록은 `main` 워크트리의 `.firebase/deploy-state.json`에 남습니다.
+- **준비물**: JDK 21, Android SDK, Node 24 이상(`~/.local/opt/{jdk-21,android-sdk,node-24}` 우선, 없으면 `JAVA_HOME`·`ANDROID_HOME`·현재 Node), `android/app/google-services.json`, `.env`의 `ANDROID_TESTERS=이메일[,이메일]`. ARM Linux는 `~/.local/opt/x86-compat/wrap/aapt2`(x86 `aapt2`를 `qemu`로 실행하는 래퍼)도 필요합니다.
+- **서명**: 테스트용 디버그 키를 사용합니다. Google Play 업로드는 지원하지 않습니다.
 
 ---
 

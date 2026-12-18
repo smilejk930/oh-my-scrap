@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Cloudflare Workers 및 Firebase(Hosting / Firestore) 운영 배포 스크립트.
+ * Cloudflare Workers, Firebase(Hosting / Firestore) 운영 배포 및 Android 앱 테스트 배포 스크립트.
  *
  * 사용법:
  *   node scripts/deploy.mjs [옵션]
@@ -10,10 +10,20 @@
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { inspectPackageDependencies, formatDependencyIssues } from './deps-utils.mjs'
+import {
+  buildReleaseNotes,
+  isAndroidAppFile,
+  isBumpKind,
+  readAndroidVersion,
+  resolveAndroidSetup,
+  verifyAndroidApk,
+  writeAndroidVersionBump,
+} from './android-utils.mjs'
 
 const USE_COLOR = process.stdout.isTTY && !process.env.NO_COLOR
 const color = {
@@ -26,12 +36,15 @@ const color = {
   cyan: (s) => (USE_COLOR ? `\x1b[36m${s}\x1b[0m` : s),
 }
 
-const ALL_TARGETS = ['workers', 'hosting', 'firestoreRules', 'firestoreIndexes']
+const SERVER_TARGETS = ['workers', 'hosting', 'firestoreRules', 'firestoreIndexes']
+// android 는 변경을 감지해 알리기만 하고, --android 를 지정했을 때만 배포합니다.
+const ALL_TARGETS = [...SERVER_TARGETS, 'android']
 const TARGET_LABELS = {
   workers: 'Cloudflare Workers',
   hosting: 'Firebase Hosting',
   firestoreRules: 'Firestore Rules',
   firestoreIndexes: 'Firestore Indexes',
+  android: 'Android 앱',
 }
 
 const CHANNEL_REGEX = /^[a-zA-Z0-9_-]{1,64}$/
@@ -54,6 +67,8 @@ ${color.bold('배포 대상 (미지정 시 마지막 배포 이후 변경된 대
   --rules               Firestore Rules 만 배포 (firestore:rules)
   --indexes             Firestore Indexes 만 배포 (firestore:indexes)
   --workers             Cloudflare Workers (workers/scrape-proxy) 만 배포
+  --android             위 대상에 더해 Android 앱을 빌드하고 App Distribution 테스터에게 전달
+  --bump-android [자리] 배포 없이 앱 버전만 올림: patch | minor | major (기본: patch, 커밋 전 실행)
   --preview [채널명]    Firebase Hosting 프리뷰 채널 배포 (기본 채널: preview)
   --expires <기간>      프리뷰 채널 만료 기간 (기본: 7d, 예: 24h, 7d)
 
@@ -87,6 +102,8 @@ function parseArgs(argv) {
       firestoreIndexes: false,
     },
     hasExplicitTarget: false,
+    android: false,
+    bumpAndroid: null,
     allFlag: false,
     firebaseFlag: false,
     preview: false,
@@ -173,6 +190,21 @@ function parseArgs(argv) {
         options.hasExplicitTarget = true
         options.explicit.workers = true
         break
+      case '--android':
+        options.android = true
+        break
+      case '--bump-android': {
+        options.bumpAndroid = 'patch'
+        const next = argv[i + 1]
+        if (next && !next.startsWith('-')) {
+          i += 1
+          if (!isBumpKind(next)) {
+            throw new Error(`--bump-android 값은 patch, minor, major 중 하나여야 합니다: '${next}'`)
+          }
+          options.bumpAndroid = next
+        }
+        break
+      }
       case '--preview': {
         options.preview = true
         const next = argv[i + 1]
@@ -202,6 +234,7 @@ function parseArgs(argv) {
 
   if (options.preview) {
     const conflicts = []
+    if (options.android) conflicts.push('--android')
     if (options.allFlag) conflicts.push('--all')
     if (options.firebaseFlag) conflicts.push('--firebase')
     if (options.explicit.workers) conflicts.push('--workers')
@@ -240,7 +273,7 @@ function runGit(args, { cwd = process.cwd(), allowFailure = false } = {}) {
   }
 }
 
-function runShellCommand(command, { cwd, label, dryRun = false }) {
+function runShellCommand(command, { cwd, label, dryRun = false, env = process.env }) {
   if (dryRun) {
     console.log(color.dim(`  [DRY-RUN] (${cwd}) $ ${command}`))
     return { ok: true, status: 0 }
@@ -249,6 +282,7 @@ function runShellCommand(command, { cwd, label, dryRun = false }) {
   console.log(color.dim(`  $ ${command}`))
   const result = spawnSync(command, {
     cwd,
+    env,
     stdio: 'inherit',
     shell: true,
   })
@@ -364,6 +398,10 @@ function classifyChangedFile(rawPath) {
     targets.push('firestoreIndexes')
   }
 
+  if (isAndroidAppFile(filePath)) {
+    targets.push('android')
+  }
+
   return targets
 }
 
@@ -392,8 +430,8 @@ function getWorkingTreeChanges(repoRoot) {
   return entries
 }
 
-function getDiffFilesSince(repoRoot, baseCommit) {
-  const res = runGit(['diff', '--name-only', '-z', `${baseCommit}..HEAD`], {
+function getDiffFilesSince(repoRoot, baseCommit, ref = 'HEAD') {
+  const res = runGit(['diff', '--name-only', '-z', `${baseCommit}..${ref}`], {
     cwd: repoRoot,
     allowFailure: true,
   })
@@ -461,6 +499,65 @@ function analyzeTargetChanges(repoRoot, deployState) {
   return { dirtyEntries, analysis }
 }
 
+/**
+ * 앱 변경이 있고 아직 버전을 올리지 않았을 때만 버전을 올립니다.
+ * 배포 기록은 main 워크트리에 있으므로 작업 브랜치에서는 그쪽 기록을 사용하고,
+ * 이후 main 으로 합쳐질 다른 로컬 브랜치의 앱 변경도 함께 확인합니다.
+ */
+function bumpAndroid(repoRoot, deployState, options) {
+  const worktrees = runGit(['worktree', 'list', '--porcelain'], { cwd: repoRoot }).stdout
+  const mainRoot = worktrees.match(/^worktree (.+)$/m)?.[1] || repoRoot
+  const record = deployState.android || loadDeployState(mainRoot).android
+  const version = readAndroidVersion(repoRoot)
+  const label = `${version.name} (${version.code})`
+
+  if (record?.versionCode && version.code > record.versionCode) {
+    console.log(`앱 버전 ${label} 은 아직 배포되지 않아 그대로 사용합니다.`)
+    return
+  }
+  if (isValidCommit(repoRoot, record?.commit)) {
+    const refs = runGit(['for-each-ref', '--format=%(refname)', 'refs/heads'], { cwd: repoRoot })
+    const files = [
+      ...getWorkingTreeChanges(repoRoot).map((entry) => entry.path),
+      ...['HEAD', ...refs.stdout.split('\n').filter(Boolean)].flatMap(
+        (ref) => getDiffFilesSince(repoRoot, record.commit, ref) || []
+      ),
+    ]
+    if (!files.some(isAndroidAppFile)) {
+      console.log(`마지막 앱 배포 이후 변경이 없어 버전 ${label} 을 유지합니다.`)
+      return
+    }
+  }
+  if (options.dryRun) {
+    console.log(`[DRY-RUN] 앱 버전 ${label} 을 올릴 예정입니다 (${options.bumpAndroid}).`)
+    return
+  }
+  const { next } = writeAndroidVersionBump(repoRoot, options.bumpAndroid)
+  console.log(
+    color.green(`✔ 앱 버전 ${label} → ${next.name} (${next.code}). 커밋한 뒤 --android 로 배포하세요.`)
+  )
+}
+
+/**
+ * 테스터에게 APK 를 전달합니다. 릴리스 노트는 셸 해석을 피하려고 파일로 넘깁니다.
+ */
+function distributeAndroid({ repoRoot, setup, version, lastCommit, firebaseProject }) {
+  const range = lastCommit ? [`${lastCommit}..HEAD`] : ['-1']
+  const log = runGit(['log', '--no-merges', '--format=%s', ...range], { cwd: repoRoot })
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oms-android-'))
+  const notesPath = path.join(tempDir, 'notes.txt')
+  try {
+    fs.writeFileSync(notesPath, buildReleaseNotes(version, log.stdout.split('\n')), 'utf8')
+    return runShellCommand(
+      `npx firebase-tools appdistribution:distribute "${setup.apkPath}" --app ${setup.appId}` +
+        ` --project ${firebaseProject} --testers "${setup.testers}" --release-notes-file "${notesPath}"`,
+      { cwd: repoRoot, label: `Android 앱 ${version.name} (${version.code}) 테스터 전달` }
+    )
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  }
+}
+
 function getCurrentBranchInfo(repoRoot) {
   const branchRes = runGit(['symbolic-ref', '--quiet', '--short', 'HEAD'], {
     cwd: repoRoot,
@@ -513,7 +610,7 @@ function formatFirebaseTargets(selected) {
 
 function validatePrerequisites(repoRoot, selected, options) {
   const missing = []
-  if (selected.hosting || options.preview) {
+  if (selected.hosting || selected.android || options.preview) {
     if (!fs.existsSync(path.join(repoRoot, '.env'))) {
       missing.push('.env 파일이 프로젝트 루트에 없습니다 (VITE_FIREBASE_* / VITE_SCRAPE_PROXY_URL 필요).')
     }
@@ -525,7 +622,7 @@ function validatePrerequisites(repoRoot, selected, options) {
 
 function ensureDeployDependencies(repoRoot, workerDir, selected, options) {
   const targets = []
-  if (selected.hosting || options.preview) {
+  if (selected.hosting || selected.android || options.preview) {
     targets.push({ dir: repoRoot, label: '프론트엔드(루트)' })
   }
   if (selected.workers) {
@@ -631,7 +728,7 @@ async function verifyWorkerHealth(workerDomain) {
   return false
 }
 
-function recordTargetState(repoRoot, currentState, targetKeys, headSha) {
+function recordTargetState(repoRoot, currentState, targetKeys, headSha, extra = {}) {
   if (!headSha) return currentState
   const nextState = { ...currentState }
   const now = new Date().toISOString()
@@ -639,6 +736,7 @@ function recordTargetState(repoRoot, currentState, targetKeys, headSha) {
     nextState[key] = {
       commit: headSha,
       deployedAt: now,
+      ...extra,
     }
   }
   saveDeployState(repoRoot, nextState)
@@ -669,6 +767,9 @@ function printTargetSummary(analysis, selected, options) {
       detail = `${parts.join(', ')} (기준: ${info.lastCommit.slice(0, 7)})`
     }
 
+    if (target === 'android' && info.changed && !willDeploy) {
+      detail += color.yellow(' → 앱 재빌드 필요 (--android)')
+    }
     console.log(`    ${mark}  ${color.bold(label)} ${detail}`)
   }
 }
@@ -693,14 +794,22 @@ async function main() {
   const branchInfo = getCurrentBranchInfo(repoRoot)
   let deployState = loadDeployState(repoRoot)
 
+  if (options.bumpAndroid) {
+    bumpAndroid(repoRoot, deployState, options)
+    return
+  }
+
   if (options.markDeployed) {
     if (!branchInfo.fullHead) {
       console.error(color.red('오류: 현재 HEAD 커밋을 확인할 수 없습니다.'))
       process.exit(1)
     }
-    const targetKeys = options.hasExplicitTarget
-      ? ALL_TARGETS.filter((k) => options.explicit[k])
-      : ALL_TARGETS
+    const serverKeys = options.hasExplicitTarget
+      ? SERVER_TARGETS.filter((k) => options.explicit[k])
+      : options.android
+        ? []
+        : SERVER_TARGETS
+    const targetKeys = options.android ? [...serverKeys, 'android'] : serverKeys
 
     if (options.dryRun) {
       console.log(
@@ -714,7 +823,12 @@ async function main() {
       return
     }
 
-    recordTargetState(repoRoot, deployState, targetKeys, branchInfo.fullHead)
+    deployState = recordTargetState(repoRoot, deployState, serverKeys, branchInfo.fullHead)
+    if (options.android) {
+      recordTargetState(repoRoot, deployState, ['android'], branchInfo.fullHead, {
+        versionCode: readAndroidVersion(repoRoot).code,
+      })
+    }
     console.log(
       color.green(
         `✔ 배포 기준 커밋(${branchInfo.shortHead})을 기록했습니다: ${targetKeys
@@ -737,6 +851,11 @@ async function main() {
           firestoreRules: analysis.firestoreRules.changed,
           firestoreIndexes: analysis.firestoreIndexes.changed,
         }
+
+  // 앱은 변경이 있을 때만 배포하며, 이미 배포한 버전 번호는 다시 쓰지 않습니다.
+  selected.android = options.android && analysis.android.changed
+  const androidVersion = selected.android ? readAndroidVersion(repoRoot) : null
+  const releasedCode = deployState.android?.versionCode || 0
 
   const anySelected = ALL_TARGETS.some((k) => selected[k])
 
@@ -767,6 +886,15 @@ async function main() {
 
   if (!options.preview) {
     printTargetSummary(analysis, selected, options)
+    if (
+      analysis.android.changed &&
+      !selected.android &&
+      (selected.workers || selected.firestoreRules)
+    ) {
+      console.log(
+        color.yellow('  ! 서버/규칙 변경이 이미 설치된 앱에서도 동작하는지 확인하세요 (앱은 재빌드 전까지 이전 화면).')
+      )
+    }
     console.log('')
   }
 
@@ -784,6 +912,25 @@ async function main() {
   } catch (err) {
     console.error(color.red(`오류: ${err.message}`))
     process.exit(1)
+  }
+
+  let androidSetup = null
+  if (selected.android) {
+    androidSetup = resolveAndroidSetup(repoRoot)
+    const problems = [...androidSetup.problems]
+    if (androidVersion.code <= releasedCode) {
+      problems.unshift(
+        `앱 버전 코드 ${androidVersion.code} 는 이미 배포했습니다. 'node scripts/deploy.mjs --bump-android' 실행 후 커밋하세요.`
+      )
+    }
+    if (problems.length > 0) {
+      const text = `Android 배포 준비 미충족:\n  - ${problems.join('\n  - ')}`
+      if (!options.dryRun) {
+        console.error(color.red(`오류: ${text}`))
+        process.exit(1)
+      }
+      console.log(color.yellow(`  ! 경고: ${text}`))
+    }
   }
 
   const isProductionDeploy = !options.preview && !options.check
@@ -857,7 +1004,7 @@ async function main() {
   // 1단계: 사전 검증 (원격 변경 전 모든 로컬 검증 수행)
   console.log(color.bold('1. 사전 검증'))
   ensureDeployDependencies(repoRoot, workerDir, selected, options)
-  if (selected.hosting || options.preview) {
+  if (selected.hosting || selected.android || options.preview) {
     const lintRes = runShellCommand('npm run lint', {
       cwd: repoRoot,
       label: '프론트엔드 Lint 검사',
@@ -894,6 +1041,34 @@ async function main() {
     }
   }
 
+  if (selected.android) {
+    const { env, buildCommand, stopCommand } = androidSetup
+    const androidDir = path.join(repoRoot, 'android')
+    const syncRes = runShellCommand('npm run android:sync', {
+      cwd: repoRoot,
+      env,
+      label: 'Android 앱에 웹 빌드 복사',
+      dryRun: options.dryRun,
+    })
+    const apkRes = syncRes.ok
+      ? runShellCommand(buildCommand, {
+          cwd: androidDir,
+          env,
+          label: `Android APK 빌드 (${androidVersion.name}, ${androidVersion.code})`,
+          dryRun: options.dryRun,
+        })
+      : syncRes
+    if (!options.dryRun) {
+      spawnSync(stopCommand, { cwd: androidDir, env, stdio: 'ignore', shell: true })
+      if (!apkRes.ok) {
+        console.error(color.red('✖ Android 빌드에 실패해 배포를 중단합니다.'))
+        process.exit(apkRes.status || 1)
+      }
+      verifyAndroidApk(repoRoot, androidSetup, androidVersion)
+      console.log(color.green('  ✔ APK 버전과 서명 확인 완료'))
+    }
+  }
+
   if (options.check) {
     console.log('')
     console.log(color.green('✔ 모든 사전 검증(--check)이 통과했습니다.'))
@@ -915,6 +1090,12 @@ async function main() {
   } else if (firebaseTargets.length > 0) {
     plannedSteps.push(
       `Firebase 프로덕션 배포 (npx firebase-tools deploy --only ${firebaseTargets.join(',')})`
+    )
+  }
+
+  if (selected.android) {
+    plannedSteps.push(
+      `Android 앱 ${androidVersion.name} (${androidVersion.code}) 테스터 전달 (Firebase App Distribution)`
     )
   }
 
@@ -946,6 +1127,9 @@ async function main() {
         label: 'Firebase 프로덕션 배포',
         dryRun: true,
       })
+    }
+    if (selected.android) {
+      console.log(color.dim(`  [DRY-RUN] ${plannedSteps.at(-1)}`))
     }
     console.log('')
     console.log(color.cyan('✔ 드라이런 완료 (실제 원격 변경 없음).'))
@@ -1045,6 +1229,27 @@ async function main() {
       deployState = recordTargetState(repoRoot, deployState, fbStateKeys, branchInfo.fullHead)
     }
     deployedSummary.push(`Firebase (${firebaseTargets.join(', ')})`)
+  }
+
+  // 새 앱이 새 서버를 기대할 수 있으므로 앱은 마지막에 전달
+  if (selected.android) {
+    const appRes = distributeAndroid({
+      repoRoot,
+      setup: androidSetup,
+      version: androidVersion,
+      lastCommit: analysis.android.lastCommit,
+      firebaseProject: config.firebaseProject,
+    })
+    if (!appRes.ok) {
+      console.error(color.red('✖ Android 앱 전달에 실패했습니다. 앞선 서버/웹 배포는 완료된 상태입니다.'))
+      process.exit(appRes.status || 1)
+    }
+    if (analysis.android.dirtyFiles.length === 0 && branchInfo.fullHead) {
+      deployState = recordTargetState(repoRoot, deployState, ['android'], branchInfo.fullHead, {
+        versionCode: androidVersion.code,
+      })
+    }
+    deployedSummary.push(`Android 앱 ${androidVersion.name} (${androidVersion.code})`)
   }
 
   const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1)
