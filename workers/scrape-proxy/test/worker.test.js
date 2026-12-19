@@ -409,7 +409,7 @@ workerTest("ingest: existing tables gain the charge columns and legacy running r
 
 // ---------- 5. Gemini 호출 수·환불 한도
 
-const PRIMARY = "gemini-4-hydrogen";
+const PRIMARY = "gemini-helium";
 const geminiError = (status, message = "upstream error") => json({ error: { message } }, status);
 const dailyRow = (h, uid) =>
   h.env.QUOTA_GUARD.rows(`user:${uid}`, "SELECT * FROM daily_usage ORDER BY day_key").at(-1);
@@ -487,22 +487,22 @@ for (const [name, response] of [
   workerTest(`gemini: ${name} is tried once per model`, {}, async (h) => {
     h.gemini = response;
     assert.equal((await analyze(h, "u1")).status, 502);
-    assert.equal(h.geminiModels.length, 3);
-    assert.equal(new Set(h.geminiModels).size, 3);
+    assert.equal(h.geminiModels.length, 2);
+    assert.equal(new Set(h.geminiModels).size, 2);
     assert.equal(dailyRow(h, "u1").analyze_count, 0);
   });
 }
 
-workerTest("gemini: repeated 500s use at most 5 calls and still reach every model", {}, async (h) => {
+workerTest("gemini: repeated 500s retry each model once and reach every model", {}, async (h) => {
   h.gemini = () => geminiError(500);
   assert.equal((await analyze(h, "u1")).status, 502);
-  assert.equal(h.geminiModels.length, 5);
-  assert.equal(new Set(h.geminiModels).size, 3);
+  assert.equal(h.geminiModels.length, 4);
+  assert.equal(new Set(h.geminiModels).size, 2);
 
   h.geminiModels.length = 0;
   await h.enqueue("u2", "s1");
   await h.runIngest("u2");
-  assert.equal(h.geminiModels.length, 5);
+  assert.equal(h.geminiModels.length, 4);
   assert.equal(h.docs.get("s1").status, "failed");
 });
 
@@ -533,6 +533,22 @@ workerTest(
     assert.deepEqual(h.geminiModels, Array(5).fill(PRIMARY));
   }
 );
+
+for (const [level, expected] of [
+  ["minimal", ["minimal", "minimal"]],
+  ["low", ["low", "low"]],
+  ["xhigh", ["xhigh", "high"]],
+]) {
+  workerTest(`gemini: thinking level ${level} reaches both models`, { AI_THINKING_LEVEL: level }, async (h) => {
+    h.gemini = () => geminiError(503);
+    await analyze(h, "u1");
+    assert.deepEqual(h.geminiModels, [PRIMARY, "gemini-3.5-flash-lite"]);
+    assert.deepEqual(
+      h.geminiPayloads.map((p) => p.generationConfig.thinkingConfig?.thinkingLevel),
+      expected
+    );
+  });
+}
 
 const HIGH_LIMITS = { FREE_DAILY_ANALYZE_LIMIT: "100", FREE_DAILY_ASK_LIMIT: "100" };
 
@@ -675,8 +691,8 @@ clockTest("deadline: no retry or 429 wait starts when too little time is left", 
   const res = await clock.run(callAi(h, "u1", "ask"));
   assert.equal(res.status, 502);
   // 5.5초가 남으면 1초 대기 후 재시도는 못 하지만 다음 모델은 바로 시도할 수 있습니다.
-  assert.equal(h.geminiModels.length, 3);
-  assert.equal(new Set(h.geminiModels).size, 3);
+  assert.equal(h.geminiModels.length, 2);
+  assert.equal(new Set(h.geminiModels).size, 2);
   assert.ok(Date.now() <= deadline);
 
   h.geminiModels.length = 0;
@@ -702,8 +718,8 @@ clockTest("deadline: background ingest has no deadline but keeps the call limit"
   h.gemini = (_payload, { signal }) => clock.hang(signal);
   await h.enqueue("u1", "s1");
   await clock.run(h.runIngest("u1"));
-  assert.equal(Date.now() - NOON, 3 * 35000);
-  assert.equal(h.geminiModels.length, 3);
+  assert.equal(Date.now() - NOON, 2 * 35000);
+  assert.equal(h.geminiModels.length, 2);
   assert.equal(h.docs.get("s1").status, "failed");
   assert.equal(dailyRow(h, "u1").analyze_count, 0);
 });

@@ -1,7 +1,7 @@
 import { getProxyBaseUrl, getAuthHeaders, fetchWithTimeout } from "./scraper";
 
 export const ADMIN_SERVICE_MODES = ["free_open", "freemium", "paid_only"];
-export const ADMIN_THINKING_LEVELS = ["low", "medium", "high", "xhigh"];
+export const ADMIN_THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh"];
 export const ADMIN_PLANS = ["free", "pro"];
 
 export const ADMIN_POLICY_BOUNDS = {

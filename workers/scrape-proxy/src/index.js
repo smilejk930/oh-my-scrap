@@ -111,14 +111,12 @@ const LANGUAGE_LABEL_MAP = {
   zh: "Simplified Chinese (简体中文)",
 };
 const TEXT_GEMINI_MODELS = [
-  "gemini-4-hydrogen",
-  "gemini-3.8-flash",
-  "gemini-flash-latest",
+  "gemini-helium",
+  "gemini-3.5-flash-lite",
 ];
 const VIDEO_GEMINI_MODELS = [
-  "gemini-4-hydrogen",
-  "gemini-3.8-flash",
-  "gemini-flash-latest",
+  "gemini-helium",
+  "gemini-3.5-flash-lite",
 ];
 const ALLOWED_GEMINI_MODELS = new Set([
   ...TEXT_GEMINI_MODELS,
@@ -902,9 +900,9 @@ export class GeminiRelay extends DurableObject {
 }
 
 const ALLOWED_SERVICE_MODES = new Set(["free_open", "freemium", "paid_only"]);
-const ALLOWED_THINKING_LEVELS = new Set(["low", "medium", "high", "xhigh"]);
+const ALLOWED_THINKING_LEVELS = new Set(["minimal", "low", "medium", "high", "xhigh"]);
 const DEFAULT_THINKING_LEVEL = "low";
-const THINKING_TIMEOUT_BONUS_MS = { low: 0, medium: 10000, high: 25000, xhigh: 35000 };
+const THINKING_TIMEOUT_BONUS_MS = { minimal: 0, low: 0, medium: 10000, high: 25000, xhigh: 35000 };
 const MAX_GEMINI_TIMEOUT_MS = 85000;
 // 한 요청이 Gemini로 보내는 호출 수의 상한. 재시도·모델 교체·리전 변경·미지원 설정 제거 호출을 모두 셉니다.
 const GEMINI_MAX_CALLS_PER_REQUEST = 5;
@@ -951,7 +949,7 @@ const resolveModelThinkingLevel = (modelName, requestedLevel) => {
   if (typeof requestedLevel !== "string" || !requestedLevel.trim()) return null;
   const normalized = requestedLevel.trim().toLowerCase();
   if (!ALLOWED_THINKING_LEVELS.has(normalized)) return null;
-  if (modelName.startsWith("gemini-4-")) {
+  if (modelName === "gemini-helium") {
     return normalized;
   }
   if (modelName.startsWith("gemini-3.")) {
@@ -1008,7 +1006,7 @@ const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LE
       return {
         ok: false,
         field: "thinkingLevel",
-        error: "thinkingLevel must be one of low, medium, high, xhigh.",
+        error: "thinkingLevel must be one of minimal, low, medium, high, xhigh.",
       };
     }
     thinkingLevel = rawThinkingLevel;

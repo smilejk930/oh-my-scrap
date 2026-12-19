@@ -904,6 +904,11 @@ const AdminPage = ({ onBack }) => {
                   >
                     {[
                       {
+                        id: "minimal",
+                        title: t("admin.thinkingMinimal"),
+                        desc: t("admin.thinkingMinimalDesc"),
+                      },
+                      {
                         id: "low",
                         title: t("admin.thinkingLow"),
                         desc: t("admin.thinkingLowDesc"),
