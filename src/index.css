@@ -357,6 +357,12 @@ input:focus {
   word-break: keep-all;
 }
 
+/* 띄어쓰기가 없는 언어는 keep-all이면 한 문장이 통째로 묶여 카드 폭을 넘깁니다. */
+.login-privacy-note:lang(ja),
+.login-privacy-note:lang(zh) {
+  word-break: normal;
+}
+
 /* Terms consent gate (reuses the login shell) */
 .consent-card {
   max-width: 420px;
@@ -7169,7 +7175,7 @@ input:focus {
   width: 100%;
   max-width: 520px;
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   align-items: start;
   justify-items: center;
