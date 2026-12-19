@@ -56,6 +56,7 @@ test("new messages exist in all four languages", () => {
       "consent.checkingSlow",
       "consent.ageLabel",
       "consent.termsLabel",
+      "consent.privacyLabel",
       "account.deleteReason_none",
       ...ACCOUNT_DELETION_REASONS.map((reason) => `account.deleteReason_${reason}`),
       "share.revokeError",
@@ -204,7 +205,7 @@ test("account age is reduced to a range before it is reported", () => {
 });
 
 test("legal documents have the same sections in every language", () => {
-  for (const [type, count] of [["terms", 8], ["privacy", 7]]) {
+  for (const [type, count] of [["terms", 11], ["privacy", 10]]) {
     for (const lang of ["en", "ja", "ko", "zh"]) {
       const { sections } = getLegalDocument(type, lang);
       assert.deepEqual(
@@ -220,4 +221,15 @@ test("thumbnails never load from the Google favicon service", () => {
   assert.equal(getScrapThumbnailSrc("https://www.google.com/s2/favicons?domain=a.com&sz=128"), "/placeholder.svg");
   assert.equal(getScrapThumbnailSrc(null), "/placeholder.svg");
   assert.equal(getScrapThumbnailSrc("https://a.com/og.png"), "https://a.com/og.png");
+});
+
+test("legal documents have the same structure in every language", () => {
+  for (const doc of ["terms", "privacy"]) {
+    const shape = (lang) => getLegalDocument(doc, lang).sections.map((s) => s.paragraphs.length);
+    for (const lang of ["ja", "ko", "zh"]) assert.deepEqual(shape(lang), shape("en"), `${doc} ${lang}`);
+  }
+  for (const lang of ["en", "ja", "ko", "zh"]) {
+    assert.match(JSON.stringify(getLegalDocument("terms", lang)), /youtube\.com\/t\/terms/);
+    assert.match(JSON.stringify(getLegalDocument("privacy", lang)), /policies\.google\.com\/privacy/);
+  }
 });

@@ -876,7 +876,7 @@ workerTest("consent: a failed check blocks, an accepted one is remembered until 
   const failed = await h.request("u1", "GET", "/quota");
   assert.deepEqual([failed.status, failed.body.code], [503, "CONSENT_CHECK_FAILED"]);
 
-  h.termsVersion = () => "2026-12-19";
+  h.termsVersion = () => "2026-12-20";
   h.consentLookups = 0;
   assert.equal((await h.request("u1", "GET", "/quota")).status, 200);
   assert.equal((await h.request("u1", "GET", "/quota")).status, 200);

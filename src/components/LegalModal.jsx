@@ -4,6 +4,29 @@ import { ArrowLeft, X, ShieldCheck, FileText, Bot } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
 import { getLegalDocument } from "../i18n/legalContent";
 import { getOrderedLanguageOptions } from "../i18n/translations";
+import { openExternalUrl } from "../utils/externalLink";
+
+const URL_SPLIT_REGEX = /(https:\/\/[\w./?=&%#-]*[\w/])/;
+
+const LinkedText = ({ text }) =>
+  text.split(URL_SPLIT_REGEX).map((part, idx) =>
+    idx % 2 === 1 ? (
+      <a
+        key={idx}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => {
+          e.preventDefault();
+          openExternalUrl(part);
+        }}
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  );
 
 const LegalDocumentSections = ({ doc }) => (
   <div className="legal-doc-body">
@@ -15,7 +38,7 @@ const LegalDocumentSections = ({ doc }) => (
       <section key={section.heading} className="legal-doc-section">
         <h3>{section.heading}</h3>
         {section.paragraphs.map((p, idx) => (
-          <p key={idx}>{p}</p>
+          <p key={idx}><LinkedText text={p} /></p>
         ))}
         {section.codeBlock && (
           <pre className="legal-code-block">

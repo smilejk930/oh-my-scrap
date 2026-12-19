@@ -70,14 +70,16 @@ const ConsentGate = ({ pendingAction = "" }) => {
   const { language, setLanguage, t } = useTranslation();
   const [ageChecked, setAgeChecked] = useState(false);
   const [termsChecked, setTermsChecked] = useState(false);
+  const [privacyChecked, setPrivacyChecked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [legalDoc, setLegalDoc] = useState(null);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const allChecked = ageChecked && termsChecked && privacyChecked;
 
   const handleAccept = async (e) => {
     e.preventDefault();
-    if (!ageChecked || !termsChecked || saving) return;
+    if (!allChecked || saving) return;
     setSaving(true);
     setErrorMsg("");
     try {
@@ -133,14 +135,25 @@ const ConsentGate = ({ pendingAction = "" }) => {
                 {t("consent.view")}
               </button>
             </div>
+            <div className="consent-check-row">
+              <label className="consent-check">
+                <input
+                  type="checkbox"
+                  checked={privacyChecked}
+                  onChange={(e) => setPrivacyChecked(e.target.checked)}
+                  disabled={saving}
+                />
+                <span>{t("consent.privacyLabel")}</span>
+              </label>
+              <button type="button" className="consent-link" onClick={() => setLegalDoc("privacy")}>
+                {t("consent.view")}
+              </button>
+            </div>
           </div>
 
           <div className="consent-notice">
             <p>{t("consent.privacyNotice")}</p>
             <p>{t("consent.aiNotice")}</p>
-            <button type="button" className="consent-link" onClick={() => setLegalDoc("privacy")}>
-              {t("consent.viewPrivacy")}
-            </button>
           </div>
 
           {errorMsg && (
@@ -153,7 +166,7 @@ const ConsentGate = ({ pendingAction = "" }) => {
           <button
             type="submit"
             className="btn consent-submit"
-            disabled={!ageChecked || !termsChecked || saving}
+            disabled={!allChecked || saving}
           >
             {saving
               ? t("consent.saving")

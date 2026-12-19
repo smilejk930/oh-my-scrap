@@ -1,6 +1,6 @@
 import { normalizeLanguage } from "./translations.js";
 
-export const LEGAL_EFFECTIVE_DATE = "2026-12-19";
+export const LEGAL_EFFECTIVE_DATE = "2026-12-20";
 
 const LEGAL_DOCUMENTS = {
   en: {
@@ -41,7 +41,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. Prohibited Conduct",
           paragraphs: [
             "You may not use automated scripts to abuse AI quotas, circumvent rate limits or authentication checks, probe internal infrastructure, or attempt unauthorized access to another user's archive.",
-            "Accounts engaging in abusive or automated scraping behavior may be suspended or terminated without prior notice.",
+            "If we confirm abuse, we may restrict or delete the account after telling you the reason by email or in the app. If we must act quickly to prevent harm to the service or other users, we may restrict the account first and then tell you. If you disagree, you can appeal through the contact below, and we will review it and tell you the result.",
           ],
         },
         {
@@ -54,12 +54,32 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. Age Requirement and Agreement",
           paragraphs: [
-            "You must be at least 18 years old to use Oh My Scrap. Sign-up is completed only after you confirm your age and agree to these Terms.",
-            "We record the version of these Terms you agreed to and when you agreed. If we make an important change to these Terms, we will ask for your agreement again.",
+            "You must be at least 18 years old to use Oh My Scrap. Sign-up is completed only after you confirm your age and agree to these Terms and the Privacy Policy.",
+            "We record the version of the documents you agreed to and when you agreed.",
           ],
         },
         {
-          heading: "8. Contact",
+          heading: "8. YouTube Terms of Service",
+          paragraphs: [
+            "Oh My Scrap uses YouTube API Services. By using Oh My Scrap, you agree to be bound by the YouTube Terms of Service (https://www.youtube.com/t/terms).",
+          ],
+        },
+        {
+          heading: "9. Changes to These Terms and Service Closure",
+          paragraphs: [
+            "Before we change these Terms, we will announce the changes and their effective date in the app or on the website. Changes that are unfavorable to you will be announced at least 30 days before they take effect. If an important part changes, we will ask for your agreement again. If you do not agree, you can stop using the service and delete your account.",
+            "If we close the service, we will announce it in the app or on the website at least 30 days in advance so that you can review and move your saved content.",
+          ],
+        },
+        {
+          heading: "10. Liability and Governing Law",
+          paragraphs: [
+            "The operator is not liable for damage that occurs without the operator's intent or negligence, such as damage caused by natural disasters or outages of external services. These Terms do not limit liability for the operator's intent or negligence, or any rights you have by law.",
+            "These Terms are governed by the laws of the Republic of Korea, and disputes are resolved by the court designated by applicable law. You keep any consumer rights guaranteed by the law of the country where you live.",
+          ],
+        },
+        {
+          heading: "11. Contact",
           paragraphs: [
             "For support, legal inquiries, or copyright concerns, please contact support@ohmyscrap.app.",
           ],
@@ -76,10 +96,12 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "Account Information: When you sign in with Google, we receive your Firebase user ID (UID), email address, and default display name. So that the operator can look up users and manage plans, we keep your UID, email address, plan, and last active time in a user list on our server.",
             "Profile & Preferences: Display name, optional uploaded profile image (compressed and stored as a Data URL), interface language, and AI preference toggle.",
-            "Agreement Record: The version of the Terms you agreed to, when you agreed, and your confirmation that you are 18 or older. We do not collect your date of birth.",
+            "Agreement Record: The version of the Terms and Privacy Policy you agreed to, when you agreed, and your confirmation that you are 18 or older. We do not collect your date of birth.",
             "Archive Data: URLs you save, extracted titles/thumbnails, reduced-size images of screenshots you add, AI summaries, tags, personal notes, pin/read states, recipe checklist progress, Spaces, and saved AI Insights.",
             "Usage Data: We record the use of features such as opening the app, saving, searching, AI features, and sharing. Per-user records contain the date, feature, plan, and number of uses, and are stored under a value converted (hashed) from your UID. They do not include your search terms, saved content, or URLs.",
             "Request Records for Abuse Prevention: To limit excessive requests, we record request times for each user and for each value converted (hashed) from an IP address. The IP-based records also apply to people who view a public share page without signing in.",
+            "Access Logs: When you connect to the app or our server, the systems of our hosting providers, Google (Firebase Hosting) and Cloudflare, record information such as your IP address, the address requested, the time, and browser information. This also applies to visitors who are not signed in.",
+            "How We Use It: Account information is used for sign-in, identity checks, user support, and plan management; profile and preferences for display and settings; the agreement record to confirm your agreement; and archive data for saving, searching, sharing, and the AI features you request. Usage data is used to understand usage and improve the service. Request records and access logs are used to prevent abuse, maintain security, and investigate errors.",
           ],
         },
         {
@@ -103,8 +125,10 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "We keep your saved data, profile, and user list entry while your account is active. You can delete individual scraps at any time.",
             "Per-user daily usage data is kept for 90 days. Records of your first and most recent use, kept to measure return visits, are removed after 400 days without activity. Totals that contain no user identifier are kept without a time limit. Daily AI usage counts older than 7 days are removed the next time you use AI. IP-based request records older than one minute are removed when the next request arrives from the same IP address, so they may remain longer if there is no further request.",
+            "Access logs are deleted after up to 7 days at Cloudflare and after a few months at Firebase Hosting.",
             "When you run Profile → Delete Account and verify your identity, we delete your scraps, Spaces, AI Insights, public share links, user list entry, per-user usage data, profile, and sign-in account. If our server records cannot be removed, account deletion stops and you can try again in the app. Scraps and other data already deleted by then cannot be restored.",
-            "The following remain after account deletion: (1) that day's AI usage counts and per-minute request records, kept to prevent limits from being reset by deleting an account and deleted automatically shortly after the next midnight UTC; (2) totals that contain no user identifier, including the number of deleted accounts by account age range, plan, and the optional reason you select; (3) IP-based request records that are not linked to an account; and (4) copies of your public shares that other users have already saved.",
+            "The following remain after account deletion: (1) that day's AI usage counts and per-minute request records, kept to prevent limits from being reset by deleting an account and deleted automatically shortly after the next midnight UTC; (2) totals that contain no user identifier, including the number of deleted accounts by account age range, plan, and the optional reason you select; (3) IP-based request records that are not linked to an account; (4) copies of your public shares that other users have already saved; and (5) access logs whose retention period has not ended.",
+            "How We Delete Data: When the retention period ends or you delete data, we delete the records from our database. Copies remaining in our service providers' backups are erased on their own deletion schedules. We do not keep paper records.",
           ],
         },
         {
@@ -112,22 +136,46 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "To provide the service, we entrust processing to the companies below. Your information may be transferred to and processed in countries outside your own over an encrypted connection when you use the relevant feature. This is necessary to provide the service you asked for.",
             "Google (Firebase Authentication): user ID, email address, and name for sign-in, processed only in the United States until you delete your account. After account deletion, it is removed from live and backup systems within 180 days, and logged sign-in IP addresses are kept for a few weeks. Google (Cloud Firestore): settings and archive data, stored in Seoul, South Korea until you delete them.",
+            "Google (Firebase Hosting): processes the access logs described in Section 1 while delivering the app. This may take place in the United States and other countries where Google has facilities.",
             "Google (Gemini API, paid service): the content described in Section 2, sent each time you use an AI feature and processed in the United States and other countries where Google operates data centers. Under the paid service, Google does not use the content sent or the responses to improve its products, and retains prompts, context, and output for 55 days to detect and prevent policy violations and for safety and security.",
             "Cloudflare (Workers): requests, AI usage counts, the user list, and usage data described in Section 1. Workers run on Cloudflare's global network, so requests may be processed in the United States and other countries, such as at a data center near where the request arrives, and are kept for the periods in Section 4.",
+            "Recipients and contacts: Google LLC (https://support.google.com/policies?p=privpol_privts) and Cloudflare, Inc. (privacyquestions@cloudflare.com). The legal basis for overseas transfer is Article 28-8(1)3 of Korea's Personal Information Protection Act (processing and storage needed to perform a contract).",
             "If you do not want your content sent to Gemini, do not use the AI features. Sign-in, storage, and server processing are essential, so if you do not want them, you can stop using the service and delete your account.",
           ],
         },
         {
           heading: "6. Your Rights and Minors' Privacy",
           paragraphs: [
-            "You can view and edit your data in the app and delete your account at any time. To request access, correction, deletion, or suspension of processing, contact us at the address below.",
+            "You can view and edit your data in the app and delete your account at any time. To request access, correction, deletion, or suspension of processing, or to withdraw your agreement, contact us at the address below. A representative may also make a request for you. After confirming your identity or the representative's authority, we will tell you the result within 10 days of receiving the request.",
             "The service is not for anyone under 18, and we do not knowingly collect their information. If we learn that someone under 18 has signed up, we will delete the account and its data.",
           ],
         },
         {
-          heading: "7. Contact",
+          heading: "7. YouTube API and External Images",
           paragraphs: [
-            "The Oh My Scrap operator is responsible for privacy matters. If you have any questions about this Privacy Policy or data deletion requests, contact support@ohmyscrap.app.",
+            "Oh My Scrap uses YouTube API Services. When you save a YouTube link, our server sends the video address or video ID to YouTube to look up video information. We do not send your account information or access your YouTube account. To learn how Google handles information, see the Google Privacy Policy (https://policies.google.com/privacy).",
+            "Thumbnails and site icons are loaded directly to your device from external servers, such as the original site, YouTube, and GitHub. Those servers receive your IP address, browser information, and the app's web address, and may use cookies. This also applies to people who view a public share page.",
+          ],
+        },
+        {
+          heading: "8. Information Stored on Your Device and Cookies",
+          paragraphs: [
+            "So that the app opens quickly and works offline, your browser or app storage keeps a copy of your scraps and other archive data, your sign-in state, language and display settings, and content being shared to the app. Signing out or deleting your account removes the archive copy and sign-in state. Language and display settings may remain.",
+            "We do not use cookies for advertising or visitor tracking. Google may use cookies when you sign in. You can block storage or clear stored information in your browser settings, but sign-in or some features may then stop working.",
+          ],
+        },
+        {
+          heading: "9. Security Measures",
+          paragraphs: [
+            "We use encrypted connections (HTTPS) to transfer information and restrict access so that only you can reach your own data. Only the operator can use administrative features. Usage data uses a value converted (hashed) from your user ID, IP-based request records use a value converted from the IP address, and secret keys used by our server are not included in the app.",
+          ],
+        },
+        {
+          heading: "10. Privacy Officer and Contact",
+          paragraphs: [
+            "Privacy officer: Kim Jinkwang (김진광), the individual who operates Oh My Scrap. If you have any questions about this Privacy Policy or data deletion requests, contact support@ohmyscrap.app.",
+            "For advice or dispute resolution in Korea, you can contact the Personal Information Dispute Mediation Committee (1833-6972, https://www.kopico.go.kr) or the Personal Information Infringement Report Center (118, https://privacy.kisa.or.kr).",
+            "Before we change this policy, we will announce the changes and their effective date in the app or on the website.",
           ],
         },
       ],
@@ -201,7 +249,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. 금지 행위",
           paragraphs: [
             "자동화 스크립트를 통한 AI 쿼터 남용, 속도 제한 또는 인증·보안 경계 우회, 비정상적인 프록시 호출, 타인의 데이터에 대한 무단 접근 시도는 금지됩니다.",
-            "부정 이용이 확인된 계정은 사전 통지 없이 이용이 제한되거나 삭제될 수 있습니다.",
+            "부정 이용이 확인되면 사유를 이메일이나 앱으로 알리고 이용을 제한하거나 계정을 삭제할 수 있습니다. 서비스나 다른 이용자의 피해를 급히 막아야 할 때는 먼저 이용을 제한한 뒤 알립니다. 조치에 동의하지 않으면 아래 문의처로 이의를 제기할 수 있으며, 확인 후 결과를 알려 드립니다.",
           ],
         },
         {
@@ -214,12 +262,32 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. 이용 연령 및 약관 동의",
           paragraphs: [
-            "만 18세 이상만 Oh My Scrap을 이용할 수 있습니다. 나이를 확인하고 이 약관에 동의해야 가입이 완료됩니다.",
-            "동의한 약관의 버전과 동의한 시각을 기록합니다. 약관의 중요한 내용이 바뀌면 다시 동의를 받습니다.",
+            "만 18세 이상만 Oh My Scrap을 이용할 수 있습니다. 나이를 확인하고 이 약관과 개인정보처리방침에 동의해야 가입이 완료됩니다.",
+            "동의한 문서의 버전과 동의한 시각을 기록합니다.",
           ],
         },
         {
-          heading: "8. 문의처",
+          heading: "8. YouTube 서비스 약관",
+          paragraphs: [
+            "이 서비스는 YouTube API 서비스를 사용합니다. Oh My Scrap을 이용하면 YouTube 서비스 약관(https://www.youtube.com/t/terms)에도 동의하는 것으로 봅니다.",
+          ],
+        },
+        {
+          heading: "9. 약관 변경 및 서비스 종료",
+          paragraphs: [
+            "약관을 바꿀 때는 적용 전에 바뀌는 내용과 시행일을 앱이나 웹사이트에서 알립니다. 이용자에게 불리한 변경은 시행 30일 전까지 알립니다. 중요한 내용이 바뀌면 다시 동의를 받으며, 동의하지 않으면 이용을 중단하고 계정을 삭제할 수 있습니다.",
+            "서비스를 종료할 때는 저장한 내용을 확인하고 옮길 수 있도록 종료 30일 전까지 앱이나 웹사이트에서 알립니다.",
+          ],
+        },
+        {
+          heading: "10. 책임 범위 및 준거법",
+          paragraphs: [
+            "운영자는 천재지변, 외부 서비스의 장애 등 운영자의 고의나 과실 없이 생긴 손해에 대해서는 책임지지 않습니다. 이 약관은 운영자의 고의나 과실로 인한 책임이나 법령이 보장하는 이용자의 권리를 제한하지 않습니다.",
+            "이 약관에는 대한민국 법을 적용하며, 분쟁이 생기면 관련 법령에서 정한 법원에서 해결합니다. 거주하는 국가의 법이 소비자에게 보장하는 권리는 그대로 유지됩니다.",
+          ],
+        },
+        {
+          heading: "11. 문의처",
           paragraphs: [
             "서비스 이용, 약관 및 저작권 관련 문의는 support@ohmyscrap.app으로 연락해 주세요.",
           ],
@@ -236,10 +304,12 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "계정 정보: Google 로그인 시 Firebase 사용자 식별자(UID), 이메일 주소, 기본 표시 이름을 수집합니다. 운영자가 사용자를 조회하고 플랜을 관리할 수 있도록 UID, 이메일 주소, 이용 플랜, 마지막 접속 시각을 서버의 사용자 목록에 보관합니다.",
             "프로필 및 설정 정보: 사용자가 설정한 표시 이름, 프로필 사진(브라우저에서 정사각형으로 압축된 Data URL), 앱 언어 설정 및 AI 사용 여부 설정.",
-            "동의 기록: 동의한 이용약관의 버전, 동의한 시각, 만 18세 이상이라는 확인 여부. 생년월일은 수집하지 않습니다.",
+            "동의 기록: 동의한 이용약관·개인정보처리방침의 버전, 동의한 시각, 만 18세 이상이라는 확인 여부. 생년월일은 수집하지 않습니다.",
             "보관함 데이터: 저장한 URL, 추출된 제목·썸네일, 직접 추가한 스크린샷의 축소 이미지, AI 요약 내용, 태그, 개인 메모, 핀/읽음 상태, 레시피 체크리스트 기록, 공간 및 저장한 AI 인사이트.",
             "이용 기록: 앱 열기, 저장, 검색, AI 기능, 공유 등 기능을 이용한 기록을 남깁니다. 사용자별 기록에는 날짜, 이용한 기능, 플랜, 이용 횟수가 포함되며, UID를 변환(해시)한 값으로 구분해 보관합니다. 검색어, 저장한 내용, URL은 포함하지 않습니다.",
             "남용 방지를 위한 요청 기록: 과도한 요청을 제한하기 위해 사용자별, 그리고 IP 주소를 변환(해시)한 값별로 요청 시각을 기록합니다. IP 기반 기록은 로그인하지 않고 공개 공유 페이지를 보는 사람에게도 적용됩니다.",
+            "접속 기록: 앱과 서버에 접속하면 호스팅 회사인 Google(Firebase Hosting)과 Cloudflare의 시스템에 IP 주소, 요청한 주소, 접속 시각, 브라우저 정보 등이 기록됩니다. 로그인하지 않은 방문자에게도 적용됩니다.",
+            "이용 목적: 계정 정보는 로그인, 본인 확인, 이용자 지원과 플랜 관리에, 프로필과 설정은 화면 표시와 기능 설정에, 동의 기록은 동의 사실 확인에, 보관함 데이터는 저장·검색·공유와 요청한 AI 기능 제공에 이용합니다. 이용 기록은 이용 현황 파악과 서비스 개선에, 요청 기록과 접속 기록은 남용 방지, 보안과 오류 확인에 이용합니다.",
           ],
         },
         {
@@ -263,8 +333,10 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "저장한 데이터, 프로필, 사용자 목록 정보는 계정이 유지되는 동안 보관합니다. 개별 스크랩은 언제든 삭제할 수 있습니다.",
             "사용자별 일일 이용 기록은 90일 동안 보관합니다. 재방문을 측정하기 위한 첫 이용일과 최근 이용일 등의 기록은 400일 동안 이용이 없으면 삭제합니다. 사용자 식별자가 없는 집계는 기간 제한 없이 보관합니다. 7일이 지난 일일 AI 사용 횟수는 다음에 AI를 사용할 때 삭제됩니다. 1분이 지난 IP 기반 요청 기록은 같은 IP 주소에서 다음 요청이 올 때 삭제되므로, 추가 요청이 없으면 더 오래 남을 수 있습니다.",
+            "접속 기록은 Cloudflare에 최대 7일, Firebase Hosting에 몇 달간 보관된 뒤 삭제됩니다.",
             "앱 내 '프로필 수정 → 계정 삭제'를 실행하고 본인 확인을 마치면 스크랩, 공간, AI 인사이트, 공개 공유 링크, 사용자 목록 정보, 사용자별 이용 기록, 프로필과 로그인 계정을 삭제합니다. 서버 기록을 지우지 못하면 계정 삭제가 중단되며, 앱에서 다시 시도할 수 있습니다. 그때까지 이미 삭제된 스크랩 등의 데이터는 복구할 수 없습니다.",
-            "계정을 삭제해도 다음 정보는 남습니다: (1) 계정 삭제로 한도를 초기화하는 것을 막기 위한 당일 AI 사용 횟수와 분당 요청 기록(다음 UTC 자정 직후 자동 삭제), (2) 사용자 식별자가 없는 집계(가입 기간 구간, 플랜, 선택한 탈퇴 사유별 탈퇴 수 포함), (3) 계정과 연결되지 않은 IP 기반 요청 기록, (4) 다른 사용자가 이미 복제한 공개 공유의 사본.",
+            "계정을 삭제해도 다음 정보는 남습니다: (1) 계정 삭제로 한도를 초기화하는 것을 막기 위한 당일 AI 사용 횟수와 분당 요청 기록(다음 UTC 자정 직후 자동 삭제), (2) 사용자 식별자가 없는 집계(가입 기간 구간, 플랜, 선택한 탈퇴 사유별 탈퇴 수 포함), (3) 계정과 연결되지 않은 IP 기반 요청 기록, (4) 다른 사용자가 이미 복제한 공개 공유의 사본, (5) 보관 기간이 지나지 않은 접속 기록.",
+            "파기 절차와 방법: 보관 기간이 끝나거나 이용자가 삭제하면 데이터베이스에서 해당 기록을 삭제합니다. 처리를 맡은 회사의 백업에 남은 사본은 그 회사의 삭제 일정에 따라 지워집니다. 종이 문서로는 보관하지 않습니다.",
           ],
         },
         {
@@ -272,22 +344,46 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "서비스 제공을 위해 아래 회사에 개인정보 처리를 맡깁니다. 해당 기능을 이용할 때 암호화된 통신으로 정보가 국외로 전송되어 처리될 수 있으며, 이는 이용자가 요청한 서비스를 제공하는 데 필요합니다.",
             "Google(Firebase Authentication): 로그인에 필요한 사용자 식별자, 이메일 주소, 이름을 미국에서만 처리하며 계정을 삭제할 때까지 보관합니다. 계정 삭제 후에는 운영 시스템과 백업에서 180일 이내에 제거되며, 로그인 IP 기록은 몇 주간 보관됩니다. Google(Cloud Firestore): 설정과 보관함 데이터를 대한민국 서울에 저장하며 삭제할 때까지 보관합니다.",
+            "Google(Firebase Hosting): 앱 화면을 전송하면서 1항의 접속 기록을 처리합니다. 미국 등 Google 시설이 있는 국가에서 처리될 수 있습니다.",
             "Google(Gemini API, 유료 서비스): 2항에서 설명한 내용을 AI 기능을 이용할 때마다 전송하며, 미국 등 Google 데이터센터가 있는 국가에서 처리합니다. 유료 서비스에서는 전송한 내용과 응답을 Google 제품 개선에 사용하지 않으며, 정책 위반 탐지·방지와 안전·보안을 위해 프롬프트·맥락·출력을 55일간 보관합니다.",
             "Cloudflare(Workers): 요청 내용과 1항에서 설명한 AI 사용 횟수, 사용자 목록, 이용 기록을 처리합니다. Workers는 Cloudflare의 전 세계 네트워크에서 실행되므로 요청이 들어온 위치에 가까운 데이터센터 등 미국을 포함한 여러 국가에서 처리될 수 있으며, 4항의 기간 동안 보관합니다.",
+            "이전받는 회사와 연락처: Google LLC(https://support.google.com/policies?p=privpol_privts), Cloudflare, Inc.(privacyquestions@cloudflare.com). 국외 이전의 근거는 개인정보 보호법 제28조의8 제1항 제3호(계약 이행에 필요한 처리위탁·보관)입니다.",
             "내용이 Gemini로 전송되기를 원하지 않으면 AI 기능을 사용하지 않으면 됩니다. 로그인, 저장, 서버 처리는 서비스에 꼭 필요하므로 원하지 않으면 이용을 중단하고 계정을 삭제할 수 있습니다.",
           ],
         },
         {
           heading: "6. 이용자의 권리 및 미성년자의 개인정보",
           paragraphs: [
-            "앱에서 언제든 자신의 정보를 보고 수정할 수 있으며 계정을 삭제할 수 있습니다. 개인정보의 열람, 정정, 삭제, 처리정지를 요청하려면 아래 문의처로 연락해 주세요.",
+            "앱에서 언제든 자신의 정보를 보고 수정할 수 있으며 계정을 삭제할 수 있습니다. 개인정보의 열람, 정정, 삭제, 처리정지를 요청하거나 동의를 철회하려면 아래 문의처로 연락해 주세요. 대리인을 통해서도 요청할 수 있습니다. 본인 또는 대리인인지 확인한 뒤 요청받은 날부터 10일 이내에 처리 결과를 알려 드립니다.",
             "만 18세 미만은 서비스를 이용할 수 없으며, 만 18세 미만의 개인정보를 알면서 수집하지 않습니다. 만 18세 미만이 가입한 사실을 확인하면 계정과 데이터를 삭제합니다.",
           ],
         },
         {
-          heading: "7. 개인정보 보호책임자 및 문의처",
+          heading: "7. YouTube API 및 외부 이미지",
           paragraphs: [
-            "개인정보 보호책임자는 Oh My Scrap 운영자입니다. 개인정보 보호 및 계정 삭제 관련 문의는 support@ohmyscrap.app으로 연락해 주세요.",
+            "이 서비스는 YouTube API 서비스를 사용합니다. YouTube 링크를 저장하면 영상 정보를 확인하기 위해 서버에서 YouTube로 영상 주소나 영상 ID를 보냅니다. 이용자의 계정 정보는 보내지 않으며, 이용자의 YouTube 계정에도 접근하지 않습니다. Google의 정보 처리 방식은 Google 개인정보처리방침(https://policies.google.com/privacy)에서 확인할 수 있습니다.",
+            "썸네일과 사이트 아이콘은 원문 사이트, YouTube, GitHub 등 외부 서버에서 이용자의 기기로 직접 불러옵니다. 이때 해당 서버에 IP 주소, 브라우저 정보와 앱의 웹 주소가 전달되며, 외부 서버가 쿠키를 사용할 수 있습니다. 공개 공유 페이지를 보는 사람에게도 적용됩니다.",
+          ],
+        },
+        {
+          heading: "8. 기기에 저장되는 정보와 쿠키",
+          paragraphs: [
+            "빠른 실행과 오프라인 이용을 위해 스크랩 등 보관함 데이터의 사본, 로그인 상태, 언어와 화면 설정, 처리 중인 공유 내용을 브라우저나 앱의 저장 공간에 보관합니다. 로그아웃하거나 계정을 삭제하면 보관함 사본과 로그인 상태를 지우며, 언어와 화면 설정은 남을 수 있습니다.",
+            "광고나 방문 추적을 위한 쿠키는 사용하지 않습니다. 다만 로그인할 때 Google이 쿠키를 사용할 수 있습니다. 브라우저 설정에서 저장을 막거나 저장된 정보를 지울 수 있지만, 그러면 로그인이나 일부 기능을 이용하지 못할 수 있습니다.",
+          ],
+        },
+        {
+          heading: "9. 안전성 확보 조치",
+          paragraphs: [
+            "정보를 전송할 때 암호화된 통신(HTTPS)을 사용하고, 본인만 자신의 데이터에 접근하도록 제한합니다. 관리 기능은 운영자만 이용할 수 있습니다. 이용 기록에는 사용자 식별자를, IP 기반 요청 기록에는 IP 주소를 변환(해시)한 값을 사용하며, 서버에서 쓰는 비밀 키는 앱에 포함하지 않습니다.",
+          ],
+        },
+        {
+          heading: "10. 개인정보 보호책임자 및 문의처",
+          paragraphs: [
+            "개인정보 보호책임자: 김진광(Oh My Scrap 운영자, 개인). 개인정보 보호 및 계정 삭제 관련 문의는 support@ohmyscrap.app으로 연락해 주세요.",
+            "개인정보 침해에 대한 상담이나 분쟁 해결이 필요하면 개인정보분쟁조정위원회(1833-6972, https://www.kopico.go.kr)나 개인정보침해신고센터(118, https://privacy.kisa.or.kr)에 신청할 수 있습니다.",
+            "이 방침을 바꿀 때는 적용 전에 바뀌는 내용과 시행일을 앱이나 웹사이트에서 알립니다.",
           ],
         },
       ],
@@ -361,7 +457,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. 禁止事項",
           paragraphs: [
             "自動化スクリプトによる AI クォータの悪用、レート制限や認証チェックの回避、内部システムの探索、他のユーザーのデータへの不正アクセスの試みは禁止します。",
-            "不正利用や自動収集が確認されたアカウントは、事前の通知なく利用を停止または削除する場合があります。",
+            "不正利用が確認された場合は、理由をメールまたはアプリでお知らせしたうえで、利用を制限するかアカウントを削除することがあります。サービスや他のユーザーへの被害を急いで防ぐ必要がある場合は、先に利用を制限してからお知らせします。措置に同意できない場合は下記の窓口に異議を申し立てることができ、確認後に結果をお知らせします。",
           ],
         },
         {
@@ -374,12 +470,32 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. 利用年齢と規約への同意",
           paragraphs: [
-            "Oh My Scrap を利用できるのは18歳以上の方です。年齢を確認し、本規約に同意すると登録が完了します。",
-            "同意した規約のバージョンと同意日時を記録します。規約の重要な内容を変更する場合は、改めて同意をお願いします。",
+            "18歳以上の方のみ Oh My Scrap を利用できます。年齢を確認し、本規約とプライバシーポリシーに同意すると登録が完了します。",
+            "同意した文書のバージョンと同意日時を記録します。",
           ],
         },
         {
-          heading: "8. お問い合わせ",
+          heading: "8. YouTube 利用規約",
+          paragraphs: [
+            "本サービスは YouTube API サービスを使用しています。Oh My Scrap を利用すると、YouTube 利用規約（https://www.youtube.com/t/terms）にも同意したものとみなされます。",
+          ],
+        },
+        {
+          heading: "9. 規約の変更とサービスの終了",
+          paragraphs: [
+            "規約を変更するときは、適用前に変更内容と発効日をアプリまたはウェブサイトでお知らせします。ユーザーに不利な変更は、発効の 30 日前までにお知らせします。重要な内容が変わる場合は、あらためて同意をいただきます。同意されない場合は、利用を中止してアカウントを削除できます。",
+            "サービスを終了するときは、保存した内容を確認して移せるよう、終了の 30 日前までにアプリまたはウェブサイトでお知らせします。",
+          ],
+        },
+        {
+          heading: "10. 責任の範囲と準拠法",
+          paragraphs: [
+            "運営者は、天災や外部サービスの障害など、運営者の故意または過失によらずに生じた損害について責任を負いません。本規約は、運営者の故意または過失による責任や、法令が保障するユーザーの権利を制限するものではありません。",
+            "本規約には大韓民国の法律を適用し、紛争は関係法令が定める裁判所で解決します。お住まいの国の法律が消費者に保障する権利は、そのまま維持されます。",
+          ],
+        },
+        {
+          heading: "11. お問い合わせ",
           paragraphs: [
             "本規約やサービスに関するお問い合わせは support@ohmyscrap.app までご連絡ください。",
           ],
@@ -396,10 +512,12 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "アカウント情報: Google ログイン時に Firebase ユーザー ID (UID)、メールアドレス、表示名を取得します。運営者がユーザーを確認しプランを管理できるよう、UID、メールアドレス、利用プラン、最終アクセス日時をサーバーのユーザー一覧に保管します。",
             "プロフィール・設定情報: 表示名、任意のプロフィール画像（圧縮後の Data URL）、言語設定、AI 分析のオン/オフ設定。",
-            "同意の記録：同意した利用規約のバージョン、同意日時、18歳以上であることの確認。生年月日は収集しません。",
+            "同意の記録：同意した利用規約・プライバシーポリシーのバージョン、同意日時、18歳以上であることの確認。生年月日は収集しません。",
             "アーカイブデータ: 保存した URL、タイトル・サムネイル、追加したスクリーンショットの縮小画像、AI 要約、タグ、個人メモ、ピン留め・既読状態、レシピチェックリスト、スペース、保存した AI インサイト。",
             "利用記録: アプリの起動、保存、検索、AI 機能、共有などの機能の利用を記録します。ユーザーごとの記録には日付、利用した機能、プラン、利用回数が含まれ、UID を変換（ハッシュ化）した値で区別して保管します。検索語、保存した内容、URL は含みません。",
             "不正利用防止のためのリクエスト記録: 過剰なリクエストを制限するため、ユーザーごと、および IP アドレスを変換（ハッシュ化）した値ごとにリクエスト時刻を記録します。IP ベースの記録は、ログインせずに公開共有ページを閲覧する人にも適用されます。",
+            "アクセス記録: アプリやサーバーに接続すると、ホスティング会社である Google（Firebase Hosting）と Cloudflare のシステムに、IP アドレス、リクエスト先のアドレス、接続日時、ブラウザ情報などが記録されます。ログインしていない訪問者にも適用されます。",
+            "利用目的: アカウント情報はログイン、本人確認、ユーザーサポート、プラン管理に、プロフィールと設定は画面表示と機能の設定に、同意の記録は同意の事実の確認に、アーカイブデータは保存・検索・共有とご要望の AI 機能の提供に利用します。利用記録は利用状況の把握とサービス改善に、リクエスト記録とアクセス記録は不正利用の防止、セキュリティ、エラーの確認に利用します。",
           ],
         },
         {
@@ -423,8 +541,10 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "保存データ、プロフィール、ユーザー一覧の情報は、アカウントが有効な間保管します。個々のスクラップはいつでも削除できます。",
             "ユーザーごとの日次利用記録は 90 日間保管します。再訪を測定するための初回利用日や直近の利用日などの記録は、400 日間利用がなければ削除します。ユーザー識別子を含まない集計は期限を設けずに保管します。7 日を過ぎた日次 AI 利用回数は、次に AI を利用したときに削除されます。1 分を過ぎた IP ベースのリクエスト記録は、同じ IP アドレスから次のリクエストが届いたときに削除されるため、その後のリクエストがなければより長く残る場合があります。",
+            "アクセス記録は、Cloudflare で最大 7 日間、Firebase Hosting で数か月間保管された後に削除されます。",
             "プロフィール画面の「アカウント削除」を実行して本人確認を終えると、スクラップ、スペース、AI インサイト、公開共有リンク、ユーザー一覧の情報、ユーザーごとの利用記録、プロフィール、ログインアカウントを削除します。サーバーの記録を削除できない場合はアカウント削除が中断され、アプリから再試行できます。それまでに削除されたスクラップなどのデータは復元できません。",
-            "アカウントを削除しても、次の情報は残ります: (1) アカウント削除による上限のリセットを防ぐための当日の AI 利用回数と分単位のリクエスト記録（次の UTC 午前 0 時の直後に自動削除）、(2) ユーザー識別子を含まない集計（利用期間の区分、プラン、選択した削除理由ごとの削除件数を含む）、(3) アカウントに紐づかない IP ベースのリクエスト記録、(4) 他のユーザーがすでに複製した公開共有のコピー。",
+            "アカウントを削除しても、次の情報は残ります: (1) アカウント削除による上限のリセットを防ぐための当日の AI 利用回数と分単位のリクエスト記録（次の UTC 午前 0 時の直後に自動削除）、(2) ユーザー識別子を含まない集計（利用期間の区分、プラン、選択した削除理由ごとの削除件数を含む）、(3) アカウントに紐づかない IP ベースのリクエスト記録、(4) 他のユーザーがすでに複製した公開共有のコピー、(5) 保管期間が過ぎていないアクセス記録。",
+            "削除の手順と方法: 保管期間が終わるか、ユーザーが削除すると、データベースから該当する記録を削除します。委託先のバックアップに残るコピーは、委託先の削除スケジュールに従って消去されます。紙の書類では保管しません。",
           ],
         },
         {
@@ -432,22 +552,46 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "サービス提供のため、以下の会社に個人情報の処理を委託しています。該当する機能の利用時に、情報が暗号化された通信でお住まいの国の外に送信され、処理される場合があります。これはご要望のサービスを提供するために必要です。",
             "Google（Firebase Authentication）：ログインに必要なユーザー ID、メールアドレス、名前を米国内でのみ処理し、アカウント削除まで保管します。アカウント削除後は稼働中システムとバックアップから 180 日以内に削除され、ログイン IP の記録は数週間保管されます。Google（Cloud Firestore）：設定とアーカイブのデータを韓国・ソウルに保存し、削除されるまで保管します。",
+            "Google（Firebase Hosting）：アプリの画面を配信する際に、第 1 項のアクセス記録を処理します。米国など Google の施設がある国で処理される場合があります。",
             "Google（Gemini API、有料サービス）：第 2 項に記載の内容を AI 機能の利用ごとに送信し、米国など Google のデータセンターがある国で処理します。有料サービスでは、送信した内容と応答を Google の製品改善に使用せず、ポリシー違反の検出・防止と安全・セキュリティのため、プロンプト・文脈・出力を 55 日間保管します。",
             "Cloudflare（Workers）：リクエストの内容と、第 1 項に記載の AI 利用回数、ユーザー一覧、利用記録を処理します。Workers は Cloudflare のグローバルネットワーク上で実行されるため、リクエストが届いた場所に近いデータセンターなど、米国を含む複数の国で処理される場合があり、第 4 項の期間保管します。",
+            "移転先の会社と連絡先：Google LLC（https://support.google.com/policies?p=privpol_privts）、Cloudflare, Inc.（privacyquestions@cloudflare.com）。国外移転の根拠は、韓国の個人情報保護法第 28 条の 8 第 1 項第 3 号（契約の履行に必要な処理委託・保管）です。",
             "内容を Gemini に送信したくない場合は、AI 機能を使用しないでください。ログイン、保存、サーバー処理はサービスに不可欠なため、希望されない場合は利用を中止し、アカウントを削除できます。",
           ],
         },
         {
           heading: "6. ユーザーの権利と未成年者の個人情報",
           paragraphs: [
-            "アプリでいつでも自分の情報を確認・編集し、アカウントを削除できます。個人情報の開示、訂正、削除、処理の停止を求める場合は、下記までご連絡ください。",
+            "アプリでいつでも自分の情報を確認・編集し、アカウントを削除できます。個人情報の開示、訂正、削除、処理の停止を求める場合や、同意を撤回する場合は、下記までご連絡ください。代理人を通じて請求することもできます。ご本人または代理人であることを確認したうえで、請求を受けた日から 10 日以内に結果をお知らせします。",
             "18歳未満の方は本サービスを利用できず、18歳未満と知りながら情報を収集することはありません。18歳未満の方の登録が判明した場合は、アカウントとデータを削除します。",
           ],
         },
         {
-          heading: "7. お問い合わせ",
+          heading: "7. YouTube API と外部画像",
           paragraphs: [
-            "個人情報の取り扱いは Oh My Scrap の運営者が責任を負います。プライバシーやデータ削除に関するお問い合わせは support@ohmyscrap.app までご連絡ください。",
+            "本サービスは YouTube API サービスを使用しています。YouTube リンクを保存すると、動画情報を確認するため、サーバーから YouTube に動画の URL または動画 ID を送信します。ユーザーのアカウント情報は送信せず、ユーザーの YouTube アカウントにもアクセスしません。Google による情報の取り扱いは、Google プライバシーポリシー（https://policies.google.com/privacy）でご確認ください。",
+            "サムネイルとサイトのアイコンは、元のサイト、YouTube、GitHub などの外部サーバーからお使いの端末に直接読み込まれます。その際、外部サーバーに IP アドレス、ブラウザ情報、アプリのウェブアドレスが伝わり、外部サーバーが Cookie を使用する場合があります。公開共有ページを閲覧する人にも適用されます。",
+          ],
+        },
+        {
+          heading: "8. 端末に保存される情報と Cookie",
+          paragraphs: [
+            "すばやい起動とオフライン利用のため、スクラップなどのアーカイブデータのコピー、ログイン状態、言語と画面の設定、処理中の共有内容を、ブラウザまたはアプリの保存領域に保管します。ログアウトするかアカウントを削除すると、アーカイブのコピーとログイン状態を消去します。言語と画面の設定は残る場合があります。",
+            "広告や訪問者の追跡のための Cookie は使用しません。ただし、ログイン時に Google が Cookie を使用する場合があります。ブラウザの設定で保存を拒否したり、保存された情報を消去したりできますが、ログインや一部の機能を利用できなくなる場合があります。",
+          ],
+        },
+        {
+          heading: "9. 安全管理措置",
+          paragraphs: [
+            "情報の送信には暗号化された通信（HTTPS）を使用し、本人だけが自分のデータにアクセスできるよう制限しています。管理機能は運営者だけが利用できます。利用記録にはユーザー ID を、IP ベースのリクエスト記録には IP アドレスを変換（ハッシュ化）した値を使用し、サーバーで使う秘密鍵はアプリに含めません。",
+          ],
+        },
+        {
+          heading: "10. 個人情報保護責任者とお問い合わせ",
+          paragraphs: [
+            "個人情報保護責任者：Kim Jinkwang（김진광、Oh My Scrap を運営する個人）。プライバシーやデータ削除に関するお問い合わせは support@ohmyscrap.app までご連絡ください。",
+            "韓国で個人情報の侵害に関する相談や紛争の解決が必要な場合は、個人情報紛争調停委員会（1833-6972、https://www.kopico.go.kr）または個人情報侵害申告センター（118、https://privacy.kisa.or.kr）に申請できます。",
+            "本ポリシーを変更するときは、適用前に変更内容と発効日をアプリまたはウェブサイトでお知らせします。",
           ],
         },
       ],
@@ -521,7 +665,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. 禁止行为",
           paragraphs: [
             "禁止使用自动化脚本刷取 AI 配额、绕过速率限制或身份验证、探测后台基础设施或未经授权访问他人数据。",
-            "对于存在滥用或自动化抓取行为的账号，我们可能在不事先通知的情况下暂停或终止其使用。",
+            "如确认存在滥用行为，我们会通过邮件或应用告知原因，并可能限制使用或删除账号。如需紧急防止服务或其他用户受到损害，我们可能先限制使用，再行通知。如对处理有异议，您可以通过下方联系方式提出申诉，我们会在核实后告知结果。",
           ],
         },
         {
@@ -534,12 +678,32 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "7. 使用年龄与条款同意",
           paragraphs: [
-            "年满 18 周岁方可使用 Oh My Scrap。确认年龄并同意本条款后，注册才会完成。",
-            "我们会记录您同意的条款版本和同意时间。如条款的重要内容发生变更，我们会再次征求您的同意。",
+            "年满 18 周岁方可使用 Oh My Scrap。确认年龄并同意本条款和隐私政策后，注册才会完成。",
+            "我们会记录您同意的文件版本和同意时间。",
           ],
         },
         {
-          heading: "8. 联系方式",
+          heading: "8. YouTube 服务条款",
+          paragraphs: [
+            "本服务使用 YouTube API 服务。使用 Oh My Scrap 即表示您同意受 YouTube 服务条款（https://www.youtube.com/t/terms）的约束。",
+          ],
+        },
+        {
+          heading: "9. 条款变更与服务终止",
+          paragraphs: [
+            "变更条款时，我们会在生效前通过应用或网站公布变更内容和生效日期。对您不利的变更会在生效至少 30 天前公布。如重要内容发生变更，我们会再次征求您的同意。如不同意，您可以停止使用并删除账号。",
+            "如终止服务，我们会在终止至少 30 天前通过应用或网站通知，以便您查看并转移已保存的内容。",
+          ],
+        },
+        {
+          heading: "10. 责任范围与适用法律",
+          paragraphs: [
+            "对于自然灾害、外部服务故障等并非因运营者故意或过失造成的损失，运营者不承担责任。本条款不限制运营者因故意或过失应承担的责任，也不限制法律保障的用户权利。",
+            "本条款适用大韩民国法律，争议由相关法律规定的法院处理。您居住国家或地区的法律赋予消费者的权利不受影响。",
+          ],
+        },
+        {
+          heading: "11. 联系方式",
           paragraphs: [
             "如有服务、条款或版权相关问题，请联系 support@ohmyscrap.app。",
           ],
@@ -556,10 +720,12 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "账号信息：使用 Google 登录时，我们会获取您的 Firebase 用户 ID (UID)、电子邮箱及默认显示名称。为便于运营者查询用户和管理方案，我们会在服务器的用户列表中保存您的 UID、电子邮箱、使用方案和最近访问时间。",
             "个人资料与偏好：显示名称、可选上传的头像（裁剪压缩后的 Data URL）、界面语言及 AI 开关设置。",
-            "同意记录：您同意的服务条款版本、同意时间，以及已年满 18 周岁的确认。我们不收集出生日期。",
+            "同意记录：您同意的服务条款和隐私政策版本、同意时间，以及已年满 18 周岁的确认。我们不收集出生日期。",
             "收藏数据：您保存的 URL、抓取的标题与缩略图、您添加的截图的缩小图像、AI 摘要、标签、个人笔记、置顶/已读状态、食谱清单勾选状态、空间以及保存的 AI 洞察。",
             "使用记录：我们会记录打开应用、保存、搜索、AI 功能、分享等功能的使用情况。按用户保存的记录包含日期、所用功能、方案和使用次数，并以 UID 转换（哈希）后的值加以区分。其中不包含搜索词、收藏内容或 URL。",
             "用于防止滥用的请求记录：为限制过量请求，我们会按用户以及按 IP 地址转换（哈希）后的值记录请求时间。基于 IP 的记录也适用于未登录而查看公开分享页面的人。",
+            "访问日志：当您连接应用或服务器时，托管服务商 Google（Firebase Hosting）和 Cloudflare 的系统会记录 IP 地址、请求的地址、访问时间和浏览器信息等。未登录的访问者也同样适用。",
+            "使用目的：账号信息用于登录、身份验证、用户支持和方案管理；个人资料与偏好用于界面显示和功能设置；同意记录用于确认您已同意；收藏数据用于保存、搜索、分享以及提供您请求的 AI 功能。使用记录用于了解使用情况和改进服务；请求记录和访问日志用于防止滥用、保障安全和排查错误。",
           ],
         },
         {
@@ -583,8 +749,10 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "在您的账号有效期间，我们会保留您的收藏数据、个人资料和用户列表信息。您可随时删除单条收藏。",
             "按用户统计的每日使用记录保留 90 天。用于衡量回访情况的首次和最近使用日期等记录，在连续 400 天未使用后删除。不含用户标识的汇总数据不设保留期限。超过 7 天的每日 AI 使用次数会在您下次使用 AI 时删除。超过 1 分钟的基于 IP 的请求记录会在同一 IP 地址的下一次请求到达时删除，因此如果没有后续请求，可能会保留更长时间。",
+            "访问日志在 Cloudflare 最多保留 7 天，在 Firebase Hosting 保留数月，之后删除。",
             "在“编辑个人资料 → 删除账号”中完成身份验证后，我们会删除您的收藏、空间、AI 洞察、公开分享链接、用户列表信息、按用户保存的使用记录、个人资料和登录账号。如果无法清除服务器记录，账号删除将中止，您可以在应用中重试。此前已删除的收藏等数据无法恢复。",
-            "删除账号后，以下信息仍会保留：(1) 为防止通过删除账号重置限额而保留的当日 AI 使用次数和每分钟请求记录（在下一个 UTC 零点后不久自动删除）；(2) 不含用户标识的汇总数据（包括按使用时长区间、方案和所选注销原因统计的注销数量）；(3) 未与账号关联的基于 IP 的请求记录；(4) 其他用户已复制的公开分享副本。",
+            "删除账号后，以下信息仍会保留：(1) 为防止通过删除账号重置限额而保留的当日 AI 使用次数和每分钟请求记录（在下一个 UTC 零点后不久自动删除）；(2) 不含用户标识的汇总数据（包括按使用时长区间、方案和所选注销原因统计的注销数量）；(3) 未与账号关联的基于 IP 的请求记录；(4) 其他用户已复制的公开分享副本；(5) 保留期限尚未届满的访问日志。",
+            "删除流程与方法：保留期限届满或您删除数据时，我们会从数据库中删除相应记录。受托公司备份中留存的副本会按其删除计划清除。我们不以纸质文件保存信息。",
           ],
         },
         {
@@ -592,22 +760,46 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "为提供服务，我们委托以下公司处理个人信息。您使用相关功能时，信息可能通过加密连接传输到您所在国家或地区以外进行处理，这是提供您所请求的服务所必需的。",
             "Google（Firebase Authentication）：仅在美国处理登录所需的用户 ID、邮箱和姓名，保留至您注销账号。注销后，数据将在 180 天内从生产系统和备份中删除，登录 IP 记录会保留数周。Google（Cloud Firestore）：设置和收藏数据存储在韩国首尔，保留至被删除。",
+            "Google（Firebase Hosting）：在传送应用页面时处理第 1 条所述的访问日志，可能在美国等 Google 设施所在国家或地区处理。",
             "Google（Gemini API，付费服务）：每次使用 AI 功能时发送第 2 条所述内容，并在美国等 Google 数据中心所在国家或地区处理。在付费服务下，Google 不会将发送的内容和响应内容用于改进其产品，并会为检测和防止违反政策以及保障安全而将提示、上下文和输出保留 55 天。",
             "Cloudflare（Workers）：处理请求内容，以及第 1 条所述的 AI 使用次数、用户列表和使用记录。Workers 运行在 Cloudflare 的全球网络上，因此请求可能在包括美国在内的多个国家或地区处理，例如在请求到达地点附近的数据中心，并按第 4 条的期限保留。",
+            "接收方及联系方式：Google LLC（https://support.google.com/policies?p=privpol_privts）、Cloudflare, Inc.（privacyquestions@cloudflare.com）。向境外传输的依据是韩国《个人信息保护法》第 28 条之 8 第 1 款第 3 项（履行合同所需的委托处理和保存）。",
             "如不希望内容发送至 Gemini，请不要使用 AI 功能。登录、存储和服务器处理是服务所必需的，如不希望进行这些处理，您可以停止使用并注销账号。",
           ],
         },
         {
           heading: "6. 您的权利与未成年人隐私",
           paragraphs: [
-            "您可以随时在应用中查看和修改自己的信息，也可以注销账号。如需查阅、更正、删除个人信息或停止处理，请通过以下方式联系我们。",
+            "您可以随时在应用中查看和修改自己的信息，也可以注销账号。如需查阅、更正、删除个人信息、停止处理或撤回同意，请通过以下方式联系我们。您也可以通过代理人提出请求。确认您本人或代理人的身份后，我们会在收到请求之日起 10 天内告知处理结果。",
             "未满 18 周岁者不得使用本服务，我们不会在知情的情况下收集其信息。如发现未满 18 周岁者注册，我们将删除其账号和数据。",
           ],
         },
         {
-          heading: "7. 联系方式",
+          heading: "7. YouTube API 与外部图片",
           paragraphs: [
-            "Oh My Scrap 运营者负责个人信息保护事宜。如对本隐私政策或数据删除有任何疑问，请联系 support@ohmyscrap.app。",
+            "本服务使用 YouTube API 服务。保存 YouTube 链接时，我们的服务器会向 YouTube 发送视频地址或视频 ID 以查询视频信息。我们不会发送您的账号信息，也不会访问您的 YouTube 账号。有关 Google 如何处理信息，请参阅 Google 隐私权政策（https://policies.google.com/privacy）。",
+            "缩略图和网站图标会从原始网站、YouTube、GitHub 等外部服务器直接加载到您的设备。此时，外部服务器会收到您的 IP 地址、浏览器信息和应用的网址，并可能使用 Cookie。查看公开分享页面的人也同样适用。",
+          ],
+        },
+        {
+          heading: "8. 设备上存储的信息与 Cookie",
+          paragraphs: [
+            "为了快速打开和离线使用，浏览器或应用的存储空间会保存收藏等数据的副本、登录状态、语言和显示设置，以及正在处理的分享内容。退出登录或删除账号时，会清除收藏副本和登录状态，语言和显示设置可能会保留。",
+            "我们不使用用于广告或访客跟踪的 Cookie，但您登录时 Google 可能会使用 Cookie。您可以在浏览器设置中阻止存储或清除已存储的信息，但这可能导致无法登录或部分功能无法使用。",
+          ],
+        },
+        {
+          heading: "9. 安全保障措施",
+          paragraphs: [
+            "我们使用加密连接（HTTPS）传输信息，并限制访问权限，使您的数据仅能由您本人访问。管理功能仅限运营者使用。使用记录采用由用户 ID 转换（哈希）后的值，基于 IP 的请求记录采用由 IP 地址转换后的值，服务器使用的密钥不会包含在应用中。",
+          ],
+        },
+        {
+          heading: "10. 个人信息保护负责人与联系方式",
+          paragraphs: [
+            "个人信息保护负责人：Kim Jinkwang（김진광，Oh My Scrap 的个人运营者）。如对本隐私政策或数据删除有任何疑问，请联系 support@ohmyscrap.app。",
+            "如需在韩国就个人信息侵害进行咨询或解决纠纷，可联系个人信息纠纷调解委员会（1833-6972，https://www.kopico.go.kr）或个人信息侵害举报中心（118，https://privacy.kisa.or.kr）。",
+            "变更本政策时，我们会在生效前通过应用或网站公布变更内容和生效日期。",
           ],
         },
       ],

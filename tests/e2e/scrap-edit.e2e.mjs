@@ -283,6 +283,8 @@ for (const { name, options } of viewports) {
       await boxes.nth(0).check();
       assert.equal(await submit.isDisabled(), true);
       await boxes.nth(1).check();
+      assert.equal(await submit.isDisabled(), true);
+      await boxes.nth(2).check();
       await shot("1-gate");
       await submit.click();
       await profileButton.waitFor();

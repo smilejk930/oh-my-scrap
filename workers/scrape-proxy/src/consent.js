@@ -1,5 +1,5 @@
 /** 웹 앱 `src/services/consent.js`의 `TERMS_VERSION`, `firestore.rules`의 `requiredTermsVersion`과 같아야 합니다. */
-export const REQUIRED_TERMS_VERSION = "2026-12-19";
+export const REQUIRED_TERMS_VERSION = "2026-12-20";
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX = 500;

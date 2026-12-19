@@ -5454,6 +5454,13 @@ input:focus {
   color: var(--text-secondary);
 }
 
+.legal-doc-section a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
 .legal-doc-section p:last-child {
   margin-bottom: 0;
 }
