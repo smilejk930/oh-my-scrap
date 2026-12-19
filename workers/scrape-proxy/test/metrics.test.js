@@ -615,3 +615,59 @@ test("8. buildMetricsSummary handles 6 ranges, empty DB, weekly rollup, full-sca
     assert.equal(recentOnly.cohorts.summary.any.w12Avg, null);
   }
 });
+
+test("9. signup -> first save is counted once per user on the signup day, in any arrival order", () => {
+  const { sql, transactionSync } = createSqliteTestHarness();
+  ensureMetricsSchema({ sql, transactionSync });
+  const signupTime = Date.UTC(2026, 11, 7, 12, 0, 0);
+  const record = (hash, eventName, offsetMs, outcome = "ok") =>
+    recordMetricsBatch({
+      sql,
+      now: signupTime + offsetMs,
+      rawEvents: [{ eventName, outcome, uidHash: makeHash(hash) }],
+    });
+  const HOUR = 60 * 60 * 1000;
+
+  // 첫날 저장. 재시도로 온 중복 가입, 실패한 저장, 두 번째 저장은 세지 않습니다.
+  record("a1", "signup_completed", 0);
+  record("a1", "signup_completed", 1000);
+  record("a1", "scrap_ingest", HOUR, "error");
+  record("a1", "scrap_ingest", 23 * HOUR, "skip_ai");
+  record("a1", "scrap_ingest", 3 * DAY_MS);
+  // 저장 기록이 가입 기록보다 먼저 도착
+  record("b2", "scrap_added_manual", 0);
+  record("b2", "signup_completed", 1000);
+  // 3일 뒤, 8일 뒤, 저장 없음
+  record("c3", "signup_completed", 0);
+  record("c3", "scrap_ingest", 3 * DAY_MS);
+  record("d4", "signup_completed", 0);
+  record("d4", "scrap_ingest", 8 * DAY_MS);
+  record("e5", "signup_completed", 0);
+  // 지표 도입 전 가입자는 가입 기록이 없으므로 제외
+  record("f6", "scrap_ingest", 0);
+
+  const now = signupTime + 8 * DAY_MS;
+  const expected = { signups: 5, firstSaves: { d0: 2, d1_6: 1, d7_plus: 1 }, firstDayRatePct: 40 };
+  assert.deepEqual(buildMetricsSummary({ sql, daysParam: 14, now }).activation, expected);
+  // 첫 저장은 가입한 날에 더하므로, 가입일이 빠진 기간에는 나타나지 않습니다.
+  assert.deepEqual(buildMetricsSummary({ sql, daysParam: 7, now }).activation, {
+    signups: 0,
+    firstSaves: { d0: 0, d1_6: 0, d7_plus: 0 },
+    firstDayRatePct: null,
+  });
+
+  wipeUserMetrics(sql, makeHash("a1"));
+  assert.deepEqual(buildMetricsSummary({ sql, daysParam: 14, now }).activation, expected);
+});
+
+test("10. activation columns are added to an existing cohort table without losing rows", () => {
+  const { sql, transactionSync } = createSqliteTestHarness();
+  ensureMetricsSchema({ sql, transactionSync });
+  sql.exec("ALTER TABLE metric_user_cohort DROP COLUMN signup_at");
+  sql.exec("ALTER TABLE metric_user_cohort DROP COLUMN first_save_at");
+  applyCohortActivity(sql, makeHash("a1"), "2026-12-07");
+  ensureMetricsSchema({ sql, transactionSync });
+  assert.deepEqual(sql.exec("SELECT signup_at, first_save_at FROM metric_user_cohort").toArray(), [
+    { signup_at: 0, first_save_at: 0 },
+  ]);
+});

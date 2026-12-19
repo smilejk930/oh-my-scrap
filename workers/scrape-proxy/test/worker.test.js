@@ -895,6 +895,7 @@ workerTest("consent: every feature is blocked until the current terms are accept
     ["POST", "/spaces/classify"],
     ["POST", "/spaces/synthesize"],
     ["POST", "/telemetry/events"],
+    ["POST", "/ai-reports"],
   ];
   // 문서 없음(신규), 동의 기록 없음(기존), 이전 버전 동의
   for (const version of [null, "", "2026-01-01"]) {
@@ -926,4 +927,41 @@ workerTest("consent: a failed check blocks, an accepted one is remembered until 
   h.termsVersion = () => null;
   await h.request("u1", "DELETE", "/account/quota");
   assert.equal((await h.request("u1", "GET", "/quota")).status, 403);
+});
+
+// ---------- AI 결과 신고
+
+workerTest("AI reports: saved for admins only, handled, limited and wiped with the account", { ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  const report = { surface: "chat", reason: "offensive", content: " bad answer ", note: "why" };
+  const send = (uid, body) => h.request(uid, "POST", "/ai-reports", body);
+
+  assert.equal((await send("u1", report)).status, 201);
+  assert.equal((await send("u2", { ...report, content: "x".repeat(5000), note: 1 })).status, 201);
+  for (const bad of [{ surface: "x" }, { reason: "x" }, { content: " " }, { content: {} }]) {
+    assert.equal((await send("u1", { ...report, ...bad })).status, 400);
+  }
+  assert.equal((await h.request("u1", "GET", "/ai-reports")).status, 405);
+  assert.equal((await h.request("u1", "GET", "/admin/ai-reports")).status, 403);
+  assert.equal((await h.request("u1", "DELETE", "/admin/ai-reports?id=x")).status, 403);
+
+  const { body } = await h.request("boss", "GET", "/admin/ai-reports");
+  assert.equal(body.total, 2);
+  const mine = body.reports.find((item) => item.content === "bad answer");
+  assert.equal(mine.note, "why");
+  // 신고자를 알 수 있는 값은 내보내지 않습니다.
+  assert.deepEqual(Object.keys(mine).sort(), ["content", "createdAt", "id", "note", "reason", "surface"]);
+  assert.equal(body.reports.find((item) => item.id !== mine.id).content.length, 4000);
+
+  const handled = await h.request("boss", "DELETE", `/admin/ai-reports?id=${mine.id}`);
+  assert.equal(handled.body.total, 1);
+
+  await h.request("u2", "DELETE", "/account/quota");
+  assert.equal((await h.request("boss", "GET", "/admin/ai-reports")).body.total, 0);
+
+  for (let i = 0; i < 20; i += 1) assert.equal((await send("u3", report)).status, 201);
+  const limited = await send("u3", report);
+  assert.deepEqual([limited.status, limited.body.code], [429, "REPORT_LIMIT"]);
+
+  h.env.QUOTA_GUARD.record("metrics:global").db.exec("UPDATE ai_reports SET created_at = created_at - 91 * 86400000");
+  assert.equal((await h.request("boss", "GET", "/admin/ai-reports")).body.total, 0);
 });

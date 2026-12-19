@@ -41,6 +41,7 @@ export const ALLOWED_CLIENT_METRIC_EVENTS = new Set([
   "share_refreshed",
   "share_revoked",
   "public_share_cloned",
+  "signup_completed",
 ]);
 
 export const ALLOWED_PUBLIC_METRIC_EVENTS = new Set(["public_share_viewed"]);
@@ -75,6 +76,22 @@ export const buildAccountDeletionEvents = (body) => {
       : []),
   ];
 };
+
+/**
+ * 가입 → 첫 저장 전환 집계용 내부 이벤트. 저장한 날이 아니라 **가입한 날**에 더해 가입자 수와 바로 나눌 수 있습니다.
+ * 클라이언트가 보낼 수 없도록 허용 목록에는 넣지 않습니다.
+ */
+const FIRST_SAVE_EVENT = "signup_first_save";
+const FIRST_SAVE_BUCKETS = ["d0", "d1_6", "d7_plus"];
+
+export const getFirstSaveBucket = (elapsedMs) => {
+  if (elapsedMs < DAY_MS) return "d0";
+  return elapsedMs < 7 * DAY_MS ? "d1_6" : "d7_plus";
+};
+
+const isSaveEvent = (eventName, outcome) =>
+  (eventName === "scrap_ingest" || eventName === "scrap_added_manual") &&
+  (outcome === "ok" || outcome === "skip_ai");
 
 export const ALLOWED_METRIC_EVENTS = new Set([
   ...Object.values(ACCOUNT_DELETION_EVENTS),
@@ -533,7 +550,9 @@ export const ensureMetricsSchema = ({ sql, transactionSync }) => {
       last_month_offset INTEGER NOT NULL DEFAULT -1,
       core_cohort_day TEXT NOT NULL DEFAULT '',
       last_core_week_offset INTEGER NOT NULL DEFAULT -1,
-      last_core_month_offset INTEGER NOT NULL DEFAULT -1
+      last_core_month_offset INTEGER NOT NULL DEFAULT -1,
+      signup_at INTEGER NOT NULL DEFAULT 0,
+      first_save_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_metric_user_cohort_seen ON metric_user_cohort (last_seen_day);
   `);
@@ -549,6 +568,11 @@ export const ensureMetricsSchema = ({ sql, transactionSync }) => {
   }
   if (!userCohortCols.has("last_core_month_offset")) {
     sql.exec("ALTER TABLE metric_user_cohort ADD COLUMN last_core_month_offset INTEGER NOT NULL DEFAULT -1");
+  }
+  for (const column of ["signup_at", "first_save_at"]) {
+    if (!userCohortCols.has(column)) {
+      sql.exec(`ALTER TABLE metric_user_cohort ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
+    }
   }
 
   const retentionCols = sql.exec("PRAGMA table_info(metric_cohort_retention)").toArray();
@@ -800,6 +824,43 @@ export const pruneExpiredMetrics = (sql, now = Date.now()) => {
   sql.exec("DELETE FROM metric_user_cohort WHERE last_seen_day < ?", cohortUserCutoff);
 };
 
+const readActivationTimes = (sql, uidHash) => {
+  const row = sql
+    .exec("SELECT signup_at, first_save_at FROM metric_user_cohort WHERE uid_hash = ?", uidHash)
+    .toArray()[0];
+  return { signupAt: Number(row?.signup_at) || 0, firstSaveAt: Number(row?.first_save_at) || 0 };
+};
+
+/**
+ * 가입 시각과 첫 저장 시각을 남기고, 둘이 처음 갖춰진 순간 한 번만 집계합니다.
+ * 저장 기록이 가입 기록보다 먼저 도착해도 결과가 같습니다.
+ */
+const applyActivation = (sql, uidHash, now, { isSignup, isSave }) => {
+  const prev = readActivationTimes(sql, uidHash);
+  const signupAt = prev.signupAt || (isSignup ? now : 0);
+  const firstSaveAt = prev.firstSaveAt || (isSave ? now : 0);
+  if (signupAt === prev.signupAt && firstSaveAt === prev.firstSaveAt) return;
+
+  sql.exec(
+    "UPDATE metric_user_cohort SET signup_at = ?, first_save_at = ? WHERE uid_hash = ?",
+    signupAt,
+    firstSaveAt,
+    uidHash
+  );
+  if (!signupAt || !firstSaveAt) return;
+  sql.exec(
+    `INSERT INTO metric_daily_totals (day_key, event_name, sub_key, outcome, count, total_latency_ms, updated_at)
+     VALUES (?, ?, ?, 'ok', 1, 0, ?)
+     ON CONFLICT(day_key, event_name, sub_key, outcome) DO UPDATE SET
+       count = metric_daily_totals.count + 1,
+       updated_at = excluded.updated_at`,
+    getUtcDateOffsetKey(signupAt, 0),
+    FIRST_SAVE_EVENT,
+    getFirstSaveBucket(firstSaveAt - signupAt),
+    now
+  );
+};
+
 export const recordMetricsBatch = ({ sql, rawEvents = [], now = Date.now() }) => {
   const dayKey = getUtcDateOffsetKey(now, 0);
   const cohortTouched = new Map();
@@ -816,6 +877,15 @@ export const recordMetricsBatch = ({ sql, rawEvents = [], now = Date.now() }) =>
       Number.isFinite(rawLatency) && rawLatency > 0 ? Math.min(300000, Math.round(rawLatency)) : 0;
     const uidHash = typeof ev?.uidHash === "string" ? ev.uidHash.trim() : "";
     const plan = ALLOWED_PLANS.has(ev?.plan) ? ev.plan : "free";
+    const isSignup = eventName === "signup_completed" && outcome === "ok";
+
+    // 전송 재시도로 같은 가입이 두 번 와도 한 번만 셉니다.
+    if (
+      eventName === "signup_completed" &&
+      (!isSignup || !UID_HASH_REGEX.test(uidHash) || readActivationTimes(sql, uidHash).signupAt)
+    ) {
+      continue;
+    }
 
     sql.exec(
       `INSERT INTO metric_daily_totals (day_key, event_name, sub_key, outcome, count, total_latency_ms, updated_at)
@@ -860,6 +930,9 @@ export const recordMetricsBatch = ({ sql, rawEvents = [], now = Date.now() }) =>
           cohortTouched.set(uidHash, state);
         }
       }
+
+      const isSave = isSaveEvent(eventName, outcome);
+      if (isSignup || isSave) applyActivation(sql, uidHash, now, { isSignup, isSave });
     }
 
     recorded += 1;
@@ -1250,6 +1323,31 @@ const queryAccountDeletions = (sql, { sinceDayKey, untilDayKey }) => {
     byTenure: countBySubKey(ACCOUNT_DELETION_EVENTS.tenure, ACCOUNT_DELETION_TENURES),
     byPlan: countBySubKey(ACCOUNT_DELETION_EVENTS.plan, [...ALLOWED_PLANS]),
     byReason: countBySubKey(ACCOUNT_DELETION_EVENTS.reason, ACCOUNT_DELETION_REASONS),
+  };
+};
+
+const queryActivation = (sql, { sinceDayKey, untilDayKey }) => {
+  const rows = sql
+    .exec(
+      `SELECT event_name, sub_key, SUM(count) AS cnt
+       FROM metric_daily_totals
+       WHERE day_key >= ? AND day_key <= ? AND event_name IN ('signup_completed', ?)
+       GROUP BY event_name, sub_key`,
+      sinceDayKey,
+      untilDayKey,
+      FIRST_SAVE_EVENT
+    )
+    .toArray();
+  let signups = 0;
+  const firstSaves = Object.fromEntries(FIRST_SAVE_BUCKETS.map((key) => [key, 0]));
+  for (const row of rows) {
+    if (row.event_name === FIRST_SAVE_EVENT) firstSaves[row.sub_key] = Number(row.cnt) || 0;
+    else signups += Number(row.cnt) || 0;
+  }
+  return {
+    signups,
+    firstSaves,
+    firstDayRatePct: signups > 0 ? round1((firstSaves.d0 / signups) * 100) : null,
   };
 };
 
@@ -1723,6 +1821,7 @@ export const buildMetricsSummary = ({
     topSubKeys: core.topSubKeys,
     synthesizeDistribution: core.synthesizeDistribution,
     quotaExceededByType: core.quotaExceededByType,
+    activation: queryActivation(sql, win),
     accountDeletions: queryAccountDeletions(sql, win),
     dailySeries,
     cohorts,

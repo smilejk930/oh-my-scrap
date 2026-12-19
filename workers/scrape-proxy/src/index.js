@@ -29,6 +29,15 @@ import {
 } from "./compliance.js";
 import { checkTermsConsent, forgetConsent } from "./consent.js";
 import {
+  addAiReport,
+  deleteAiReport,
+  ensureAiReportsSchema,
+  listAiReports,
+  normalizeAiReport,
+  pruneAiReports,
+  wipeUserAiReports,
+} from "./aiReports.js";
+import {
   buildAccountDeletionEvents,
   ALLOWED_PLANS,
   SHARE_ID_REGEX,
@@ -1296,6 +1305,7 @@ export class QuotaGuard extends DurableObject {
       sql: this.sql,
       transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
     });
+    ensureAiReportsSchema(this.sql);
   }
 
   async ensureCohortsBackfilled() {
@@ -2037,6 +2047,7 @@ export class QuotaGuard extends DurableObject {
 
       if (now - this.lastMetricPruneMs > 3600000) {
         pruneExpiredMetrics(this.sql, now);
+        pruneAiReports(this.sql, now);
         this.lastMetricPruneMs = now;
       }
 
@@ -2047,7 +2058,20 @@ export class QuotaGuard extends DurableObject {
     if (reqUrl.pathname === "/metrics/wipe-user" && request.method === "DELETE") {
       const uidHash = (reqUrl.searchParams.get("uidHash") || "").trim();
       wipeUserMetrics(this.sql, uidHash);
+      wipeUserAiReports(this.sql, uidHash);
       return jsonResponse({ ok: true }, 200);
+    }
+
+    if (reqUrl.pathname === "/ai-reports") {
+      pruneAiReports(this.sql, now);
+      if (request.method === "POST") {
+        const result = addAiReport(this.sql, await request.json(), now);
+        return jsonResponse({ result }, 200);
+      }
+      if (request.method === "DELETE") {
+        deleteAiReport(this.sql, reqUrl.searchParams.get("id") || "");
+      }
+      return jsonResponse(listAiReports(this.sql), 200);
     }
 
     if (reqUrl.pathname === "/metrics/summary" && request.method === "GET") {
@@ -4104,6 +4128,39 @@ const handleAccountDeleted = async (request, env, corsHeaders, authResult, ctx) 
   return jsonResponse({ ok: true }, 202, corsHeaders);
 };
 
+const callAiReports = async (env, init, query = "") => {
+  const res = await getQuotaStub(env, "metrics:global").fetch(
+    `https://quota-guard.internal/ai-reports${query}`,
+    { ...init, signal: AbortSignal.timeout(5000) }
+  );
+  if (!res.ok) throw new Error(`AI report storage failed: HTTP ${res.status}`);
+  return res.json();
+};
+
+/**
+ * 사용자가 신고한 AI 결과를 저장합니다 (POST /ai-reports).
+ */
+const handleAiReport = async (request, env, corsHeaders, authResult) => {
+  const report = normalizeAiReport(await request.json().catch(() => null));
+  if (!report) {
+    return jsonResponse({ error: "Invalid report", code: "INVALID_REPORT" }, 400, corsHeaders);
+  }
+  try {
+    const { result } = await callAiReports(env, {
+      method: "POST",
+      body: JSON.stringify({ uidHash: await hashMetricUid(authResult.uid, env), report }),
+    });
+    if (result === "limited") {
+      return jsonResponse({ error: "Too many reports today", code: "REPORT_LIMIT" }, 429, corsHeaders);
+    }
+    if (result !== "saved") throw new Error("AI report was not saved");
+    return jsonResponse({ ok: true }, 201, corsHeaders);
+  } catch (err) {
+    logWorkerEvent("error", "ai_report_error", { message: err?.name || "Error" });
+    return jsonResponse({ error: "Failed to save the report" }, 503, corsHeaders);
+  }
+};
+
 /**
  * 비인증 공개 공유 페이지(/s/:shareId) 열람 비콘 수신 핸들러 (POST /telemetry/public)
  */
@@ -5129,6 +5186,23 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
       return jsonResponse(summary, 200, corsHeaders);
     } catch (error) {
       return jsonResponse({ error: error.message || "Failed to load admin metrics" }, 500, corsHeaders);
+    }
+  }
+
+  if (reqUrl.pathname === "/admin/ai-reports") {
+    if (request.method !== "GET" && request.method !== "DELETE") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+    }
+    try {
+      const id = reqUrl.searchParams.get("id") || "";
+      const list = await callAiReports(
+        env,
+        { method: request.method },
+        `?id=${encodeURIComponent(id)}`
+      );
+      return jsonResponse(list, 200, corsHeaders);
+    } catch (error) {
+      return jsonResponse({ error: error.message || "Failed to load reports" }, 500, corsHeaders);
     }
   }
 
@@ -6618,6 +6692,13 @@ export default {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
       return handleScrapChat(request, env, corsHeaders, authResult, ctx, receivedAt);
+    }
+
+    if (reqUrl.pathname === "/ai-reports") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+      }
+      return handleAiReport(request, env, corsHeaders, authResult);
     }
 
     if (reqUrl.pathname === "/telemetry/events") {
