@@ -7,14 +7,21 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Google Play 업로드 키. 저장소 밖에 한 번만 두고 모든 워크트리가 함께 씁니다. 없으면 release는 서명되지 않습니다.
+def uploadKeyFile = new File(System.getProperty('user.home'), '.config/oh-my-scrap/keystore.properties')
+def uploadKey = new Properties()
+if (uploadKeyFile.exists()) {
+    uploadKeyFile.withInputStream { uploadKey.load(it) }
+}
+
 android {
     namespace = "app.ohmyscrap"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "app.ohmyscrap"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 6
-        versionName "1.0.5"
+        versionCode 7
+        versionName "1.0.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +29,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (uploadKeyFile.exists()) {
+            upload {
+                storeFile new File(uploadKeyFile.parentFile, uploadKey.getProperty('storeFile'))
+                storePassword uploadKey.getProperty('storePassword')
+                keyAlias uploadKey.getProperty('keyAlias')
+                keyPassword uploadKey.getProperty('storePassword')
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.findByName('upload')
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

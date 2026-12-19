@@ -150,7 +150,7 @@ node scripts/deploy.mjs --android -f     # main에서 빌드 후 테스터에게
 - **순서**: 원격 배포 전에 APK를 빌드해 버전과 서명(Firebase에 등록된 SHA-1)을 확인하고, Workers·Firebase 배포가 성공한 뒤 마지막에 전달합니다.
 - **버전 보호**: 이미 전달한 `versionCode`면 원격 배포 전에 중단합니다. 기록은 `main` 워크트리의 `.firebase/deploy-state.json`에 남습니다.
 - **준비물**: JDK 21, Android SDK, Node 24 이상(`~/.local/opt/{jdk-21,android-sdk,node-24}` 우선, 없으면 `JAVA_HOME`·`ANDROID_HOME`·현재 Node), `android/app/google-services.json`, `.env`의 `ANDROID_TESTERS=이메일[,이메일]`. ARM Linux는 `~/.local/opt/x86-compat/wrap/aapt2`(x86 `aapt2`를 `qemu`로 실행하는 래퍼)도 필요합니다.
-- **서명**: 테스트용 디버그 키를 사용합니다. Google Play 업로드는 지원하지 않습니다.
+- **서명**: 테스트용 디버그 키를 사용합니다. Google Play용 AAB는 `npm run android:bundle`(`android-bundle.mjs`)로 따로 만들며, 업로드는 Play Console에서 직접 합니다. 업로드 키는 [android/README.md](../android/README.md)를 참고하세요.
 
 ---
 

@@ -20,6 +20,17 @@ npm run android:open   # Android Studio에서 열기
 
 `/ship-deploy -fpa` 또는 `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`로 APK를 빌드해 Firebase App Distribution에 올립니다. 준비물과 동작은 [scripts/README.md](../scripts/README.md)를 참고하세요.
 
+## Google Play 업로드용 번들
+
+```powershell
+npm run android:bundle   # android/app/build/outputs/bundle/release/app-release.aab
+```
+
+- 버전을 올려 커밋한 뒤 `main`에서 실행하고, 만들어진 AAB를 Play Console에 직접 올립니다. 한 번 올린 `versionCode`는 다시 쓸 수 없습니다.
+- 업로드 키는 저장소 밖 `~/.config/oh-my-scrap/`의 `upload-keystore.jks`와 `keystore.properties`(`storeFile`, `storePassword`, `keyAlias`)입니다. Git에 올리지 말고 따로 백업하세요. 키가 없으면 release 빌드는 서명되지 않습니다.
+- Play에서 설치한 앱은 Google의 앱 서명 키로 다시 서명됩니다. Play Console에 표시되는 그 키의 SHA-1도 Firebase에 등록해야 Google 로그인이 됩니다.
+- App Distribution으로 받은 앱은 서명이 달라 Play 버전으로 업데이트되지 않습니다. 먼저 삭제해야 합니다.
+
 ## 구성과 불변식
 - 패키지 이름은 `app.ohmyscrap`입니다. Google Play에 한 번 올리면 바꿀 수 없습니다.
 - WebView 주소는 `https://app.ohmyscrap.app`(`capacitor.config.json`의 `server.hostname`)입니다. 실제 접속하는 사이트가 아니며, Worker의 `ALLOWED_ORIGINS`에 같은 값이 있어야 합니다. 출시 후 바꾸면 사용자의 로그인과 로컬 데이터가 초기화됩니다.
