@@ -1,16 +1,17 @@
 ---
 name: ship-deploy
-description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. -a 옵션으로 Android 앱 빌드와 테스터 전달까지 포함한다. ship-deploy, /ship-deploy, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
+description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. -a 옵션으로 Android 앱 빌드와 테스터 전달까지, -t 옵션으로 할 일 문서(todo-list) 현행화와 워크트리 전파까지 포함한다. ship-deploy, /ship-deploy, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
 ---
 
 # 일괄 출하 파이프라인 (`ship-deploy`: Commit → Sync Branches → Deploy)
 
 로컬 변경사항 커밋부터 브랜치 수렴 동기화(`main`), 사전 검증 및 운영 배포까지 3단계를 순서대로 안전하게 연결해 실행하는 프로젝트 로컬 오케스트레이션 스킬입니다.
 
-> **정본(Single Source of Truth) 원칙**: 각 단계의 세부 규칙과 명령은 아래 3개 하위 스킬을 정본으로 따릅니다. 실행 전 해당 `SKILL.md`를 반드시 준수하세요.
+> **정본(Single Source of Truth) 원칙**: 각 단계의 세부 규칙과 명령은 아래 하위 스킬을 정본으로 따릅니다. 실행 전 해당 `SKILL.md`를 반드시 준수하세요.
 > - **Stage 1 (커밋)**: `~/.agents/skills/git-commit/SKILL.md`
 > - **Stage 2 (브랜치 동기화)**: `~/.agents/skills/sync-branches/SKILL.md`
 > - **Stage 3 (운영 배포)**: [../deploy/SKILL.md](../deploy/SKILL.md)
+> - **Stage 4 (할 일 문서, `-t` 지정 시)**: [../sync-todo/SKILL.md](../sync-todo/SKILL.md)
 >
 > **Windows PowerShell 규칙**: 여러 명령어를 한 줄로 연결할 때는 반드시 세미콜론(`;`)을 사용합니다.
 
@@ -20,9 +21,10 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 
 | 짧은 옵션 | 긴 옵션 | 하는 일 |
 | --- | --- | --- |
-| `-f` (`-y`) | `--yes` | 확인 질문 없이 3단계를 끝까지 실행 |
+| `-f` (`-y`) | `--yes` | 확인 질문 없이 끝까지 실행 |
 | `-p` | `--push` | 동기화한 브랜치 중 원격에 같은 이름이 있는 것을 모두 push |
 | `-a` | `--android` | 앱 버전을 올리고 빌드해 테스터에게 전달 (앱에 담기는 변경이 있을 때만) |
+| `-t` | `--todo` | 배포까지 끝난 뒤 `docs/private/todo-list`를 현행화하고 `main`과 모든 워크트리에 전파 |
 | `-n` | `--dry-run` | 아무것도 바꾸지 않고 예정 작업만 표시 |
 
 - **함께 쓰기**: 붙여 쓰거나(`/ship-deploy -fpa`) 띄어 써도(`/ship-deploy -f -p -a`) 같으며 순서는 상관없습니다. `-n`이 포함되면 다른 옵션과 관계없이 드라이런만 합니다.
@@ -34,6 +36,7 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 | `/ship-deploy -f` | 위와 같지만 질문 없이 실행 (push·앱 배포 없음) |
 | `/ship-deploy -fp` | 추가로 GitHub에 push |
 | `/ship-deploy -fpa` | 추가로 앱까지 빌드해 테스터에게 전달 |
+| `/ship-deploy -fpat` | 추가로 할 일 문서를 현행화해 모든 워크트리에 전파 |
 | `/ship-deploy -npa` | `-fpa`를 실행하면 무엇이 되는지 미리보기 |
 
 ---
@@ -118,8 +121,8 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
      ```powershell
      node scripts/deploy.mjs <전달 옵션> --dry-run
      ```
-   - **드라이런 모드 (`-n`)**라면 3단계 드라이런 결과를 종합 보고하고 종료합니다.
-   - **변경 대상이 없는 경우**(`--all`이나 개별 타겟 플래그 미지정 시): Stage 1·2 완료 + `Skipped (마지막 배포 이후 변경된 타겟 없음)`으로 정상 종료합니다.
+   - **드라이런 모드 (`-n`)**라면 3단계 드라이런 결과를 종합 보고하고 종료합니다(`-t`가 있으면 Stage 4 드라이런까지 포함).
+   - **변경 대상이 없는 경우**(`--all`이나 개별 타겟 플래그 미지정 시): Stage 1·2 완료 + `Skipped (마지막 배포 이후 변경된 타겟 없음)`으로 정상 종료합니다(`-t`가 있으면 Stage 4 실행 후 종료).
 3. **배포 실행**:
    - **기본 모드**: `deploy` 스킬 형식대로 브랜치·배포 대상·의존성 동기화·사전 검증 예정 내역을 제시하고 `ask_question`(단일 선택)으로 승인을 받은 뒤 `node scripts/deploy.mjs <전달 옵션> -f`를 실행합니다.
    - **자동 모드 (`-f` / `-y`)**: 확인 질문 없이 `node scripts/deploy.mjs <전달 옵션> -f`를 즉시 실행합니다(`--check` 전용 지정 시 `-f` 불필요).
@@ -132,13 +135,26 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 
 ---
 
+### Stage 4: 할 일 문서 현행화 · 전파 (`sync-todo`, `-t` / `--todo` 지정 시에만)
+
+배포 결과를 문서에 담아야 하므로 Stage 3이 성공하거나 `Skipped`된 뒤에 실행합니다. 대상은 Git 무시 폴더라 커밋이나 재배포가 필요하지 않습니다.
+
+1. 처음 작업하던 워크트리에서 `sync-todo` 스킬을 실행합니다.
+   - **기본 모드**: 현행화 내용을 제시하고 승인받은 뒤 수정·전파합니다.
+   - **자동 모드 (`-f` / `-y`)**: `sync-todo -f`로 실행합니다.
+   - **드라이런 모드 (`-n`)**: `sync-todo -n`으로 고칠 내용과 전파 예정 작업만 보고합니다.
+2. 실패하거나 사용자 확인이 필요한 충돌이 있으면 앞 단계의 배포는 성공으로 보고하고, 이어서 실행할 `/sync-todo`를 안내합니다.
+
+---
+
 ## 3. 옵션 전달 규칙
 
 | 구분 | 지원 옵션 | 전달 대상 |
 | --- | --- | --- |
-| **파이프라인 공통** | `-f`, `-y`, `--yes` | Stage 1(`-f`) · Stage 2(`-y`) · Stage 3(`-f`) 모두 자동 승인 |
+| **파이프라인 공통** | `-f`, `-y`, `--yes` | Stage 1(`-f`) · Stage 2(`-y`) · Stage 3(`-f`) · Stage 4(`-f`) 모두 자동 승인 |
 | **시뮬레이션** | `-n`, `--dry-run` | 3단계 모두 드라이런만 수행 (커밋·병합·배포 미실행) |
 | **앱 배포** | `-a`, `--android` | Stage 1 `deploy.mjs --bump-android` · Stage 3 `deploy.mjs --android` |
+| **할 일 문서** | `-t`, `--todo` | Stage 4 `sync-todo` 스킬 실행 (하위 스크립트에는 전달하지 않음) |
 | **브랜치 동기화** | `-p`, `--push`, `--rebase`, `--no-ff`, `--no-pull`, `--fetch`, `--down-only` | Stage 2 `sync-branches.mjs`로 전달 |
 | **배포 제어** | `--all`, `--firebase`, `--workers`, `--hosting`, `--firestore`, `--rules`, `--indexes`, `--preview [채널]`, `--expires <기간>`, `--check`, `--no-install`, `--no-health-check` | Stage 3 `scripts/deploy.mjs`로 전달 |
 
@@ -148,7 +164,7 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 
 1. **Fail-Fast**: 앞 단계의 실패·사용자 취소·충돌 발생 시 후속 단계는 절대 실행하지 않습니다.
 2. **보호 플래그 임의 추가 금지**: `-f`/`-y` 자동 모드라도 `--allow-branch`, `--allow-dirty`, `--no-abort`는 사용자가 명시적으로 요청하지 않는 한 절대 추가하지 않습니다.
-3. **원격 푸시·앱 전달 보수성**: `-a`가 명시되지 않으면 앱 버전을 올리거나 테스터에게 전달하지 않습니다. `--push`가 명시되지 않으면 `sync-branches`에서 임의로 `git push`를 수행하지 않습니다.
+3. **원격 푸시·앱 전달 보수성**: `-a`가 명시되지 않으면 앱 버전을 올리거나 테스터에게 전달하지 않습니다. `--push`가 명시되지 않으면 `sync-branches`에서 임의로 `git push`를 수행하지 않습니다. `-t`가 명시되지 않으면 할 일 문서를 수정하거나 전파하지 않습니다.
 4. **AI 트레일러 금지**: 커밋 메시지에 `Co-Authored-By` 등 AI 공동 작성자 표기를 넣지 않습니다.
 
 ---
@@ -162,4 +178,5 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 - **Stage 2 (브랜치 동기화)**: 동기화된 브랜치 목록, 최종 `main` HEAD, 원격 푸시 여부
 - **Stage 3 (운영 배포)**: 배포 대상, 서비스/API URL 및 헬스체크 결과(또는 `Skipped: 변경 타겟 없음`)
 - **Android 앱**: 전달한 버전과 설치 링크, 또는 `재빌드 필요(-a 미지정)` / `변경 없음`
-- **중단 시(해당하는 경우)**: 실패한 단계, 원인, 현재 Git/워크트리 상태, 수동 조치 후 이어서 실행할 단일 스킬(`/sync-branches` 또는 `/deploy`) 안내
+- **할 일 문서 (`-t` 지정 시)**: 바뀐 문서, 전파된 워크트리, 확인이 필요해 남겨둔 항목
+- **중단 시(해당하는 경우)**: 실패한 단계, 원인, 현재 Git/워크트리 상태, 수동 조치 후 이어서 실행할 단일 스킬(`/sync-branches`, `/deploy` 또는 `/sync-todo`) 안내

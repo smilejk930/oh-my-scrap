@@ -28,7 +28,8 @@
 - [android/README.md](./android/README.md) — Capacitor 9 Android 프로젝트 준비물·실행·불변식
 - [workers/scrape-proxy/README.md](./workers/scrape-proxy/README.md) — Cloudflare Workers 엔드포인트, 보안·SSRF·인코딩·AI 모델 폴백 정책
 - `.agents/skills/deploy/SKILL.md` — 통합 운영 배포(`npm run deploy` / `scripts/deploy.mjs`) 사전 검증 및 승인 절차
-- `.agents/skills/ship-deploy/SKILL.md` — 커밋(`git-commit`) → 브랜치 동기화(`sync-branches`) → 운영 배포(`deploy`) 3단계 원샷 파이프라인 절차(`-f` 자동 실행, `-p` push, `-a` Android 앱 배포, `-fpa`처럼 묶어 쓰기 지원)
+- `.agents/skills/ship-deploy/SKILL.md` — 커밋(`git-commit`) → 브랜치 동기화(`sync-branches`) → 운영 배포(`deploy`) 3단계 원샷 파이프라인 절차(`-f` 자동 실행, `-p` push, `-a` Android 앱 배포, `-t` 할 일 문서 현행화·전파, `-fpat`처럼 묶어 쓰기 지원)
+- `.agents/skills/sync-todo/SKILL.md` — `docs/private/todo-list`(Git 무시) 현행화 및 `main`·전체 워크트리 전파(`scripts/sync-todo.mjs`) 절차
 
 ### 주의할 파일/디렉터리
 - `src/App.css`, `src/assets/*`(`hero.png`, `react.svg`, `vite.svg`)는 미사용 Vite 스캐폴드 파일입니다.

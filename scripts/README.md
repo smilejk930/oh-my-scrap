@@ -213,6 +213,23 @@ node scripts/sync-branches.mjs --down-only --no-pull
 
 ---
 
+## `sync-todo.mjs`
+
+Git으로 전파되지 않는 `docs/private/todo-list`를 `main`과 모든 워크트리에서 같은 내용으로 맞춥니다. 문서 내용을 고치는 절차는 `.agents/skills/sync-todo/SKILL.md`를 따릅니다.
+
+```powershell
+npm run sync-todo:dry                      # 예정 작업 미리보기
+npm run sync-todo                          # 바뀐 파일 전파
+node scripts/sync-todo.mjs --from <브랜치>  # 충돌 파일은 이 브랜치의 내용을 사용
+```
+
+- **전파 기준**: 마지막 동기화 이후 한쪽에서만 추가·수정·삭제된 파일을 나머지에 반영합니다. 기준 상태는 공용 `.git/oms-todo-sync.json`에 기록합니다.
+- **충돌 보호**: 같은 파일이 서로 다르게 바뀌었으면 아무것도 쓰지 않고 종료 코드 `1`로 끝냅니다.
+- **삭제 보호**: 새 워크트리나 폴더가 비어 있는 워크트리는 삭제로 보지 않고 파일을 채웁니다.
+- **백업**: 덮어쓰거나 삭제한 파일은 `.git/oms-todo-backups/<시각>/<브랜치>/`에 남깁니다. 자동으로 정리하지 않습니다.
+
+---
+
 ## `deps-utils.mjs`
 
 `dev.mjs`·`deploy.mjs`·`sync-branches.mjs`가 공통으로 사용하는 의존성 점검 유틸리티입니다.
