@@ -407,6 +407,11 @@ test("Suite #10b: buildMetricsCsv outputs UTF-8 BOM, CRLF, multi-section layout,
   assert.equal(weeklyCsv.startsWith("\uFEFF"), true);
   assert.ok(weeklyCsv.includes("[AccountDeletions]\r\ndimension,key,count\r\ntotal,,3\r\ntenure,d0,2"));
   assert.ok(weeklyCsv.includes("[Activation]\r\nkey,count\r\nsignups,5\r\nfirst_save_d0,2\r\n"));
+  const usageCsv = buildMetricsCsv({
+    aiUsage: [{ task: "ask", model: "m", calls: 2, completed: 1, inputTokens: 900, outputTokens: 60, costUsd: 0.5 }],
+  });
+  assert.ok(usageCsv.includes("[AiUsage]\r\ntask,model,calls,completed,"));
+  assert.ok(usageCsv.includes("\r\nask,m,2,1,0,900,0,0,60,0,0.5\r\n"));
   assert.equal(weeklyCsv.includes("\r\n"), true);
   const lines = weeklyCsv.slice(1).split("\r\n");
 

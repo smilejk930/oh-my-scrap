@@ -3,6 +3,8 @@
  * (Cloudflare Workers 런타임 비의존 — Worker 및 Node 24 node:test 공용)
  */
 
+import { ensureAiUsageSchema, queryAiUsage } from "./aiUsage.js";
+
 export const METRIC_USER_DAILY_RETENTION_DAYS = 90;
 export const METRIC_COHORT_USER_INACTIVE_DAYS = 400;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -516,6 +518,7 @@ export const isCoreValueEvent = (eventName, outcome = "ok") => {
  * metrics:global DO 및 독립 SQLite 테스트용 테이블 스키마 초기화·v1->v2 마이그레이션을 수행합니다.
  */
 export const ensureMetricsSchema = ({ sql, transactionSync }) => {
+  ensureAiUsageSchema(sql);
   sql.exec(`
     CREATE TABLE IF NOT EXISTS policy_config (
       key TEXT PRIMARY KEY,
@@ -1823,6 +1826,7 @@ export const buildMetricsSummary = ({
     quotaExceededByType: core.quotaExceededByType,
     activation: queryActivation(sql, win),
     accountDeletions: queryAccountDeletions(sql, win),
+    aiUsage: queryAiUsage(sql, win),
     dailySeries,
     cohorts,
     health,

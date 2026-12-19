@@ -2283,6 +2283,61 @@ const AdminPage = ({ onBack }) => {
                       })()}
                     </section>
 
+                    {/* AI Token Usage per Task */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <h2>{t("admin.metricsUsageTitle")}</h2>
+                        <p>{t("admin.metricsUsageDesc")}</p>
+                      </div>
+                      {(metricsData.aiUsage || []).length === 0 ? (
+                        <p className="admin-field-default">{t("admin.metricsUsageEmpty")}</p>
+                      ) : (
+                        <div className="admin-metrics-table-wrap">
+                          <table className="admin-metrics-table">
+                            <thead>
+                              <tr>
+                                <th>{t("admin.metricsUsageColTask")}</th>
+                                <th>{t("admin.metricsUsageColCompleted")}</th>
+                                <th>{t("admin.metricsUsageColTimeouts")}</th>
+                                <th>{t("admin.metricsUsageColInput")}</th>
+                                <th>{t("admin.metricsUsageColOutput")}</th>
+                                <th>{t("admin.metricsUsageColCost")}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {metricsData.aiUsage.map((row) => {
+                                const perCompleted = (tokens) =>
+                                  row.completed > 0
+                                    ? Math.round(tokens / row.completed).toLocaleString()
+                                    : "—";
+                                return (
+                                  <tr key={`${row.task}-${row.model}`}>
+                                    <td>
+                                      <div className="admin-metrics-feature-name">
+                                        <span>{t(`admin.metricsUsageTask_${row.task}`)}</span>
+                                        <code>{row.model}</code>
+                                      </div>
+                                    </td>
+                                    <td className="is-mono">
+                                      {row.completed.toLocaleString()} / {row.calls.toLocaleString()}
+                                    </td>
+                                    <td className="is-mono">{row.timeouts.toLocaleString()}</td>
+                                    <td className="is-mono">{perCompleted(row.inputTokens)}</td>
+                                    <td className="is-mono">{perCompleted(row.outputTokens)}</td>
+                                    <td className="is-mono">
+                                      {row.completed > 0 && row.costUsd != null
+                                        ? `$${(row.costUsd / row.completed).toFixed(4)}`
+                                        : "—"}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </section>
+
                     {/* Account Deletions (anonymous totals) */}
                     <section className="admin-card">
                       <div className="admin-card-head">

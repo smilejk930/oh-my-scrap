@@ -883,6 +883,81 @@ workerTest("account deletion is counted once, anonymously, without recreating us
   assert.equal((await h.request("gone", "GET", "/account/deleted")).status, 405);
 });
 
+// ---------- 작업별 AI 토큰 사용량
+
+const USAGE = {
+  usageMetadata: {
+    promptTokenCount: 1000,
+    candidatesTokenCount: 50,
+    thoughtsTokenCount: 10,
+    cachedContentTokenCount: 200,
+    promptTokensDetails: [
+      { modality: "TEXT", tokenCount: 700 },
+      { modality: "AUDIO", tokenCount: 300 },
+    ],
+  },
+};
+const SUMMARY = { title: "t", tags: ["a"], fullSummary: "s", answer: "a", content: "c" };
+const usageRows = async (h) =>
+  (await h.request("boss", "GET", "/admin/metrics?days=7")).body.aiUsage;
+
+workerTest("ai usage: billed failures are counted per model, admins included, without user ids", { ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  // 첫 모델은 형식 오류(토큰은 청구됨), 다음 모델에서 성공
+  let calls = 0;
+  h.gemini = () => {
+    calls += 1;
+    return calls === 1
+      ? json({ candidates: [{ content: { parts: [{ text: "not json" }] } }], ...USAGE })
+      : geminiJson(SUMMARY, USAGE);
+  };
+  assert.equal((await analyze(h, "boss")).status, 200);
+  assert.equal((await analyze(h, "u1")).status, 200);
+
+  const tokens = { inputTokens: 1000, audioTokens: 300, cachedTokens: 200, outputTokens: 60, thinkingTokens: 10 };
+  // 캐시되지 않은 입력 800 + 캐시 200 + 출력 60
+  const liteCost = (800 * 0.3 + 200 * 0.03 + 60 * 2.5) / 1e6;
+  const heliumCost = (1600 * 1.5 + 400 * 0.075 + 120 * 7.5) / 1e6;
+  const doubled = Object.fromEntries(Object.entries(tokens).map(([key, n]) => [key, n * 2]));
+  assert.deepEqual(await usageRows(h), [
+    { task: "summary_text", model: "gemini-3.5-flash-lite", calls: 1, completed: 1, timeouts: 0, ...tokens, costUsd: liteCost },
+    { task: "summary_text", model: "gemini-helium", calls: 2, completed: 1, timeouts: 0, ...doubled, costUsd: heliumCost },
+  ]);
+  const columns = h.env.QUOTA_GUARD.rows("metrics:global", "PRAGMA table_info(ai_usage_daily)");
+  assert.ok(!columns.some((column) => /uid|email/.test(column.name)));
+});
+
+workerTest("ai usage: each feature is recorded under its own task", { ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  h.gemini = () => geminiJson(SUMMARY, USAGE);
+  await analyze(h, "u1", { image: { mimeType: "image/png", data: "A".repeat(32) } });
+  h.youtube = () => youtubeItem("PT2M");
+  await analyze(h, "u1", { videoUrl: VIDEO_URL });
+  h.youtube = () => youtubeItem("PT10M");
+  await analyze(h, "u1", { videoUrl: VIDEO_URL });
+  assert.equal((await callAi(h, "u1", "ask")).status, 200);
+  await runIngestOnce(h, "u1", "s1");
+  const rows = await usageRows(h);
+  assert.deepEqual(
+    rows.map((row) => [row.task, row.completed]),
+    [["summary_image", 2], ["video_short", 1], ["video_long", 1], ["ask", 1]]
+  );
+});
+
+workerTest("ai usage: a failed usage write does not affect the answer", {}, async (h) => {
+  h.env.QUOTA_GUARD.intercept = (_name, pathname) => {
+    if (pathname === "/metrics/ai-usage") throw new Error("down");
+  };
+  assert.equal((await analyze(h, "u1")).status, 200);
+  assert.ok(h.logs.some((line) => line.includes("ai_usage_write_error")));
+});
+
+clockTest("ai usage: timed-out calls are counted without tokens", { ADMIN_EMAILS: "boss@example.com" }, async (h, clock) => {
+  h.gemini = (_payload, { signal }) => clock.hang(signal);
+  assert.equal((await clock.run(callAi(h, "u1", "ask"))).status, 502);
+  const rows = await clock.run(usageRows(h));
+  assert.ok(rows.length > 0);
+  assert.ok(rows.every((row) => row.timeouts === row.calls && row.completed === 0 && row.inputTokens === 0));
+});
+
 // ---------- 약관 동의 강제
 
 workerTest("consent: every feature is blocked until the current terms are accepted", {}, async (h) => {

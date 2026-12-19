@@ -158,7 +158,28 @@ export const buildMetricsCsv = (
     lines.push(toCsvRow([`first_save_${key}`, count]));
   }
 
-  // 6. [Cohorts - ${safePeriod}/${safeSegment}]
+  // 6. [AiUsage]
+  const usageColumns = [
+    "task",
+    "model",
+    "calls",
+    "completed",
+    "timeouts",
+    "inputTokens",
+    "audioTokens",
+    "cachedTokens",
+    "outputTokens",
+    "thinkingTokens",
+    "costUsd",
+  ];
+  lines.push("");
+  lines.push("[AiUsage]");
+  lines.push(toCsvRow(usageColumns));
+  for (const row of metricsData?.aiUsage || []) {
+    lines.push(toCsvRow(usageColumns.map((column) => row[column] ?? (column === "costUsd" ? null : 0))));
+  }
+
+  // 7. [Cohorts - ${safePeriod}/${safeSegment}]
   const maxOffset = safePeriod === "month" ? 11 : 12;
   const prefix = safePeriod === "month" ? "M" : "W";
   const cohortRows =
@@ -187,7 +208,7 @@ export const buildMetricsCsv = (
     );
   }
 
-  // 7. [PeriodActive - ${safePeriod}]
+  // 8. [PeriodActive - ${safePeriod}]
   const periodActiveRows =
     safePeriod === "month"
       ? metricsData?.cohorts?.periodActiveSeries?.monthly || []

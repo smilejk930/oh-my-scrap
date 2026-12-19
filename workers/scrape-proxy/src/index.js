@@ -37,6 +37,7 @@ import {
   pruneAiReports,
   wipeUserAiReports,
 } from "./aiReports.js";
+import { readGeminiUsage, recordAiUsage } from "./aiUsage.js";
 import {
   buildAccountDeletionEvents,
   ALLOWED_PLANS,
@@ -2055,6 +2056,11 @@ export class QuotaGuard extends DurableObject {
       return jsonResponse({ ok: true, recorded }, 200);
     }
 
+    if (reqUrl.pathname === "/metrics/ai-usage" && request.method === "POST") {
+      recordAiUsage(this.sql, await request.json(), now);
+      return jsonResponse({ ok: true }, 200);
+    }
+
     if (reqUrl.pathname === "/metrics/wipe-user" && request.method === "DELETE") {
       const uidHash = (reqUrl.searchParams.get("uidHash") || "").trim();
       wipeUserMetrics(this.sql, uidHash);
@@ -2484,7 +2490,8 @@ const parseGeminiResult = (data, validateParsed) => {
  * - 모든 호출이 요금이 없고 입력으로 유도할 수 없는 Google 쪽 오류(429·5xx·지역 제한)로 끝나면
  *   던지는 오류에 geminiOutage를 표시하며, 이 실패의 환불은 DAILY_REFUND_LIMIT에 넣지 않습니다.
  */
-const callGeminiWithFallback = async ({
+const runGeminiCalls = async ({
+  usageCalls,
   env,
   colo = "",
   apiKey,
@@ -2543,6 +2550,8 @@ const callGeminiWithFallback = async ({
         }
 
         const data = await response.json();
+        const usage = { model: modelName, completed: 0, ...readGeminiUsage(data?.usageMetadata) };
+        usageCalls.push(usage);
         const blockReason = getGeminiBlockReason(data);
         if (blockReason) {
           const err = new Error(`AI response blocked by content policy (${blockReason})`);
@@ -2555,9 +2564,11 @@ const callGeminiWithFallback = async ({
           err.invalidResponse = true;
           throw err;
         }
+        usage.completed = 1;
         return { result, route: route.id };
       } catch (error) {
         lastError = error;
+        if (isTimeoutError(error)) usageCalls.push({ model: modelName, timeouts: 1 });
         const { status, message = "" } = error;
         const isLocationError = isLocationUnsupportedError(status, message);
         outageOnly &&=
@@ -2612,6 +2623,36 @@ const callGeminiWithFallback = async ({
   }
 
   throw lastError;
+};
+
+const saveAiUsage = async (env, task, calls) => {
+  try {
+    const res = await getQuotaStub(env, "metrics:global").fetch(
+      "https://quota-guard.internal/metrics/ai-usage",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task, calls }),
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (err) {
+    logWorkerEvent("error", "ai_usage_write_error", { task, message: err?.message || String(err) });
+  }
+};
+
+/** `runGeminiCalls`를 실행하고, 실패·재시도까지 포함한 토큰 사용량을 `usageTask`로 집계합니다. */
+const callGeminiWithFallback = async ({ ctx, usageTask, ...options }) => {
+  const usageCalls = [];
+  try {
+    return await runGeminiCalls({ ...options, usageCalls });
+  } finally {
+    if (usageCalls.length > 0 && options.env?.QUOTA_GUARD) {
+      const saving = saveAiUsage(options.env, usageTask, usageCalls);
+      ctx?.waitUntil?.(saving);
+    }
+  }
 };
 
 const validateAnalyzeImagePayload = (rawImage) => {
@@ -3163,6 +3204,14 @@ const runGeminiAnalyzeInternal = async ({
   try {
     const { result, route } = await callGeminiWithFallback({
       env,
+      ctx,
+      usageTask: normalizedVideoUrl
+        ? lowResVideo
+          ? "video_long"
+          : "video_short"
+        : image
+          ? "summary_image"
+          : "summary_text",
       colo,
       apiKey,
       models,
@@ -3518,6 +3567,8 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
   try {
     const { result, route } = await callGeminiWithFallback({
       env,
+      ctx,
+      usageTask: "ask",
       colo,
       apiKey,
       models: TEXT_GEMINI_MODELS,
@@ -3958,6 +4009,8 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
   try {
     const { result, route } = await callGeminiWithFallback({
       env,
+      ctx,
+      usageTask: "chat",
       colo,
       apiKey,
       models: TEXT_GEMINI_MODELS,
@@ -4472,6 +4525,8 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
   try {
     const { result, route } = await callGeminiWithFallback({
       env,
+      ctx,
+      usageTask: "space_classify",
       colo,
       apiKey,
       models: TEXT_GEMINI_MODELS,
@@ -4905,6 +4960,8 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
   try {
     const { result, route } = await callGeminiWithFallback({
       env,
+      ctx,
+      usageTask: "space_synthesize",
       colo,
       apiKey,
       models: TEXT_GEMINI_MODELS,
