@@ -1,9 +1,68 @@
 import React, { useState } from "react";
-import { Bell, Loader2 } from "lucide-react";
+import { Bell, Loader2, PauseCircle, X } from "lucide-react";
 import { formatResetTimeLocal, setProNotify } from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
+
+const PAUSED_DISMISSED_KEY = "oms_ai_paused_dismissed";
+
+const useAiPausedText = () => {
+  const { aiQuota } = useAuth();
+  const { t, language } = useTranslation();
+  return t("aiPaused.body", {
+    time: formatResetTimeLocal(aiQuota?.creditsResetAt, language) || "00:00 UTC",
+  });
+};
+
+/** Free 전체 예산이 소진돼 AI가 멈춘 이유와 재개 시각을 알리는 홈 화면 공지. 닫으면 그달에는 다시 뜨지 않습니다. */
+export const AiPausedBanner = () => {
+  const { aiQuota } = useAuth();
+  const { t } = useTranslation();
+  const text = useAiPausedText();
+  const [dismissedFor, setDismissedFor] = useState(() => {
+    try {
+      return localStorage.getItem(PAUSED_DISMISSED_KEY);
+    } catch {
+      return null;
+    }
+  });
+  if (!aiQuota?.aiPaused || dismissedFor === aiQuota.creditsResetAt) return null;
+
+  const handleDismiss = () => {
+    setDismissedFor(aiQuota.creditsResetAt);
+    try {
+      localStorage.setItem(PAUSED_DISMISSED_KEY, aiQuota.creditsResetAt);
+    } catch {
+      // 저장하지 못하면 다음 방문 때 다시 보여줍니다.
+    }
+  };
+
+  return (
+    <div className="ai-paused-banner" role="status">
+      <PauseCircle size={18} aria-hidden="true" />
+      <div className="ai-paused-text">
+        <strong>{t("aiPaused.title")}</strong>
+        <p>{text}</p>
+      </div>
+      <button
+        type="button"
+        className="rediscover-icon-btn"
+        aria-label={t("common.close")}
+        onClick={handleDismiss}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
+};
+
+/** 프로필 등 좁은 곳에 쓰는 중단 안내 */
+export const AiPausedNote = () => {
+  const { aiQuota } = useAuth();
+  const text = useAiPausedText();
+  return aiQuota?.aiPaused ? <p className="profile-quota-blocked-note">{text}</p> : null;
+};
 
 /** 오늘 남은 AI 크레딧 배지 */
 export const CreditPill = ({ className = "" }) => {
@@ -16,7 +75,9 @@ export const CreditPill = ({ className = "" }) => {
       className={`quota-pill ${className} ${credits === 0 ? "exhausted" : ""}`}
       title={t("quota.sectionTitle")}
     >
-      {t("quota.remainingBadge", { remaining: credits, limit: aiQuota.limits.credits })}
+      {aiQuota.aiPaused
+        ? t("aiPaused.badge")
+        : t("quota.remainingBadge", { remaining: credits, limit: aiQuota.limits.credits })}
     </span>
   );
 };
@@ -64,6 +125,7 @@ export const ProNotifyButton = () => {
 export const CreditNotice = ({ task, costKey = "credits.cost", savesLink = false }) => {
   const { aiQuota } = useAuth();
   const { t, language } = useTranslation();
+  const pausedText = useAiPausedText();
   const costs = aiQuota?.creditCosts;
   if (!costs) return null;
 
@@ -90,7 +152,9 @@ export const CreditNotice = ({ task, costKey = "credits.cost", savesLink = false
       <p>
         {isPlanBlocked
           ? t("quota.planRequired")
-          : t(savesLink ? "credits.emptySave" : "credits.empty", {
+          : aiQuota.aiPaused
+            ? pausedText
+            : t(savesLink ? "credits.emptySave" : "credits.empty", {
               time: formatResetTimeLocal(aiQuota.creditsResetAt, language) || "00:00 UTC",
             })}
       </p>

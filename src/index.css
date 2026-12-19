@@ -3265,6 +3265,43 @@ input:focus {
   color: var(--negative);
 }
 
+/* Free AI 중단 공지 */
+.ai-paused-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-color);
+}
+
+.ai-paused-banner > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ai-paused-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ai-paused-text strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.ai-paused-text p {
+  margin: 2px 0 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--text-primary);
+  text-wrap: pretty;
+}
+
 /* 타임캡슐 재발견 배너 (starter-card) */
 .rediscover-banner {
   display: flex;
@@ -5076,6 +5113,12 @@ input:focus {
   margin: 0;
   font-size: 13px;
   color: var(--negative);
+}
+
+.admin-free-budget {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .credit-empty {

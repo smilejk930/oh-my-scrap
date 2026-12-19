@@ -86,6 +86,12 @@ const SERVER_MESSAGES = {
     savedWithoutAi: "Saved without a summary because you ran out of AI credits.",
     savedWithoutAiUrl:
       "Saved without a summary because you ran out of AI credits. You can re-analyze it once your credits reset.",
+    aiPaused:
+      "AI features are paused on the Free plan because this month's free AI budget is used up. They resume at {{resetTime}}.",
+    savedWhilePaused:
+      "Saved without a summary. AI is paused on the Free plan because this month's free AI budget is used up.",
+    savedWhilePausedUrl:
+      "Saved without a summary. AI is paused on the Free plan because this month's free AI budget is used up. You can re-analyze this once AI resumes.",
     dailyVideoExceeded:
       "Daily YouTube video AI limit ({{limit}}) reached. Resets at {{resetTime}}.",
     rateLimited:
@@ -118,6 +124,12 @@ const SERVER_MESSAGES = {
     savedWithoutAi: "남은 AI 크레딧이 부족해 요약 없이 저장했습니다.",
     savedWithoutAiUrl:
       "남은 AI 크레딧이 부족해 요약 없이 저장했습니다. 크레딧이 다시 채워지면 재분석할 수 있습니다.",
+    aiPaused:
+      "이번 달 무료 AI 예산을 모두 사용해 Free 플랜의 AI 기능을 잠시 멈췄습니다. {{resetTime}}에 다시 시작합니다.",
+    savedWhilePaused:
+      "이번 달 무료 AI 예산을 모두 사용해 Free 플랜의 AI 기능이 멈춰 있어 요약 없이 저장했습니다.",
+    savedWhilePausedUrl:
+      "이번 달 무료 AI 예산을 모두 사용해 Free 플랜의 AI 기능이 멈춰 있어 요약 없이 저장했습니다. AI가 다시 시작되면 재분석할 수 있습니다.",
     dailyVideoExceeded:
       "오늘의 YouTube 영상 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
     rateLimited:
@@ -150,6 +162,12 @@ const SERVER_MESSAGES = {
     savedWithoutAi: "AI クレジットが不足しているため、要約なしで保存しました。",
     savedWithoutAiUrl:
       "AI クレジットが不足しているため、要約なしで保存しました。補充後に再分析できます。",
+    aiPaused:
+      "今月の無料 AI 予算を使い切ったため、Free プランの AI 機能を一時停止しています。{{resetTime}} に再開します。",
+    savedWhilePaused:
+      "今月の無料 AI 予算を使い切り、Free プランの AI 機能を一時停止しているため、要約なしで保存しました。",
+    savedWhilePausedUrl:
+      "今月の無料 AI 予算を使い切り、Free プランの AI 機能を一時停止しているため、要約なしで保存しました。再開後に再分析できます。",
     dailyVideoExceeded:
       "本日のYouTube動画AI分析上限（{{limit}}回）に達しました。{{resetTime}}にリセットされます。",
     rateLimited:
@@ -182,6 +200,12 @@ const SERVER_MESSAGES = {
     savedWithoutAi: "AI 积分不足，已保存但未生成摘要。",
     savedWithoutAiUrl:
       "AI 积分不足，已保存但未生成摘要。积分重新发放后可重新分析。",
+    aiPaused:
+      "本月免费 AI 预算已用完，Free 方案的 AI 功能已暂停，将于 {{resetTime}} 恢复。",
+    savedWhilePaused:
+      "本月免费 AI 预算已用完，Free 方案的 AI 功能暂停中，已保存但未生成摘要。",
+    savedWhilePausedUrl:
+      "本月免费 AI 预算已用完，Free 方案的 AI 功能暂停中，已保存但未生成摘要。恢复后可重新分析。",
     dailyVideoExceeded:
       "今日 YouTube 视频 AI 额度（{{limit}}次）已用完，将于 {{resetTime}} 重置。",
     rateLimited:
@@ -211,6 +235,9 @@ export const formatServerWorkerErrorMessage = (errResult, language = "en") => {
   const isLaterThanDay = Date.parse(resetIso) - Date.now() > 24 * 60 * 60 * 1000;
   const resetAt = `${isLaterThanDay ? `${resetIso.slice(0, 10)} ` : ""}${resetIso.slice(11, 16) || "00:00"} UTC`;
   if (code === "DAILY_LIMIT_EXCEEDED") {
+    if (errResult.quotaType === "free_budget") {
+      return getMessage(language, "aiPaused", { resetTime: resetAt });
+    }
     return errResult.quotaType === "video_multimodal"
       ? getMessage(language, "dailyVideoExceeded", { limit: errResult.limit ?? 0, resetTime: resetAt })
       : getMessage(language, "creditsExceeded", {

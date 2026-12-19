@@ -44,7 +44,17 @@ export const getCostState = ({ policy, plan, costMicros }) => {
 };
 
 /**
- * remaining.credits는 오늘과 이번 달에 남은 크레딧 중 적은 쪽이며, 월 비용 상한에 닿으면 0입니다.
+ * Free 사용자 전체의 이번 달 AI 비용이 상한에 닿았으면 정책에 표시합니다. 이 표시가 있으면 Free의 AI를 멈추고 Pro는 계속 허용합니다.
+ * freeTotalCostMicros를 모르면(조회 실패 등) 0으로 보고 멈추지 않습니다. 사용자별 상한은 그대로 적용됩니다.
+ */
+export const applyFreeBudget = (policy, freeTotalCostMicros) =>
+  (Number(freeTotalCostMicros) || 0) >= policy.freeTotalMonthlyCostCents * 10_000
+    ? { ...policy, isFreePaused: true }
+    : policy;
+
+/**
+ * remaining.credits는 오늘과 이번 달에 남은 크레딧 중 적은 쪽이며, 사용자 월 비용 상한이나 Free 전체 예산에 닿으면 0입니다.
+ * aiPaused는 Free 전체 예산이 소진돼 이 사용자의 AI가 멈춘 상태입니다.
  * creditsResetAt은 그 값이 다시 늘어나는 시각입니다.
  */
 export const buildQuotaSnapshot = ({ policy, plan, dayInfo, usage, costMicros = 0, proNotify = false }) => {
@@ -58,9 +68,11 @@ export const buildQuotaSnapshot = ({ policy, plan, dayInfo, usage, costMicros = 
         videoMultimodal: tier.videoMultimodal,
       };
   const dailyLeft = Math.max(0, limits.credits - usage.credits);
-  const monthlyLeft = getCostState({ policy, plan, costMicros }).isCapped
-    ? 0
-    : Math.max(0, limits.monthlyCredits - usage.monthlyCredits);
+  const aiPaused = policy.isFreePaused === true && plan !== "pro";
+  const monthlyLeft =
+    aiPaused || getCostState({ policy, plan, costMicros }).isCapped
+      ? 0
+      : Math.max(0, limits.monthlyCredits - usage.monthlyCredits);
   return {
     serviceMode: policy.serviceMode,
     plan,
@@ -75,6 +87,7 @@ export const buildQuotaSnapshot = ({ policy, plan, dayInfo, usage, costMicros = 
       videoMultimodal: Math.max(0, limits.videoMultimodal - usage.videoMultimodal),
     },
     creditCosts: policy.creditCosts,
+    aiPaused,
     proNotify,
   };
 };

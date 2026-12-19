@@ -1031,6 +1031,58 @@ workerTest("cost cap: switches to the cheap model at half, then stops AI until n
   assert.equal(h.geminiModels.at(-1), "gemini-helium");
 });
 
+workerTest("free budget: stops AI for every Free user but not Pro, keeps saving links, and resumes", { ADMIN_EMAILS: "boss@example.com", FREE_TOTAL_MONTHLY_COST_CENTS: "30" }, async (h) => {
+  h.gemini = () => geminiJson({ title: "t", tags: ["a"], fullSummary: "s" }, COSTLY);
+  assert.equal((await h.request("u2", "GET", "/quota")).body.aiPaused, false);
+  // Pro 비용은 합산하지 않습니다.
+  await h.request("boss", "PUT", "/admin/users/pro1/plan", { plan: "pro" });
+  for (let i = 0; i < 3; i += 1) assert.equal((await analyze(h, "pro1")).status, 200);
+  assert.equal((await h.request("boss", "GET", "/admin/policy")).body.freeTotalCostMicros, 0);
+  await analyze(h, "u1");
+  await analyze(h, "u2");
+  const calls = h.geminiModels.length;
+
+  // 한 번도 쓰지 않은 사용자도 멈추며, 크레딧은 차감되지 않습니다.
+  const refused = await analyze(h, "u3");
+  assert.deepEqual(
+    [refused.status, refused.body.quotaType, refused.body.resetAt],
+    [429, "free_budget", "2026-12-01T00:00:00.000Z"]
+  );
+  const { body: quota } = await h.request("u3", "GET", "/quota");
+  assert.deepEqual(
+    [quota.aiPaused, quota.remaining.credits, quota.usage.credits, quota.creditsResetAt],
+    [true, 0, 0, "2026-12-01T00:00:00.000Z"]
+  );
+  assert.equal((await h.request("pro1", "GET", "/quota")).body.aiPaused, false);
+  assert.equal((await analyze(h, "pro1")).status, 200);
+  await runIngestOnce(h, "u3", "s1");
+  assert.equal(h.docs.get("s1").status, "ready");
+  assert.match(h.docs.get("s1").fullSummary, /paused on the Free plan/);
+  assert.equal(h.geminiModels.length, calls + 1); // Pro 요청 1건
+
+  const { body: state } = await h.request("boss", "GET", "/admin/policy");
+  assert.deepEqual([state.freeTotalCostMicros, state.effectivePolicy.isFreePaused], [300_000, true]);
+  const { body: metrics } = await h.request("boss", "GET", "/admin/metrics?days=7");
+  assert.equal(metrics.quotaExceededByType.free_budget, 2);
+
+  // 상한을 올리면 바로 재개되고, 기본값으로 되돌리면 다시 멈춥니다.
+  const save = (freeTotalMonthlyCostCents) =>
+    h.request("boss", "PUT", "/admin/policy", { ...state.effectivePolicy, freeTotalMonthlyCostCents });
+  assert.equal((await save(-1)).body.field, "freeTotalMonthlyCostCents");
+  const raised = (await save(46)).body;
+  assert.deepEqual(
+    [raised.effectivePolicy.isFreePaused, raised.override.isFreePaused],
+    [undefined, undefined]
+  );
+  assert.equal((await analyze(h, "u3")).status, 200);
+  const reset = (await h.request("boss", "DELETE", "/admin/policy")).body;
+  assert.deepEqual([reset.freeTotalCostMicros, reset.effectivePolicy.isFreePaused], [450_000, true]);
+  assert.equal((await analyze(h, "u3")).body.quotaType, "free_budget");
+
+  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  assert.equal((await analyze(h, "u3")).status, 200);
+});
+
 workerTest("cost cap: failed calls still count, and economy mode never falls back to the costly model", { FREE_MONTHLY_COST_CENTS: "36" }, async (h) => {
   h.gemini = () => json({ candidates: [{ content: { parts: [{ text: "not json" }] } }], ...COSTLY });
   await analyze(h, "u1"); // Helium $0.15 + Flash-Lite $0.03

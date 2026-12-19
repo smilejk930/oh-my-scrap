@@ -15,6 +15,7 @@ export const ADMIN_CREDIT_TASKS = [
 
 export const ADMIN_POLICY_BOUNDS = {
   dailyLimit: { min: 0, max: 10000 },
+  freeBudget: { min: 0, max: 1000000 },
   creditCost: { min: 1, max: 1000 },
   rpm: { min: 1, max: 1000 },
   ipRpm: { min: 1, max: 1000 },

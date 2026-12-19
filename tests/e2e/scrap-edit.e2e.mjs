@@ -628,6 +628,26 @@ for (const { name, options } of viewports) {
       await card.getByRole("button", { name: "신청 취소" }).click();
       await card.getByRole("button", { name: "출시 알림 받기" }).waitFor();
       assert.equal(quota.proNotify, false);
+
+      quota.aiPaused = true;
+      await page.reload();
+      const banner = page.locator(".ai-paused-banner").filter({ visible: true });
+      await banner.getByText("무료 AI 예산을 모두 사용해").waitFor();
+      await page.waitForTimeout(500);
+      await shot("4-paused-home");
+      await openDialog();
+      await dialog.getByText("AI 일시 중단").waitFor();
+      await dialog.getByText("무료 AI 예산을 모두 사용해").waitFor();
+      await dialog.getByRole("button", { name: "출시 알림 받기" }).waitFor();
+      await page.waitForTimeout(500);
+      await shot("5-paused-dialog");
+      await page.keyboard.press("Escape");
+      await page.locator(".dialog-box").waitFor({ state: "detached" });
+      await banner.getByRole("button").click();
+      await banner.waitFor({ state: "detached" });
+      await page.reload();
+      await page.locator(".first-save-welcome").waitFor();
+      assert.equal(await page.locator(".ai-paused-banner").count(), 0);
     } catch (error) {
       await shot("failure").catch(() => {});
       throw error;
@@ -645,6 +665,7 @@ for (const { name, options } of viewports) {
       thinkingLevel: "low",
       free: { credits: 30, monthlyCredits: 100, videoMultimodal: 5, monthlyCostCents: 60 },
       pro: { credits: 100, monthlyCredits: 300, videoMultimodal: 10, monthlyCostCents: 200 },
+      freeTotalMonthlyCostCents: 3500,
       creditCosts: { summary: 1, ask: 1, organize: 1, insight: 3, videoShort: 5, videoLong: 10 },
       rpm: 10,
       ipRpm: 30,
@@ -664,7 +685,7 @@ for (const { name, options } of viewports) {
         if (request.method() === "PUT") saved = request.postDataJSON();
         return route.fulfill({
           headers,
-          json: { defaultPolicy: policy, effectivePolicy: saved || policy, hasOverride: Boolean(saved) },
+          json: { defaultPolicy: policy, effectivePolicy: saved || policy, hasOverride: Boolean(saved), freeTotalCostMicros: 29_000_000 },
         });
       }
       if (pathname === "/admin/metrics") {
@@ -701,12 +722,16 @@ for (const { name, options } of viewports) {
       await longVideo.fill("0");
       assert.equal(await longVideo.evaluate((el) => el.classList.contains("is-invalid")), true);
       await longVideo.fill("12");
+      await page.getByText("이번 달 사용: $29.00 / $35.00").waitFor();
+      await page.getByText("상한의 80%를 넘었습니다").waitFor();
+      await page.locator(".admin-card", { hasText: "Free 전체 월 AI 예산" }).getByRole("spinbutton").fill("5000");
       await page.screenshot({ path: `${SHOT_DIR}/${name}-admin-credits.png`, fullPage: true });
       await page.locator('.admin-page button[type="submit"], form button[type="submit"]').first().click();
       await page.waitForFunction(() => !document.querySelector("form .animate-spin"));
       await page.waitForTimeout(500);
       assert.deepEqual(saved?.creditCosts, { ...policy.creditCosts, videoLong: 12 });
       assert.deepEqual(saved.free, policy.free);
+      assert.equal(saved.freeTotalMonthlyCostCents, 5000);
 
       await page.getByRole("tab", { name: "지표" }).click();
       const usage = page.locator(".admin-card", { hasText: "작업별 AI 토큰 사용량" });

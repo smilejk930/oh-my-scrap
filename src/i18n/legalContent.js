@@ -34,6 +34,7 @@ const LEGAL_DOCUMENTS = {
           heading: "4. Daily Usage Limits & Service Plans",
           paragraphs: [
             "To ensure stable service and control AI processing costs, Oh My Scrap enforces per-user daily limits and per-minute rate limits on AI analysis, YouTube multimodal video analysis, and Ask AI queries.",
+            "If the monthly AI budget for the Free plan is used up, AI features may be paused for Free users until the next month. We will explain this in the app, and you can still save and view your scraps.",
             "Available plans, daily quota allowances, and pricing tiers may be updated with prior notice as the service evolves.",
           ],
         },
@@ -244,6 +245,7 @@ const LEGAL_DOCUMENTS = {
           heading: "4. 일일 AI 사용 한도 및 요금제",
           paragraphs: [
             "안정적인 서비스 운영과 AI 처리 비용 관리를 위해 AI 스크랩 분석, YouTube 영상 멀티모달 분석 및 Ask AI 질의응답에는 사용자별 일일 횟수 제한과 분당 요청 제한이 적용됩니다.",
+            "Free 플랜의 월 AI 예산을 모두 사용하면 다음 달까지 Free 사용자의 AI 기능이 멈출 수 있습니다. 이 경우 앱에서 이유를 알리며, 스크랩 저장과 열람은 계속할 수 있습니다.",
             "서비스 운영 정책에 따라 제공 플랜, 일일 한도 및 유료 전환 기준은 사전 안내 후 변경될 수 있습니다.",
           ],
         },
@@ -454,6 +456,7 @@ const LEGAL_DOCUMENTS = {
           heading: "4. 1日あたりの利用上限とプラン",
           paragraphs: [
             "安定したサービス提供と AI コスト管理のため、AI 要約分析、YouTube 動画マルチモーダル分析、Ask AI 質問にはユーザーごとの日次上限および分単位のレート制限が適用されます。",
+            "Free プランの月間 AI 予算を使い切った場合、翌月まで Free ユーザーの AI 機能を停止することがあります。その際はアプリで理由をお知らせし、スクラップの保存と閲覧は引き続き利用できます。",
             "提供プランや日次上限は、事前の告知をもって変更される場合があります。",
           ],
         },
@@ -664,6 +667,7 @@ const LEGAL_DOCUMENTS = {
           heading: "4. 每日使用限额与服务方案",
           paragraphs: [
             "为保障服务稳定性并控制 AI 算力成本，AI 摘要分析、YouTube 视频多模态分析及 Ask AI 问答均设有按用户计算的每日限额与每分钟速率限制。",
+            "如果 Free 方案的每月 AI 预算用完，Free 用户的 AI 功能可能会暂停至下个月。届时我们会在应用内说明原因，您仍可保存和查看收藏。",
             "平台可能根据运营情况在提前通知后调整方案规则及每日限额。",
           ],
         },

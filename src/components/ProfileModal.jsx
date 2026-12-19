@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck, Shield, Bot } from "lucide-react";
-import { ProNotifyButton } from "./AiCredits";
+import { AiPausedNote, ProNotifyButton } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useSignOut } from "../context/useSignOut";
 import { useScraps } from "../context/ScrapContext";
@@ -592,6 +592,7 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
             {aiQuota.serviceMode === "paid_only" && aiQuota.plan !== "pro" && (
               <p className="profile-quota-blocked-note">{t("quota.planRequired")}</p>
             )}
+            <AiPausedNote />
             {(aiQuota.proNotify || aiQuota.remaining?.credits === 0) && <ProNotifyButton />}
           </div>
         )}

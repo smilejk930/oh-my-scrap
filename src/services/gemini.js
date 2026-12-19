@@ -47,6 +47,9 @@ export const formatAiQuotaErrorMessage = (error, language = "en") => {
 
   switch (error.code) {
     case "DAILY_LIMIT_EXCEEDED": {
+      if (error.quotaType === "free_budget") {
+        return translate(normalizedLang, "aiPaused.body", { time: resetTime });
+      }
       if (error.quotaType === "video_multimodal") {
         return translate(normalizedLang, "quota.dailyVideoExceeded", {
           limit: error.limit ?? 0,

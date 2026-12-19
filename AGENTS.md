@@ -111,7 +111,7 @@
   - 공식 `User-Agent` (`OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)`)를 사용하며, 관리자 도메인 차단(`blockedDomains`), `robots.txt`(`OhMyScrapBot` 및 `*`), 허용 `Content-Type`(`text/html`·`application/xhtml+xml`·`text/plain`), AI 거부 신호(`X-Robots-Tag`, `TDM-Reservation: 1`, `<meta name="robots|ohmyscrapbot|ai">`)를 준수합니다.
   - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트와 `/youtube-duration`은 `410 Gone`으로 차단).
 - AI 입력 제한: `/analyze` 본문 최대 12,000자, `/ask` 질문 최대 500자·스크랩 최대 120건·컨텍스트 최대 38,000자.
-- AI 모델 폴백 체인(`workers/scrape-proxy/src/index.js`): `gemini-helium`(`thinkingLevel: "low"`) → `gemini-3.5-flash-lite`. 사용자의 월 AI 비용이 상한(`monthlyCostCents`)의 절반을 넘으면 `gemini-3.5-flash-lite`만 사용하고, 상한에 닿으면 다음 달까지 AI를 멈춥니다(`src/credits.js`).
+- AI 모델 폴백 체인(`workers/scrape-proxy/src/index.js`): `gemini-helium`(`thinkingLevel: "low"`) → `gemini-3.5-flash-lite`. 사용자의 월 AI 비용이 상한(`monthlyCostCents`)의 절반을 넘으면 `gemini-3.5-flash-lite`만 사용하고, 상한에 닿으면 다음 달까지 AI를 멈춥니다(`src/credits.js`). Free 사용자 전체의 월 AI 비용이 `freeTotalMonthlyCostCents`에 닿으면 Free의 AI를 멈추고(Pro는 비용 합산·중단에서 제외) 앱에 이유를 공지합니다. 링크 저장은 계속되어야 합니다.
 
 ### 4.5 태그 및 중복 감지 규칙
 - AI 저장·재분석 시 태그는 `applyRequiredTags`를 거쳐 최대 3개로 제한되며, `news.hada.io`에는 `"GeekNews"`, YouTube 영상에는 `"YouTube"` 태그가 항상 보장됩니다(인라인 편집 시 최대 10개).
@@ -127,7 +127,7 @@
   - **디자인 가이드 우선 확인 (`DESIGN.md`)**: 로컬 워크스페이스 루트에 `DESIGN.md`(Git 추적 제외, `.worktreeinclude`로 워크트리 복사)가 존재하면, 신규 기능 구현이나 UI·레이아웃·스타일 변경 작업 전 반드시 먼저 읽고 정의된 디자인 토큰·타이포그래피·컴포넌트 규칙을 따릅니다.
   - Tailwind 등 유틸리티 프레임워크 없이 `src/index.css`와 CSS 변수로 스타일링합니다.
   - 데스크톱(`>= 769px`) 독립 스크롤 2단 분할(`ScrapList` + `ScrapDetailPane`, `localStorage` 키 `oms_desktop_list_width`)과 모바일 확장 카드·하단 내비게이션 동작을 모두 고려하세요.
-  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_first_ask_dismissed`, `oms_pending_share_url`)의 하위 호환성을 유지하세요.
+  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_ai_paused_dismissed`, `oms_first_ask_dismissed`, `oms_pending_share_url`)의 하위 호환성을 유지하세요.
 
 ---
 

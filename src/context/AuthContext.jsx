@@ -50,6 +50,7 @@ import { isNativePlatform } from "../utils/externalLink";
 
 const LANGUAGE_STORAGE_KEY = "oms_language";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
+const AI_PAUSED_DISMISSED_KEY = "oms_ai_paused_dismissed";
 const SETTINGS_LOADING_TIMEOUT_MS = 5000;
 const SIGN_OUT_SYNC_TIMEOUT_MS = 4000;
 const CONSENT_SAVE_TIMEOUT_MS = 10000;
@@ -575,6 +576,7 @@ export const AuthProvider = ({ children }) => {
           clearTelemetryQueue();
           try {
             localStorage.removeItem(REDISCOVER_DISMISSED_KEY);
+            localStorage.removeItem(AI_PAUSED_DISMISSED_KEY);
           } catch {
             // ignore storage failures
           }

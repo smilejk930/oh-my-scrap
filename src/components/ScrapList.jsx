@@ -19,6 +19,7 @@ import ScrapItem from "./ScrapItem";
 import ScrapDetailPane from "./ScrapDetailPane";
 import FirstAskPrompt from "./FirstAskPrompt";
 import FirstSaveWelcome from "./FirstSaveWelcome";
+import { AiPausedBanner } from "./AiCredits";
 import RediscoverBanner from "./RediscoverBanner";
 import AskArchiveModal from "./AskArchiveModal";
 import SpaceRail, { SpaceFilterDropdown } from "./SpaceRail";
@@ -1446,6 +1447,8 @@ const ScrapList = ({
                   : undefined
               }
             >
+              <AiPausedBanner />
+
               {isDefaultView && (
                 <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />
               )}
@@ -1726,6 +1729,8 @@ const ScrapList = ({
           </div>
 
           {/* 타임캡슐 / 랜덤 재발견 배너 */}
+          <AiPausedBanner />
+
           {isDefaultView && (
             <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />
           )}

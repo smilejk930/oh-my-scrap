@@ -39,6 +39,7 @@ import {
 } from "./aiReports.js";
 import { readGeminiUsage, recordAiUsage, sumCostMicros } from "./aiUsage.js";
 import {
+  applyFreeBudget,
   buildQuotaSnapshot,
   CREDIT_TASKS,
   DEFAULT_CREDIT_COSTS,
@@ -1005,6 +1006,8 @@ const parseRatio = (val, fallback) => {
 
 const isPlainObject = (val) => Boolean(val && typeof val === "object" && !Array.isArray(val));
 
+const MAX_FREE_TOTAL_COST_CENTS = 1_000_000;
+
 const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LEVEL) => {
   if (!isPlainObject(input)) {
     return { ok: false, field: null, error: "Policy payload must be an object." };
@@ -1059,6 +1062,14 @@ const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LE
     if (err) return err;
   }
 
+  const freeBudgetErr = checkInt(
+    input.freeTotalMonthlyCostCents,
+    0,
+    MAX_FREE_TOTAL_COST_CENTS,
+    "freeTotalMonthlyCostCents"
+  );
+  if (freeBudgetErr) return freeBudgetErr;
+
   const invalidCostTask = findInvalidCreditCost(input.creditCosts);
   if (invalidCostTask) {
     return {
@@ -1089,6 +1100,7 @@ const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LE
       thinkingLevel,
       free: Object.fromEntries(TIER_LIMIT_KEYS.map((key) => [key, input.free[key]])),
       pro: Object.fromEntries(TIER_LIMIT_KEYS.map((key) => [key, input.pro[key]])),
+      freeTotalMonthlyCostCents: input.freeTotalMonthlyCostCents,
       creditCosts: mergeCreditCosts(DEFAULT_CREDIT_COSTS, input.creditCosts),
       rpm: input.rpm,
       ipRpm: input.ipRpm,
@@ -1114,6 +1126,12 @@ const buildDefaultPolicyFromEnv = (env) => {
       monthlyCostCents: parsePositiveInt(env?.PRO_MONTHLY_COST_CENTS, 200, 0, 10000),
       videoMultimodal: parsePositiveInt(env?.PRO_DAILY_VIDEO_MULTIMODAL_LIMIT, 10, 0, 10000),
     },
+    freeTotalMonthlyCostCents: parsePositiveInt(
+      env?.FREE_TOTAL_MONTHLY_COST_CENTS,
+      3500,
+      0,
+      MAX_FREE_TOTAL_COST_CENTS
+    ),
     creditCosts: { ...DEFAULT_CREDIT_COSTS },
     rpm: parsePositiveInt(env?.AI_RATE_LIMIT_PER_MIN, 10, 1, 1000),
     ipRpm: parsePositiveInt(env?.IP_RATE_LIMIT_PER_MIN, 30, 1, 1000),
@@ -1130,6 +1148,14 @@ const mergePolicyOverride = (basePolicy, overrideObj) => {
     thinkingLevel: normalizeThinkingLevel(overrideObj.thinkingLevel, basePolicy.thinkingLevel),
     free: { ...basePolicy.free },
     pro: { ...basePolicy.pro },
+    freeTotalMonthlyCostCents: parsePositiveInt(
+      overrideObj.freeTotalMonthlyCostCents,
+      basePolicy.freeTotalMonthlyCostCents,
+      0,
+      MAX_FREE_TOTAL_COST_CENTS
+    ),
+    // 관리자가 저장하는 값이 아니라, 사용자 DO로 보내는 정책에 `applyFreeBudget`이 붙인 표시입니다.
+    ...(overrideObj.isFreePaused === true ? { isFreePaused: true } : {}),
     creditCosts: mergeCreditCosts(basePolicy.creditCosts, overrideObj.creditCosts),
     rpm: parsePositiveInt(overrideObj.rpm, basePolicy.rpm, 1, 1000),
     ipRpm: parsePositiveInt(overrideObj.ipRpm, basePolicy.ipRpm, 1, 1000),
@@ -1206,7 +1232,10 @@ const getEffectivePolicy = async (env, { bypassCache = true } = {}) => {
     });
     if (res.ok) {
       const data = await res.json();
-      const merged = mergePolicyOverride(basePolicy, data?.override);
+      const merged = applyFreeBudget(
+        mergePolicyOverride(basePolicy, data?.override),
+        data?.freeTotalCostMicros
+      );
       policyCache = { policy: merged, fetchedAt: now };
       return merged;
     }
@@ -1238,7 +1267,10 @@ const getAdminPolicyState = async (env) => {
   }
   const data = await res.json();
   const override = isPlainObject(data?.override) ? data.override : null;
-  const effectivePolicy = mergePolicyOverride(defaultPolicy, override);
+  const effectivePolicy = applyFreeBudget(
+    mergePolicyOverride(defaultPolicy, override),
+    data?.freeTotalCostMicros
+  );
   policyCache = { policy: effectivePolicy, fetchedAt: Date.now() };
   return {
     defaultPolicy,
@@ -1247,6 +1279,7 @@ const getAdminPolicyState = async (env) => {
     hasOverride: Boolean(override),
     updatedAt: data?.updatedAt || null,
     updatedBy: data?.updatedBy || null,
+    freeTotalCostMicros: Number(data?.freeTotalCostMicros) || 0,
   };
 };
 
@@ -1496,6 +1529,12 @@ export class QuotaGuard extends DurableObject {
     return { credits: Number(row?.credits_used) || 0, costMicros: Number(row?.cost_micros) || 0 };
   }
 
+  /** `policy:global`에서만 씁니다. 이 인스턴스의 monthly_usage는 Free 사용자 전체의 월 비용입니다. */
+  withFreeTotalCost(record, now) {
+    const { costMicros } = this.readMonthlyUsage(getUtcDayInfo(now).monthKey);
+    return { ...record, freeTotalCostMicros: costMicros };
+  }
+
   readDailyUsage(dayKey) {
     const row = this.sql
       .exec("SELECT credits_used, video_multimodal_count FROM daily_usage WHERE day_key = ?", dayKey)
@@ -1524,7 +1563,7 @@ export class QuotaGuard extends DurableObject {
     const now = Date.now();
 
     if (reqUrl.pathname === "/policy" && request.method === "GET") {
-      return jsonResponse(this.readPolicyRecord(), 200);
+      return jsonResponse(this.withFreeTotalCost(this.readPolicyRecord(), now), 200);
     }
 
     if (reqUrl.pathname === "/policy" && request.method === "PUT") {
@@ -1557,14 +1596,14 @@ export class QuotaGuard extends DurableObject {
         updatedBy: cleanUpdatedBy,
       };
       this.policyRecordCache = record;
-      return jsonResponse(record, 200);
+      return jsonResponse(this.withFreeTotalCost(record, now), 200);
     }
 
     if (reqUrl.pathname === "/policy" && request.method === "DELETE") {
       this.sql.exec("DELETE FROM policy_config WHERE key IN ('ai_policy', 'ai_policy_meta')");
       const record = { override: null, updatedAt: null, updatedBy: null };
       this.policyRecordCache = record;
-      return jsonResponse(record, 200);
+      return jsonResponse(this.withFreeTotalCost(record, now), 200);
     }
 
     if (reqUrl.pathname === "/youtube-circuit" && request.method === "GET") {
@@ -1780,9 +1819,17 @@ export class QuotaGuard extends DurableObject {
       const exceeded =
         quota.remaining.credits < cost
           ? {
-              type: costState.isCapped ? "monthly_cost" : isMonthly ? "monthly_credits" : "credits",
+              type: quota.aiPaused
+                ? "free_budget"
+                : costState.isCapped
+                  ? "monthly_cost"
+                  : isMonthly
+                    ? "monthly_credits"
+                    : "credits",
               key: isMonthly ? "monthlyCredits" : "credits",
-              error: `Not enough AI credits left ${isMonthly ? "this month" : "today"}.`,
+              error: quota.aiPaused
+                ? "AI features are paused on the Free plan because this month's free AI budget is used up."
+                : `Not enough AI credits left ${isMonthly ? "this month" : "today"}.`,
               resetAt: isMonthly ? dayInfo.monthResetAt : dayInfo.resetAt,
             }
           : isVideo && quota.remaining.videoMultimodal < 1
@@ -2652,12 +2699,11 @@ const runGeminiCalls = async ({
   throw lastError;
 };
 
-/** 사용자별 월 비용 상한에 쓰이므로, 다음 요청이 최신 값을 보도록 응답 전에 저장합니다. */
-const saveUserCost = async (env, uid, calls) => {
-  const costMicros = sumCostMicros(calls);
-  if (!uid || costMicros === 0) return;
+const FREE_BUDGET_INSTANCE = "policy:global";
+
+const addMonthlyCost = async (env, instanceName, costMicros) => {
   try {
-    const res = await getQuotaStub(env, `user:${uid}`).fetch("https://quota-guard.internal/cost", {
+    const res = await getQuotaStub(env, instanceName).fetch("https://quota-guard.internal/cost", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ costMicros }),
@@ -2665,8 +2711,24 @@ const saveUserCost = async (env, uid, calls) => {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   } catch (err) {
-    logWorkerEvent("error", "user_cost_write_error", { message: err?.name || "Error" });
+    logWorkerEvent("error", "ai_cost_write_error", {
+      scope: instanceName === FREE_BUDGET_INSTANCE ? "free_total" : "user",
+      message: err?.name || "Error",
+    });
   }
+};
+
+/**
+ * 사용자별 월 비용 상한과 Free 전체 예산에 쓰이므로, 다음 요청이 최신 값을 보도록 응답 전에 저장합니다.
+ * Pro 비용은 구독료로 충당하므로 Free 예산에 넣지 않습니다. Free 합계는 매 AI 요청이 이미 읽는 정책 인스턴스에 두어 추가 조회를 없앱니다.
+ */
+const saveAiCost = async (env, uid, plan, calls) => {
+  const costMicros = sumCostMicros(calls);
+  if (costMicros === 0) return;
+  await Promise.all([
+    ...(plan === "pro" ? [] : [addMonthlyCost(env, FREE_BUDGET_INSTANCE, costMicros)]),
+    ...(uid ? [addMonthlyCost(env, `user:${uid}`, costMicros)] : []),
+  ]);
 };
 
 const saveAiUsage = async (env, task, calls) => {
@@ -2690,7 +2752,7 @@ const saveAiUsage = async (env, task, calls) => {
  * `runGeminiCalls`를 실행하고, 실패·재시도까지 포함한 토큰 사용량을 `usageTask`로 집계합니다.
  * economy: 월 비용이 상한의 절반을 넘은 사용자. 비싼 모델로 돌아가지 않도록 저렴한 모델만 씁니다.
  */
-const callGeminiWithFallback = async ({ ctx, usageTask, uid, economy = false, ...options }) => {
+const callGeminiWithFallback = async ({ ctx, usageTask, uid, plan, economy = false, ...options }) => {
   const usageCalls = [];
   try {
     return await runGeminiCalls({
@@ -2702,7 +2764,7 @@ const callGeminiWithFallback = async ({ ctx, usageTask, uid, economy = false, ..
     if (usageCalls.length > 0 && options.env?.QUOTA_GUARD) {
       const saving = saveAiUsage(options.env, usageTask, usageCalls);
       ctx?.waitUntil?.(saving);
-      await saveUserCost(options.env, uid, usageCalls);
+      await saveAiCost(options.env, uid, plan, usageCalls);
     }
   }
 };
@@ -3257,6 +3319,7 @@ const runGeminiAnalyzeInternal = async ({
       ctx,
       uid,
       economy: quotaResult.economy,
+      plan: quotaResult.quota?.plan,
       usageTask: normalizedVideoUrl
         ? lowResVideo
           ? "video_long"
@@ -3624,6 +3687,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
       ctx,
       uid: authResult?.uid,
       economy: quotaResult.economy,
+      plan: quotaResult.quota?.plan,
       usageTask: "ask",
       colo,
       apiKey,
@@ -4067,6 +4131,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
       ctx,
       uid: authResult?.uid,
       economy: quotaResult.economy,
+      plan: quotaResult.quota?.plan,
       usageTask: "chat",
       colo,
       apiKey,
@@ -4629,6 +4694,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
       ctx,
       uid: authResult?.uid,
       economy: quotaResult.economy,
+      plan: quotaResult.quota?.plan,
       usageTask: "space_classify",
       colo,
       apiKey,
@@ -5065,6 +5131,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
       ctx,
       uid: authResult?.uid,
       economy: quotaResult.economy,
+      plan: quotaResult.quota?.plan,
       usageTask: "space_synthesize",
       colo,
       apiKey,
@@ -5248,7 +5315,10 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
           }
           saved = await res.json();
         }
-        const effectivePolicy = mergePolicyOverride(defaultPolicy, saved.override);
+        const effectivePolicy = applyFreeBudget(
+          mergePolicyOverride(defaultPolicy, saved.override),
+          saved.freeTotalCostMicros
+        );
         policyCache = { policy: effectivePolicy, fetchedAt: Date.now() };
         return jsonResponse(
           {
@@ -5258,6 +5328,7 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
             hasOverride: Boolean(saved.override),
             updatedAt: saved.updatedAt || null,
             updatedBy: saved.updatedBy || null,
+            freeTotalCostMicros: saved.freeTotalCostMicros || 0,
             adminEmail: authResult.email || null,
           },
           200,
@@ -5271,6 +5342,7 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
     if (request.method === "DELETE") {
       try {
         const defaultPolicy = buildDefaultPolicyFromEnv(env);
+        let freeTotalCostMicros = 0;
         if (env?.QUOTA_GUARD) {
           const stub = getQuotaStub(env, "policy:global");
           const res = await stub.fetch("https://quota-guard.internal/policy", {
@@ -5280,16 +5352,19 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
           if (!res.ok) {
             throw new Error(`Failed to reset policy: HTTP ${res.status}`);
           }
+          ({ freeTotalCostMicros } = await res.json());
         }
-        policyCache = { policy: defaultPolicy, fetchedAt: Date.now() };
+        const effectivePolicy = applyFreeBudget(defaultPolicy, freeTotalCostMicros);
+        policyCache = { policy: effectivePolicy, fetchedAt: Date.now() };
         return jsonResponse(
           {
             defaultPolicy,
-            effectivePolicy: defaultPolicy,
+            effectivePolicy,
             override: null,
             hasOverride: false,
             updatedAt: null,
             updatedBy: null,
+            freeTotalCostMicros,
             adminEmail: authResult.email || null,
           },
           200,
@@ -5780,7 +5855,10 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
         fields: {
           ...(outOfCredits
             ? {
-                fullSummary: getServerMessage(language, "savedWithoutAi"),
+                fullSummary: getServerMessage(
+                  language,
+                  analysisRes.quotaType === "free_budget" ? "savedWhilePaused" : "savedWithoutAi"
+                ),
                 status: "ready",
                 errorMessage: null,
               }
@@ -6051,7 +6129,12 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
             contentType: fallbackContentType,
             ...(savedWithoutAi
               ? {
-                  fullSummary: getServerMessage(language, "savedWithoutAiUrl"),
+                  fullSummary: getServerMessage(
+                    language,
+                    analysisRes.quotaType === "free_budget"
+                      ? "savedWhilePausedUrl"
+                      : "savedWithoutAiUrl"
+                  ),
                   status: "ready",
                   errorMessage: null,
                 }

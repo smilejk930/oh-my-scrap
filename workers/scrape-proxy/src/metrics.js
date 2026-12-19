@@ -1269,6 +1269,7 @@ const queryOverviewAndFeatures = (sql, { sinceDayKey, untilDayKey, since14dKey }
     credits: 0,
     monthly_credits: 0,
     monthly_cost: 0,
+    free_budget: 0,
     video_multimodal: 0,
   };
   const quotaRows = sql

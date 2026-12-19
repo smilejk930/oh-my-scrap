@@ -85,6 +85,8 @@ const TIER_FIELDS = [
   ["Cost", "monthlyCostCents", "admin.limitMonthlyCost"],
 ];
 
+const FREE_BUDGET_WARN_RATIO = 0.8;
+
 const tierToDraft = (tier, limits) =>
   Object.fromEntries(TIER_FIELDS.map(([suffix, key]) => [tier + suffix, String(limits?.[key] ?? "")]));
 
@@ -98,6 +100,7 @@ const policyToDraft = (policy) => ({
   ...Object.fromEntries(
     ADMIN_CREDIT_TASKS.map((task) => [`cost_${task}`, String(policy?.creditCosts?.[task] ?? "")])
   ),
+  freeBudget: String(policy?.freeTotalMonthlyCostCents ?? ""),
   rpm: String(policy?.rpm ?? 10),
   ipRpm: String(policy?.ipRpm ?? 30),
   blockedDomainsText: Array.isArray(policy?.blockedDomains)
@@ -138,7 +141,10 @@ const validateDraft = (draft) => {
   const free = parseTier("free");
   const pro = parseTier("pro");
 
-  const { creditCost } = ADMIN_POLICY_BOUNDS;
+  const { creditCost, freeBudget } = ADMIN_POLICY_BOUNDS;
+  const freeTotalMonthlyCostCents = parseIntInRange(draft.freeBudget, freeBudget.min, freeBudget.max);
+  if (freeTotalMonthlyCostCents === null) errors.freeBudget = true;
+
   const creditCosts = {};
   for (const task of ADMIN_CREDIT_TASKS) {
     creditCosts[task] = parseIntInRange(draft[`cost_${task}`], creditCost.min, creditCost.max);
@@ -168,6 +174,7 @@ const validateDraft = (draft) => {
           thinkingLevel,
           free,
           pro,
+          freeTotalMonthlyCostCents,
           creditCosts,
           rpm,
           ipRpm,
@@ -566,6 +573,8 @@ const AdminPage = ({ onBack }) => {
 
   const defaultPolicy = policyState?.defaultPolicy || null;
   const effectivePolicy = policyState?.effectivePolicy || null;
+  const freeTotalCostCents = (policyState?.freeTotalCostMicros || 0) / 10000;
+  const freeBudgetCents = effectivePolicy?.freeTotalMonthlyCostCents ?? 0;
   const updatedTimeLabel = formatDateTimeLocal(policyState?.updatedAt, language);
   const selectedUserResetLabel = selectedUser?.quota?.resetAt
     ? formatResetTimeLocal(selectedUser.quota.resetAt, language) || "00:00 UTC"
@@ -1054,6 +1063,48 @@ const AdminPage = ({ onBack }) => {
                       </div>
                     </div>
                   </div>
+                </section>
+
+                {/* Monthly AI Budget Card for All Free Users */}
+                <section className="admin-card">
+                  <div className="admin-card-head">
+                    <h2>{t("admin.freeBudgetTitle")}</h2>
+                    <p>{t("admin.freeBudgetDesc")}</p>
+                  </div>
+                  <label className="admin-field">
+                    <span className="admin-field-label">{t("admin.freeBudgetLabel")}</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={ADMIN_POLICY_BOUNDS.freeBudget.min}
+                      max={ADMIN_POLICY_BOUNDS.freeBudget.max}
+                      step={1}
+                      value={draft.freeBudget}
+                      onChange={(e) => handleFieldChange("freeBudget", e.target.value)}
+                      className={validation.errors.freeBudget ? "is-invalid" : ""}
+                    />
+                    <span className="admin-field-default">
+                      {t("admin.defaultValue", { value: defaultPolicy?.freeTotalMonthlyCostCents ?? "" })}
+                    </span>
+                  </label>
+                  <p className="admin-free-budget">
+                    {t("admin.freeBudgetUsed", {
+                      used: (freeTotalCostCents / 100).toFixed(2),
+                      limit: (freeBudgetCents / 100).toFixed(2),
+                    })}
+                  </p>
+                  {freeTotalCostCents >= freeBudgetCents * FREE_BUDGET_WARN_RATIO && (
+                    <div className="admin-inline-warning" role="status">
+                      <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: "1px" }} />
+                      <span>
+                        {t(
+                          effectivePolicy?.isFreePaused
+                            ? "admin.freeBudgetPaused"
+                            : "admin.freeBudgetNear"
+                        )}
+                      </span>
+                    </div>
+                  )}
                 </section>
 
                 {/* Credit Costs Card */}
@@ -1664,6 +1715,7 @@ const AdminPage = ({ onBack }) => {
                             credits: metricsData.quotaExceededByType?.credits ?? 0,
                             monthly: metricsData.quotaExceededByType?.monthly_credits ?? 0,
                             cost: metricsData.quotaExceededByType?.monthly_cost ?? 0,
+                            freeBudget: metricsData.quotaExceededByType?.free_budget ?? 0,
                             video: metricsData.quotaExceededByType?.video_multimodal ?? 0,
                           })}
                         </span>
