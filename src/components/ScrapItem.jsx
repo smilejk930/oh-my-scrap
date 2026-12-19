@@ -44,6 +44,7 @@ import {
   hasSearchMatchInText,
   extractMatchSnippet,
 } from "../utils/scrapSearch";
+import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 const HighlightedText = ({ text, parsedQuery, isTagField = false }) => {
   if (!parsedQuery || !text) return text;
@@ -427,7 +428,7 @@ const ScrapItem = ({
         >
           <div className="card-thumb-wrap">
             <img
-              src={scrap.thumbnail || "/placeholder.svg"}
+              src={getScrapThumbnailSrc(scrap.thumbnail)}
               alt="thumb"
               className={isImageScrap ? "is-screenshot" : undefined}
               style={{
@@ -634,7 +635,7 @@ const ScrapItem = ({
       >
         <div className="scrap-item-row">
           <img
-            src={scrap.thumbnail || "/placeholder.svg"}
+            src={getScrapThumbnailSrc(scrap.thumbnail)}
             alt="thumb"
             className={`scrap-thumbnail ${isCompactSplit ? "compact" : ""} ${isImageScrap ? "is-screenshot" : ""}`}
             onError={(e) => {

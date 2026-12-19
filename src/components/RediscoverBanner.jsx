@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Sparkles, Shuffle, X } from "lucide-react";
 import { differenceInCalendarDays, format } from "date-fns";
 import { useTranslation } from "../i18n/useTranslation";
+import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 const DISMISS_STORAGE_KEY = "oms_rediscover_dismissed";
 
@@ -82,7 +83,7 @@ const RediscoverBanner = ({ scraps, onSelectScrap }) => {
       }}
     >
       <img
-        src={scrap.thumbnail || "/placeholder.svg"}
+        src={getScrapThumbnailSrc(scrap.thumbnail)}
         alt=""
         className="rediscover-thumb"
         onError={(e) => {

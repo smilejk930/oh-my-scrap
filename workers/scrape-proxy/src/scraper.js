@@ -325,15 +325,6 @@ export const generateBasicTags = (url, isYoutubeVideo = false) => {
   }
 };
 
-export const getGoogleFaviconUrl = (url) => {
-  try {
-    const hostname = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=128`;
-  } catch {
-    return null;
-  }
-};
-
 const extractNotionPageTitle = (url) => {
   try {
     const u = new URL(url);
@@ -716,7 +707,7 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
     hasMeaningfulTitle = true;
   }
 
-  let thumbnail = getGoogleFaviconUrl(url);
+  let thumbnail = null;
   if (ytMatch?.[1]) {
     thumbnail = `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
   } else if (ghRepo) {
@@ -1002,7 +993,7 @@ export const scrapeUrlOnServer = async ({
 
       return {
         title: ytTitle,
-        thumbnail: ytThumbnail || getGoogleFaviconUrl(url),
+        thumbnail: ytThumbnail || null,
         content,
         description: ytChannel ? getMessage(language, "channelPrefix", { name: ytChannel }) : "",
         skipAi,
@@ -1077,7 +1068,7 @@ export const scrapeUrlOnServer = async ({
       return buildFallbackScrapOnServer(url, language, shareContext);
     }
 
-    const thumbnail = parsed.ogImage || parsed.iconHref || getGoogleFaviconUrl(url);
+    const thumbnail = parsed.ogImage || parsed.iconHref || null;
     const siteMeta = getSiteMetadata(url);
 
     if (parsed.aiOptOut) {

@@ -14,6 +14,7 @@ import { useTranslation } from "../i18n/useTranslation";
 import { hasMarkdownTable } from "../utils/markdown";
 import MarkdownContent from "./MarkdownContent";
 import ScrapDetailOverlay from "./ScrapDetailOverlay";
+import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 let askMsgSeq = 0;
 const nextAskMsgId = (prefix) => {
@@ -335,7 +336,7 @@ const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all"
                                 }}
                               >
                                 <img
-                                  src={liveScrap.thumbnail || "/placeholder.svg"}
+                                  src={getScrapThumbnailSrc(liveScrap.thumbnail)}
                                   alt=""
                                   onError={(e) => {
                                     e.target.src = "/placeholder.svg";

@@ -37,6 +37,7 @@ import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import ScrapChatPanel from "./ScrapChatPanel";
 import MarkdownContent from "./MarkdownContent";
 import SpaceAssignPopover from "./SpaceAssignPopover";
+import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 const getHostname = (url) => {
   try {
@@ -477,7 +478,7 @@ const ScrapDetailPane = ({
                         aria-label={t("common.openOriginalNewTab")}
                       >
                         <img
-                          src={scrap.thumbnail || "/placeholder.svg"}
+                          src={getScrapThumbnailSrc(scrap.thumbnail)}
                           alt={scrap.title || "thumbnail"}
                           className={`detail-hero-thumb ${isImageScrap ? "is-screenshot" : ""}`}
                           onError={(e) => {
@@ -491,7 +492,7 @@ const ScrapDetailPane = ({
                     ) : (
                       <div className="detail-hero-thumb-static">
                         <img
-                          src={scrap.thumbnail || "/placeholder.svg"}
+                          src={getScrapThumbnailSrc(scrap.thumbnail)}
                           alt={scrap.title || "thumbnail"}
                           className={`detail-hero-thumb ${isImageScrap ? "is-screenshot" : ""}`}
                           onError={(e) => {

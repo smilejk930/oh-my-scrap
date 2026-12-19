@@ -15,6 +15,7 @@ import {
   requestAccountCleanup,
   runAccountDeletion,
 } from "../src/services/accountDeletion.js";
+import { getScrapThumbnailSrc } from "../src/utils/scrapThumbnail.js";
 import { getConsentStatus, TERMS_VERSION } from "../src/services/consent.js";
 import { REQUIRED_TERMS_VERSION } from "../workers/scrape-proxy/src/consent.js";
 import { getLegalDocument } from "../src/i18n/legalContent.js";
@@ -213,4 +214,10 @@ test("legal documents have the same sections in every language", () => {
       );
     }
   }
+});
+
+test("thumbnails never load from the Google favicon service", () => {
+  assert.equal(getScrapThumbnailSrc("https://www.google.com/s2/favicons?domain=a.com&sz=128"), "/placeholder.svg");
+  assert.equal(getScrapThumbnailSrc(null), "/placeholder.svg");
+  assert.equal(getScrapThumbnailSrc("https://a.com/og.png"), "https://a.com/og.png");
 });

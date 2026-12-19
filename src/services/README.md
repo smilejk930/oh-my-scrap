@@ -45,7 +45,7 @@
 - `[localUserData.js]` — `localStorage`(`oms_cache_purge_required`, `oms_cache_epoch`, `oms_cache_has_user`)와 `sessionStorage`(`oms_tab_has_user`)를 읽고 쓰며, `indexedDB.deleteDatabase`, `caches.delete`, Web Locks(`oms_cache_purge`), `storage`·`online` 리스너, `location.reload()`를 사용합니다.
 - `[gemini.js]` — `getAuthHeaders()`로 Firebase ID 토큰을 획득해 Cloudflare Worker `POST /scraps/ingest`, `POST /analyze`, `POST /ask`, `GET /quota`, `DELETE /account/quota` 엔드포인트로 요청을 보냅니다.
 - `[admin.js]` — `getAuthHeaders()`로 Firebase ID 토큰을 획득해 Cloudflare Worker `GET/PUT/DELETE /admin/policy`, `GET /admin/users`, `GET /admin/users/:uid`, `PUT /admin/users/:uid/plan`, `POST /admin/users/:uid/reset-usage` 엔드포인트로 요청을 보냅니다.
-- `[scraper.js]` — 폴백 썸네일로 Google Favicon URL(`https://www.google.com/s2/favicons`)을 생성하고 `[externalLink.js:openExternalUrl]`로 외부 링크를 엽니다(외부 웹 스크래핑 요청은 수행하지 않으며 Worker `POST /scraps/ingest`가 전담).
+- `[scraper.js]` — 썸네일이 없으면 `null`을 반환하고(Google 파비콘 서비스는 사이트 도메인과 IP가 전송되므로 사용하지 않음) `[externalLink.js:openExternalUrl]`로 외부 링크를 엽니다(외부 웹 스크래핑 요청은 수행하지 않으며 Worker `POST /scraps/ingest`가 전담).
 
 ## Verification
 - Run: `npm run lint`

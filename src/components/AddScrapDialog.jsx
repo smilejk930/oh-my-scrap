@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { motion as Motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
+import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 const extractImageFileFromClipboardData = (clipboardData) => {
   const items = clipboardData?.items;
@@ -651,7 +652,7 @@ const AddScrapDialog = ({
                   </div>
                 </div>
                 <img
-                  src={duplicateScrap.thumbnail || "/placeholder.svg"}
+                  src={getScrapThumbnailSrc(duplicateScrap.thumbnail)}
                   alt=""
                   className="duplicate-banner-thumb"
                   onError={(e) => {

@@ -16,6 +16,7 @@ import {
 import { getSpaceColorTheme } from "../utils/spaceMeta";
 import SpaceIcon from "./SpaceIcon";
 import ScrapDetailOverlay from "./ScrapDetailOverlay";
+import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 const SAFE_THUMB_DATA_URL_RE = /^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/i;
 
@@ -258,7 +259,7 @@ const MobileSearchOverlay = ({
         ) : (
           <div className="mobile-search-results">
             {results.map((scrap) => {
-              const thumbSrc = resolveSafeThumbSrc(scrap.thumbnail);
+              const thumbSrc = resolveSafeThumbSrc(getScrapThumbnailSrc(scrap.thumbnail));
               const createdAt = scrap.createdAt?.toDate ? scrap.createdAt.toDate() : null;
               const dateStr = createdAt ? format(createdAt, "yy.MM.dd") : t("common.justNow");
               const assignedSpace = scrap.spaceId ? spaceMap?.get(scrap.spaceId) || null : null;

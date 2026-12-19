@@ -259,15 +259,6 @@ export const fetchWithTimeout = async (url, options = {}, timeoutMs = REQUEST_TI
   }
 };
 
-const getGoogleFaviconUrl = (url) => {
-  try {
-    const hostname = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=128`;
-  } catch {
-    return "/placeholder.svg";
-  }
-};
-
 // Notion publish 페이지(*.notion.site)는 URL slug의 마지막 32자 hex가
 // page id이고 그 앞이 dash로 연결된 페이지 제목이라 이를 복원해 사용한다.
 const NOTION_PAGE_ID_REGEX = /-?[0-9a-f]{32}$/i;
@@ -432,7 +423,7 @@ const buildFallbackScrap = (url, language = "en", shareContext = null) => {
     hasMeaningfulTitle = true;
   }
 
-  let thumbnail = getGoogleFaviconUrl(url);
+  let thumbnail = null;
   if (ytMatch?.[1]) {
     thumbnail = `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
   } else if (ghRepo) {

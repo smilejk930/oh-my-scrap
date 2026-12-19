@@ -5385,11 +5385,7 @@ const fetchTargetHtmlInternal = async ({
 const pickSafeScrapThumbnailPatch = ({ mode, scraped }) => {
   const safeThumb = sanitizeHttpUrl(scraped?.thumbnail);
   if (!safeThumb || safeThumb.length > 2048) return null;
-  if (mode === "reanalyze") {
-    if (scraped?.contentRestricted || safeThumb.startsWith("https://www.google.com/s2/favicons")) {
-      return null;
-    }
-  }
+  if (mode === "reanalyze" && scraped?.contentRestricted) return null;
   return safeThumb;
 };
 
