@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { CreditNotice, CreditPill } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useSpaces } from "../context/SpaceContext";
@@ -7,6 +8,7 @@ import { buildAvailableSpacesPayload } from "../utils/spaceMeta";
 import {
   applyRequiredTags,
   buildPendingScrapPayload,
+  extractYoutubeVideoId,
   generateBasicTags,
   extractSharePayload,
   sanitizeHttpUrl,
@@ -62,7 +64,7 @@ const AddScrapDialog = ({
   initialSharedImage = null,
   onViewExisting,
 }) => {
-  const { user, preferredLanguage, useAi, updateUseAi, aiQuota, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { user, preferredLanguage, useAi, updateUseAi, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
   const { scraps, findDuplicateScrap, createScrap, updateScrap } = useScraps();
   const { spaces } = useSpaces();
   const { toast } = useFeedback();
@@ -567,17 +569,7 @@ const AddScrapDialog = ({
               </button>
             </div>
 
-            {aiQuota && (
-              <span
-                className={`quota-pill ${(aiQuota.remaining?.analyze ?? 0) === 0 ? "exhausted" : ""}`}
-                title={t("quota.sectionTitle")}
-              >
-                {t("quota.remainingBadge", {
-                  remaining: aiQuota.remaining?.analyze ?? 0,
-                  limit: aiQuota.limits?.analyze ?? 0,
-                })}
-              </span>
-            )}
+            <CreditPill />
           </div>
 
           {!useAi && scraps.length === 0 && (
@@ -589,7 +581,15 @@ const AddScrapDialog = ({
             </div>
           )}
 
-          {useAi && <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>}
+          {useAi && (
+            <>
+              <CreditNotice
+                task={inputMode === "url" && extractYoutubeVideoId(url) ? "video" : "summary"}
+                savesLink
+              />
+              <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
+            </>
+          )}
 
           {spaces.length > 0 && (
             <div className="dialog-space-row">

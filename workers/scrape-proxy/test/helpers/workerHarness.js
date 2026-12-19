@@ -384,7 +384,7 @@ export const createHarness = (envOverrides = {}) => {
   harness.usage = (uid) =>
     env.QUOTA_GUARD.rows(
       `user:${uid}`,
-      `SELECT day_key AS day, analyze_count AS analyze, video_multimodal_count AS video
+      `SELECT day_key AS day, credits_used AS credits, video_multimodal_count AS video
        FROM daily_usage ORDER BY day_key`
     );
 

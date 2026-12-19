@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, X, Globe, ChevronDown, AlertCircle } from "lucide-react";
-import { sanitizeHttpUrl } from "../services/scraper";
+import { extractYoutubeVideoId, sanitizeHttpUrl } from "../services/scraper";
 import {
   ingestScrap,
   isAiQuotaError,
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
+import { CreditNotice, CreditPill } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useFeedback } from "../context/FeedbackContext";
@@ -14,7 +15,7 @@ import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 
 const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
-  const { preferredLanguage, aiQuota, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { preferredLanguage, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
   const { updateScrap } = useScraps();
   const { toast } = useFeedback();
   const { t } = useTranslation();
@@ -148,17 +149,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
               AI
             </button>
           </div>
-          {aiQuota && (
-            <span
-              className={`quota-pill ${(aiQuota.remaining?.analyze ?? 0) === 0 ? "exhausted" : ""}`}
-              title={t("quota.sectionTitle")}
-            >
-              {t("quota.remainingBadge", {
-                remaining: aiQuota.remaining?.analyze ?? 0,
-                limit: aiQuota.limits?.analyze ?? 0,
-              })}
-            </span>
-          )}
+          <CreditPill />
           <AnimatePresence initial={false}>
             {localUseAi && (
               <motion.div
@@ -191,7 +182,10 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
         </div>
 
         {localUseAi && (
-          <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
+          <>
+            <CreditNotice task={extractYoutubeVideoId(scrap.url) ? "video" : "summary"} />
+            <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
+          </>
         )}
 
         {errorMsg && (

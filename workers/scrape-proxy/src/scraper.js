@@ -81,8 +81,11 @@ const SERVER_MESSAGES = {
       "Long video ({{min}}m {{sec}}s) without an official description for text summary. Saved basic link info.",
     unknownDurationBasicOnlySkip:
       "Could not confirm this video's length (live stream or lookup failure) and no usable official description was found. Saved basic link info.",
-    dailyAnalyzeExceeded:
-      "Daily AI analysis limit ({{limit}}) reached. Resets at {{resetTime}}.",
+    creditsExceeded:
+      "Not enough AI credits left (needs {{cost}}, {{remaining}} left). Resets at {{resetTime}}.",
+    savedWithoutAi: "Saved without a summary because you ran out of AI credits.",
+    savedWithoutAiUrl:
+      "Saved without a summary because you ran out of AI credits. You can re-analyze it once your credits reset.",
     dailyVideoExceeded:
       "Daily YouTube video AI limit ({{limit}}) reached. Resets at {{resetTime}}.",
     rateLimited:
@@ -110,8 +113,11 @@ const SERVER_MESSAGES = {
       "요약에 활용할 공식 영상 설명이 없는 장시간 영상({{min}}분 {{sec}}초)이라 기본 정보만 저장했습니다.",
     unknownDurationBasicOnlySkip:
       "영상 길이를 확인할 수 없고(라이브 또는 조회 실패) 요약에 활용할 공식 영상 설명도 없어 기본 정보만 저장했습니다.",
-    dailyAnalyzeExceeded:
-      "오늘의 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
+    creditsExceeded:
+      "남은 AI 크레딧이 부족합니다(필요 {{cost}}, 남음 {{remaining}}). {{resetTime}}에 다시 채워집니다.",
+    savedWithoutAi: "남은 AI 크레딧이 부족해 요약 없이 저장했습니다.",
+    savedWithoutAiUrl:
+      "남은 AI 크레딧이 부족해 요약 없이 저장했습니다. 크레딧이 다시 채워지면 재분석할 수 있습니다.",
     dailyVideoExceeded:
       "오늘의 YouTube 영상 AI 분석 한도({{limit}}회)를 모두 사용했습니다. {{resetTime}}에 초기화됩니다.",
     rateLimited:
@@ -139,8 +145,11 @@ const SERVER_MESSAGES = {
       "要約に利用できる公式説明文がない長尺動画（{{min}}分{{sec}}秒）のため、基本情報として保存しました。",
     unknownDurationBasicOnlySkip:
       "動画の長さを確認できず（ライブ配信または取得失敗）、要約に利用できる公式説明文もないため、基本情報として保存しました。",
-    dailyAnalyzeExceeded:
-      "本日のAI分析上限（{{limit}}回）に達しました。{{resetTime}}にリセットされます。",
+    creditsExceeded:
+      "AI クレジットが不足しています（必要 {{cost}}、残り {{remaining}}）。{{resetTime}} に補充されます。",
+    savedWithoutAi: "AI クレジットが不足しているため、要約なしで保存しました。",
+    savedWithoutAiUrl:
+      "AI クレジットが不足しているため、要約なしで保存しました。補充後に再分析できます。",
     dailyVideoExceeded:
       "本日のYouTube動画AI分析上限（{{limit}}回）に達しました。{{resetTime}}にリセットされます。",
     rateLimited:
@@ -168,8 +177,11 @@ const SERVER_MESSAGES = {
       "长视频（{{min}}分{{sec}}秒）缺少可用于摘要的官方简介，已保存基础信息。",
     unknownDurationBasicOnlySkip:
       "无法确认视频时长（直播或查询失败），且缺少可用于摘要的官方简介，已保存基础信息。",
-    dailyAnalyzeExceeded:
-      "今日 AI 分析额度（{{limit}}次）已用完，将于 {{resetTime}} 重置。",
+    creditsExceeded:
+      "剩余 AI 积分不足（需要 {{cost}}，剩余 {{remaining}}），将于 {{resetTime}} 重新发放。",
+    savedWithoutAi: "AI 积分不足，已保存但未生成摘要。",
+    savedWithoutAiUrl:
+      "AI 积分不足，已保存但未生成摘要。积分重新发放后可重新分析。",
     dailyVideoExceeded:
       "今日 YouTube 视频 AI 额度（{{limit}}次）已用完，将于 {{resetTime}} 重置。",
     rateLimited:
@@ -194,10 +206,18 @@ export const getServerMessage = getMessage;
 
 export const formatServerWorkerErrorMessage = (errResult, language = "en") => {
   const code = errResult?.code || "";
-  const resetAt = errResult?.resetAt ? String(errResult.resetAt).slice(11, 16) + " UTC" : "00:00 UTC";
+  const resetIso = String(errResult?.resetAt || "");
+  // 하루 넘게 남았으면(월 한도) 날짜도 함께 적습니다.
+  const isLaterThanDay = Date.parse(resetIso) - Date.now() > 24 * 60 * 60 * 1000;
+  const resetAt = `${isLaterThanDay ? `${resetIso.slice(0, 10)} ` : ""}${resetIso.slice(11, 16) || "00:00"} UTC`;
   if (code === "DAILY_LIMIT_EXCEEDED") {
-    const key = errResult.quotaType === "video_multimodal" ? "dailyVideoExceeded" : "dailyAnalyzeExceeded";
-    return getMessage(language, key, { limit: errResult.limit ?? 0, resetTime: resetAt });
+    return errResult.quotaType === "video_multimodal"
+      ? getMessage(language, "dailyVideoExceeded", { limit: errResult.limit ?? 0, resetTime: resetAt })
+      : getMessage(language, "creditsExceeded", {
+          cost: errResult.cost ?? 0,
+          remaining: errResult.quota?.remaining?.credits ?? 0,
+          resetTime: resetAt,
+        });
   }
   if (code === "RATE_LIMITED") {
     return getMessage(language, "rateLimited", { seconds: errResult.retryAfterSeconds || 60 });

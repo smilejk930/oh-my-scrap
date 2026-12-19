@@ -554,3 +554,169 @@ for (const { name, options } of viewports) {
     assert.equal(await items.count(), 1);
   });
 }
+
+for (const { name, options } of viewports) {
+  test(`${name}: 차감량을 미리 보여주고, 크레딧이 부족하면 Pro 출시 알림을 신청할 수 있다`, { timeout: 90_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    const quota = {
+      serviceMode: "free_open",
+      plan: "free",
+      resetAt: "2030-01-01T00:00:00.000Z",
+      creditsResetAt: "2030-02-01T00:00:00.000Z",
+      limits: { credits: 30, monthlyCredits: 100, videoMultimodal: 5, rpm: 10 },
+      usage: { credits: 10, monthlyCredits: 40, videoMultimodal: 1 },
+      remaining: { credits: 20, monthlyCredits: 60, videoMultimodal: 4 },
+      creditCosts: { summary: 1, ask: 1, organize: 1, insight: 3, videoShort: 5, videoLong: 10 },
+      proNotify: false,
+    };
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "*, PUT",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      const { pathname } = new URL(request.url());
+      if (pathname === "/quota") return route.fulfill({ headers, json: quota });
+      if (pathname === "/pro-notify") {
+        quota.proNotify = request.postDataJSON().enabled;
+        return route.fulfill({ headers, json: { quota } });
+      }
+      return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
+    });
+    const page = await context.newPage();
+    const shot = (step) => page.screenshot({ path: `${SHOT_DIR}/${name}-credits-${step}.png` });
+
+    try {
+      await page.goto(APP_URL);
+      await signIn(page, `credits-${name}@example.com`);
+      await acceptTerms(page);
+      const openDialog = () =>
+        page.locator(".first-save-welcome").getByRole("button", { name: "내 링크 붙여넣기" }).click();
+      const dialog = page.locator(".dialog-box").last();
+
+      await openDialog();
+      await dialog.getByText("크레딧 20/30").waitFor();
+      await dialog.getByText("한 번에 1크레딧을 사용합니다.").waitFor();
+      await dialog.locator('input:not([type="file"])').first().fill("https://youtu.be/abcdefghijk");
+      await dialog.getByText("3분 이하 5, 그보다 길면 10크레딧").waitFor();
+      await page.waitForTimeout(500);
+      await shot("1-video");
+
+      quota.usage = { credits: 30, monthlyCredits: 70, videoMultimodal: 1 };
+      quota.remaining = { credits: 0, monthlyCredits: 30, videoMultimodal: 4 };
+      await page.reload();
+      await openDialog();
+      await dialog.getByText("요약 없이 저장됩니다").waitFor();
+      await page.waitForTimeout(500);
+      await shot("2-empty");
+      await dialog.getByRole("button", { name: "출시 알림 받기" }).click();
+      await dialog.getByRole("button", { name: "신청 취소" }).waitFor();
+      assert.equal(quota.proNotify, true);
+
+      await page.keyboard.press("Escape");
+      await page.locator(".dialog-box").waitFor({ state: "detached" });
+      await page.locator(".desktop-profile-btn, .mobile-profile-btn").filter({ visible: true }).click();
+      const card = page.locator(".profile-quota-card");
+      await card.getByText("30/30").waitFor();
+      await card.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      await shot("3-profile");
+      await card.getByRole("button", { name: "신청 취소" }).click();
+      await card.getByRole("button", { name: "출시 알림 받기" }).waitFor();
+      assert.equal(quota.proNotify, false);
+    } catch (error) {
+      await shot("failure").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+for (const { name, options } of viewports) {
+  test(`${name}: 관리자가 작업별 차감량을 바꾸고 AI 비용을 확인한다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    const policy = {
+      serviceMode: "free_open",
+      thinkingLevel: "low",
+      free: { credits: 30, monthlyCredits: 100, videoMultimodal: 5, monthlyCostCents: 60 },
+      pro: { credits: 100, monthlyCredits: 300, videoMultimodal: 10, monthlyCostCents: 200 },
+      creditCosts: { summary: 1, ask: 1, organize: 1, insight: 3, videoShort: 5, videoLong: 10 },
+      rpm: 10,
+      ipRpm: 30,
+      blockedDomains: [],
+    };
+    let saved = null;
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "*, PUT",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      const { pathname } = new URL(request.url());
+      if (pathname === "/admin/policy") {
+        if (request.method() === "PUT") saved = request.postDataJSON();
+        return route.fulfill({
+          headers,
+          json: { defaultPolicy: policy, effectivePolicy: saved || policy, hasOverride: Boolean(saved) },
+        });
+      }
+      if (pathname === "/admin/metrics") {
+        return route.fulfill({
+          headers,
+          json: {
+            proInterest: { reachedUsers: 4, requestedUsers: 1, ratePct: 25 },
+            quotaExceededByType: { credits: 6, video_multimodal: 1 },
+            aiUsage: [
+              {
+                task: "video_long",
+                model: "gemini-helium",
+                calls: 3,
+                completed: 2,
+                timeouts: 0,
+                inputTokens: 110000,
+                outputTokens: 940,
+                costUsd: 0.172,
+              },
+            ],
+          },
+        });
+      }
+      if (pathname.startsWith("/admin/")) return route.fulfill({ status: 200, headers, json: {} });
+      return route.fulfill({ status: 503, headers, json: {} });
+    });
+    const page = await context.newPage();
+    try {
+      await signIn(page, `policy-${name}@example.com`);
+      await acceptTerms(page);
+      await page.locator(".first-save-welcome").waitFor();
+      await page.goto(`${APP_URL}/admin`);
+      const longVideo = page.getByLabel("3~20분 영상");
+      await longVideo.fill("0");
+      assert.equal(await longVideo.evaluate((el) => el.classList.contains("is-invalid")), true);
+      await longVideo.fill("12");
+      await page.screenshot({ path: `${SHOT_DIR}/${name}-admin-credits.png`, fullPage: true });
+      await page.locator('.admin-page button[type="submit"], form button[type="submit"]').first().click();
+      await page.waitForFunction(() => !document.querySelector("form .animate-spin"));
+      await page.waitForTimeout(500);
+      assert.deepEqual(saved?.creditCosts, { ...policy.creditCosts, videoLong: 12 });
+      assert.deepEqual(saved.free, policy.free);
+
+      await page.getByRole("tab", { name: "지표" }).click();
+      const usage = page.locator(".admin-card", { hasText: "작업별 AI 토큰 사용량" });
+      await usage.getByText("$0.0860").waitFor();
+      await page.getByText("한도 도달 4명 중 1명 신청").waitFor();
+      await page.screenshot({ path: `${SHOT_DIR}/${name}-admin-metrics.png` });
+      await usage.screenshot({ path: `${SHOT_DIR}/${name}-admin-usage.png` });
+    } catch (error) {
+      await page.screenshot({ path: `${SHOT_DIR}/${name}-policy-failure.png`, fullPage: true }).catch(() => {});
+      throw error;
+    }
+  });
+}

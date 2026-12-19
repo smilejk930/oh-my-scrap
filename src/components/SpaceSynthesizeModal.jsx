@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   Trash2,
 } from "lucide-react";
+import { CreditNotice, CreditPill } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
@@ -72,7 +73,7 @@ const SpaceSynthesizeModal = ({
   onClose,
   onShareWithArtifact = null,
 }) => {
-  const { user, preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { user, preferredLanguage, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { toast, confirm } = useFeedback();
   const { t } = useTranslation();
 
@@ -393,17 +394,7 @@ const SpaceSynthesizeModal = ({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
-            {aiQuota && (
-              <span
-                className={`quota-pill ${(aiQuota.remaining?.ask ?? 0) === 0 ? "exhausted" : ""}`}
-                title={t("quota.sectionTitle")}
-              >
-                {t("quota.askRemainingBadge", {
-                  remaining: aiQuota.remaining?.ask ?? 0,
-                  limit: aiQuota.limits?.ask ?? 0,
-                })}
-              </span>
-            )}
+            <CreditPill />
             <button
               type="button"
               onClick={handleClose}
@@ -543,7 +534,7 @@ const SpaceSynthesizeModal = ({
 
                 {errorMsg && <div className="synthesize-error-banner">{errorMsg}</div>}
 
-                <p className="ai-quota-deduct-note">{t("synthesize.quotaNotice")}</p>
+                <CreditNotice task="insight" costKey="synthesize.quotaNotice" />
 
                 <div className="synthesize-footer-actions">
                   <button

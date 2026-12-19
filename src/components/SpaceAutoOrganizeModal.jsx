@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Sparkles, Loader2, Check, FolderPlus, ArrowRight, AlertCircle } from "lucide-react";
+import { CreditNotice, CreditPill } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useSpaces } from "../context/SpaceContext";
@@ -15,7 +16,7 @@ import SpaceIcon from "./SpaceIcon";
 import { MAX_SPACES, getSpaceColorTheme } from "../utils/spaceMeta";
 
 const SpaceAutoOrganizeModal = ({ onClose }) => {
-  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { preferredLanguage, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { scraps } = useScraps();
   const { spaces, spaceMap, createSpace, batchAssignSpaces } = useSpaces();
   const { toast, confirm } = useFeedback();
@@ -248,8 +249,6 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
     }
   };
 
-  const askRemaining = aiQuota?.remaining?.ask;
-  const askLimit = aiQuota?.limits?.ask;
 
   return (
     <motion.div
@@ -284,17 +283,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            {aiQuota && (
-              <span
-                className={`quota-pill ${askRemaining === 0 ? "exhausted" : ""}`}
-                title={t("quota.sectionTitle")}
-              >
-                {t("quota.askRemainingBadge", {
-                  remaining: askRemaining ?? 0,
-                  limit: askLimit ?? 0,
-                })}
-              </span>
-            )}
+            <CreditPill />
             <button
               type="button"
               className="icon-circle-btn"
@@ -321,7 +310,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
             ) : (
               <>
                 <p className="space-organize-desc">{t("space.organizeIntro")}</p>
-                <p className="ai-quota-deduct-note">{t("space.organizeQuotaNotice")}</p>
+                <CreditNotice task="organize" costKey="space.organizeQuotaNotice" />
                 <div className="space-organize-footer">
                   <button type="button" className="btn btn-secondary" onClick={onClose}>
                     {t("common.cancel")}

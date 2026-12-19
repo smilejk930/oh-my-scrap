@@ -24,7 +24,7 @@ const PRICES = {
 };
 
 /** 캐시된 토큰은 입력에 포함되어 오므로 빼고 계산합니다. 단가를 모르는 모델은 null입니다. */
-const estimateCostUsd = (row) => {
+export const estimateCostUsd = (row) => {
   const price = PRICES[row.model];
   if (!price) return null;
   const cached = Math.min(row.cachedTokens, row.inputTokens);
@@ -52,6 +52,24 @@ const toCount = (value) => {
   const n = Math.round(Number(value));
   return Number.isFinite(n) && n > 0 ? Math.min(n, 10_000_000) : 0;
 };
+
+/**
+ * 한 요청에서 쓴 실제 비용(100만분의 1달러). 시간 초과된 호출은 토큰 수를 알 수 없어 빠집니다.
+ */
+export const sumCostMicros = (calls) =>
+  Math.round(
+    calls.reduce(
+      (sum, call) =>
+        sum +
+        (estimateCostUsd({
+          model: call.model,
+          inputTokens: call.input_tokens || 0,
+          cachedTokens: call.cached_tokens || 0,
+          outputTokens: call.output_tokens || 0,
+        }) || 0),
+      0
+    ) * 1_000_000
+  );
 
 /** Gemini `usageMetadata`를 저장할 토큰 수로 바꿉니다. 추론 토큰은 출력 단가로 청구되므로 출력에 포함합니다. */
 export const readGeminiUsage = (usage) => {

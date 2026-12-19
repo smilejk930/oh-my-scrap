@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
+import { CreditNotice, CreditPill } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useFeedback } from "../context/FeedbackContext";
@@ -46,7 +47,7 @@ const createChatMessage = (prefix, payload) => {
 };
 
 const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = false, onRevealed }) => {
-  const { preferredLanguage, aiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { preferredLanguage, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { saveUserNote } = useScraps();
   const { toast } = useFeedback();
   const { t } = useTranslation();
@@ -257,8 +258,6 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
   };
 
   const canSend = Boolean(input.trim() && !isLoading && !isDisabled);
-  const askRemaining = aiQuota?.remaining?.ask;
-  const askLimit = aiQuota?.limits?.ask;
 
   return (
     <section
@@ -279,17 +278,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
         </div>
 
         <div className="scrap-chat-header-right">
-          {aiQuota && (
-            <span
-              className={`quota-pill scrap-chat-quota ${askRemaining === 0 ? "exhausted" : ""}`}
-              title={t("quota.sectionTitle")}
-            >
-              {t("quota.askRemainingBadge", {
-                remaining: askRemaining ?? 0,
-                limit: askLimit ?? 0,
-              })}
-            </span>
-          )}
+          <CreditPill className="scrap-chat-quota" />
           {messages.length > 0 && (
             <button
               type="button"
@@ -465,6 +454,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                   )}
                 </button>
               </form>
+              <CreditNotice task="ask" />
 
               <p className="scrap-chat-disclaimer">{t("chat.disclaimer")}</p>
             </>

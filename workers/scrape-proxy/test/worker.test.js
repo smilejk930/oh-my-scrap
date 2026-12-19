@@ -33,7 +33,7 @@ const analyze = (h, uid, body = {}) =>
 
 workerTest(
   "quota: DELETE /account/quota does not restore an exhausted daily limit",
-  { FREE_DAILY_ANALYZE_LIMIT: "2" },
+  { FREE_DAILY_CREDITS: "2" },
   async (h) => {
     assert.equal((await analyze(h, "u1")).status, 200);
     assert.equal((await analyze(h, "u1")).status, 200);
@@ -68,7 +68,7 @@ workerTest("quota: wipe removes past days and the plan, which falls back to free
 
   await h.request("u1", "DELETE", "/account/quota");
 
-  assert.deepEqual(h.usage("u1"), [{ day: "2026-11-11", analyze: 1, video: 0 }]);
+  assert.deepEqual(h.usage("u1"), [{ day: "2026-11-11", credits: 1, video: 0 }]);
   assert.equal((await h.request("u1", "GET", "/quota")).body.plan, "free");
 });
 
@@ -85,13 +85,18 @@ workerTest("quota: cleanup alarm deletes only past days and reschedules while re
   await analyze(h, "u1");
   mock.timers.setTime(firstAlarm);
   await guard.runAlarm("user:u1");
-  assert.deepEqual(h.usage("u1"), [{ day: "2026-11-11", analyze: 1, video: 0 }]);
+  assert.deepEqual(h.usage("u1"), [{ day: "2026-11-11", credits: 1, video: 0 }]);
   assert.equal(guard.record("user:u1").alarmAt, firstAlarm + DAY);
 
   mock.timers.setTime(firstAlarm + DAY);
   await guard.runAlarm("user:u1");
   assert.deepEqual(h.usage("u1"), []);
   assert.deepEqual(guard.rows("user:u1", "SELECT * FROM rate_hits"), []);
+  // 월 사용량이 남아 있는 동안은 매일 확인하고, 다음 달이 되면 지운 뒤 멈춥니다.
+  assert.equal(guard.record("user:u1").alarmAt, firstAlarm + 2 * DAY);
+  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  await guard.runAlarm("user:u1");
+  assert.deepEqual(guard.rows("user:u1", "SELECT * FROM monthly_usage"), []);
   assert.equal(guard.record("user:u1").alarmAt, null);
 
   for (const [name, record] of guard.records) {
@@ -189,6 +194,7 @@ for (const { name, item, mode, resolution } of VIDEO_CASES) {
       assert.equal(direct.status, 200);
       assert.equal(h.geminiPayloads.length, 2);
       const video = mode === "video" ? 1 : 0;
+      const credits = !video ? 1 : resolution ? 10 : 5;
       for (const payload of h.geminiPayloads) {
         assert.equal(usesVideo(payload), mode === "video");
         assert.equal(payload.generationConfig.mediaResolution, resolution);
@@ -196,8 +202,8 @@ for (const { name, item, mode, resolution } of VIDEO_CASES) {
           assert.match(payload.contents[0].parts[0].text, /Official description\./);
         }
       }
-      assert.deepEqual(h.usage("direct"), [{ day: "2026-11-10", analyze: 1, video }]);
-      assert.deepEqual(h.usage("queued"), [{ day: "2026-11-10", analyze: 1, video }]);
+      assert.deepEqual(h.usage("direct"), [{ day: "2026-11-10", credits, video }]);
+      assert.deepEqual(h.usage("queued"), [{ day: "2026-11-10", credits, video }]);
     }
     assert.equal(h.docs.get("s1").status, "ready");
   });
@@ -265,7 +271,7 @@ workerTest("ingest: final save is retried once and keeps the charge when it succ
   await h.runIngest("u1");
   assert.equal(h.docs.get("s1").status, "ready");
   assert.equal(refundCount(h), 0);
-  assert.equal(h.usage("u1")[0].analyze, 1);
+  assert.equal(h.usage("u1")[0].credits, 1);
 });
 
 for (const [kind, body] of [
@@ -284,7 +290,7 @@ for (const [kind, body] of [
 
     assert.equal(h.patches.filter((p) => p.fields.status === "ready").length, 2);
     assert.equal(refundCount(h), 1);
-    assert.deepEqual(h.usage("u1"), [{ day: "2026-11-10", analyze: 0, video: 0 }]);
+    assert.deepEqual(h.usage("u1"), [{ day: "2026-11-10", credits: 0, video: 0 }]);
     assert.equal(h.docs.get("s1").status, "failed");
     assert.deepEqual(h.jobs("u1"), []);
   });
@@ -312,7 +318,7 @@ for (const status of [404, 403]) {
     await h.enqueue("u1", "s1");
     await h.runIngest("u1");
     assert.equal(refundCount(h), 0);
-    assert.equal(h.usage("u1")[0].analyze, 1);
+    assert.equal(h.usage("u1")[0].credits, 1);
     assert.ok(!h.patches.some((p) => p.fields.status === "failed"));
   });
 }
@@ -325,7 +331,7 @@ workerTest("ingest: a failed analysis is refunded once even if the failure canno
   await h.enqueue("u1", "s1");
   await h.runIngest("u1");
   assert.equal(refundCount(h), 1);
-  assert.equal(h.usage("u1")[0].analyze, 0);
+  assert.equal(h.usage("u1")[0].credits, 0);
 });
 
 /** Gemini 응답 대기 중에 DO가 중단된 상태를 만들고, 이전 실행을 이어서 진행시키는 함수를 반환합니다. */
@@ -351,7 +357,7 @@ const interruptDuringGemini = async (h, uid) => {
 workerTest("ingest: an interrupted running job reschedules the alarm, then is refunded once", {}, async (h) => {
   await h.enqueue("u1", "s1");
   await interruptDuringGemini(h, "u1");
-  assert.equal(h.usage("u1")[0].analyze, 1);
+  assert.equal(h.usage("u1")[0].credits, 1);
   h.env.SCRAP_INGEST.restart("ingest:u1");
 
   // 중단 직후 플랫폼이 알람을 재시도해도 queued가 없는 상태에서 다음 알람이 남아야 합니다.
@@ -362,7 +368,7 @@ workerTest("ingest: an interrupted running job reschedules the alarm, then is re
   mock.timers.setTime(NOON + 3 * MINUTE);
   await h.runIngest("u1");
   assert.equal(refundCount(h), 1);
-  assert.equal(h.usage("u1")[0].analyze, 0);
+  assert.equal(h.usage("u1")[0].credits, 0);
   assert.equal(h.docs.get("s1").status, "failed");
   assert.deepEqual(h.jobs("u1"), []);
   assert.equal(h.ingestAlarmAt("u1"), null);
@@ -398,7 +404,7 @@ workerTest("ingest: a slow job that is still alive is never treated as interrupt
   await resume();
   assert.equal(h.docs.get("s1").status, "ready");
   assert.equal(refundCount(h), 0);
-  assert.equal(h.usage("u1")[0].analyze, 1);
+  assert.equal(h.usage("u1")[0].credits, 1);
 });
 
 workerTest("ingest: a queued job that waited too long is marked failed without a refund", {}, async (h) => {
@@ -410,7 +416,7 @@ workerTest("ingest: a queued job that waited too long is marked failed without a
   assert.ok(h.docs.get("old").errorMessage);
   assert.equal(h.docs.get("new").status, "ready");
   assert.equal(refundCount(h), 0);
-  assert.deepEqual(h.usage("u1"), [{ day: "2026-11-10", analyze: 1, video: 0 }]);
+  assert.deepEqual(h.usage("u1"), [{ day: "2026-11-10", credits: 1, video: 0 }]);
   assert.deepEqual(h.jobs("u1"), []);
 });
 
@@ -462,7 +468,12 @@ const AI_ENDPOINTS = {
     body: { content: "", image: { mimeType: "image/png", data: "A".repeat(32) } },
     clientTimeoutMs: 85000,
   },
-  "analyze video": { path: "/analyze", body: { videoUrl: VIDEO_URL }, clientTimeoutMs: 90000 },
+  "analyze video": {
+    path: "/analyze",
+    body: { videoUrl: VIDEO_URL },
+    clientTimeoutMs: 90000,
+    credits: 10,
+  },
   ask: {
     path: "/ask",
     body: { question: "What?", scraps: [{ id: "a", title: "A", summary: "S" }] },
@@ -479,6 +490,7 @@ const AI_ENDPOINTS = {
     clientTimeoutMs: 75000,
   },
   synthesize: {
+    credits: 3,
     path: "/spaces/synthesize",
     body: {
       presetType: "comparison_table",
@@ -503,7 +515,7 @@ for (const name of Object.keys(AI_ENDPOINTS)) {
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(h.geminiModels.length, 1);
     const row = dailyRow(h, "u1");
-    assert.equal(row.analyze_count + row.ask_count, 1);
+    assert.equal(row.credits_used, AI_ENDPOINTS[name].credits ?? 1);
   });
 }
 
@@ -516,7 +528,7 @@ for (const [name, response] of [
     h.gemini = response;
     assert.equal((await analyze(h, "u1")).status, 502);
     assert.equal(h.geminiModels.length, 1);
-    assert.equal(dailyRow(h, "u1").analyze_count, 0);
+    assert.equal(dailyRow(h, "u1").credits_used, 0);
   });
 }
 
@@ -530,7 +542,7 @@ for (const [name, response] of [
     assert.equal((await analyze(h, "u1")).status, 502);
     assert.equal(h.geminiModels.length, 2);
     assert.equal(new Set(h.geminiModels).size, 2);
-    assert.equal(dailyRow(h, "u1").analyze_count, 0);
+    assert.equal(dailyRow(h, "u1").credits_used, 0);
   });
 }
 
@@ -554,7 +566,7 @@ workerTest("gemini: fallback success returns normally and charges once", {}, asy
   assert.equal(res.status, 200);
   assert.equal(res.body.title, "AI title");
   assert.equal(h.geminiModels.length, 2);
-  assert.equal(dailyRow(h, "u1").analyze_count, 1);
+  assert.equal(dailyRow(h, "u1").credits_used, 1);
   assert.equal(refundCount(h), 0);
 });
 
@@ -591,7 +603,7 @@ for (const [level, expected] of [
   });
 }
 
-const HIGH_LIMITS = { FREE_DAILY_ANALYZE_LIMIT: "100", FREE_DAILY_ASK_LIMIT: "100" };
+const HIGH_LIMITS = { FREE_MONTHLY_CREDITS: "1000", FREE_DAILY_CREDITS: "1000" };
 
 workerTest("refund: capped at 10 per day across analyze, ask and ingest", HIGH_LIMITS, async (h) => {
   h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
@@ -604,14 +616,14 @@ workerTest("refund: capped at 10 per day across analyze, ask and ingest", HIGH_L
     await h.runIngest("u1");
   }
   let row = dailyRow(h, "u1");
-  assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 10]);
+  assert.deepEqual([row.credits_used, row.refund_count], [0, 10]);
 
   await analyze(h, "u1");
   await callAi(h, "u1", "ask");
   await h.enqueue("u1", "s3");
   await h.runIngest("u1");
   row = dailyRow(h, "u1");
-  assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [2, 1, 10]);
+  assert.deepEqual([row.credits_used, row.refund_count], [3, 10]);
 });
 
 workerTest("refund: concurrent failures are refunded exactly 10 times", HIGH_LIMITS, async (h) => {
@@ -620,7 +632,7 @@ workerTest("refund: concurrent failures are refunded exactly 10 times", HIGH_LIM
     Array.from({ length: 25 }, (_, i) => callAi(h, "u1", i % 2 ? "ask" : "analyze"))
   );
   const row = dailyRow(h, "u1");
-  assert.equal(row.analyze_count + row.ask_count, 15);
+  assert.equal(row.credits_used, 15);
   assert.equal(row.refund_count, 10);
 });
 
@@ -629,14 +641,14 @@ workerTest("refund: the count survives /account/quota and restarts the next day"
   for (let i = 0; i < 10; i += 1) await analyze(h, "u1");
   assert.equal((await h.request("u1", "DELETE", "/account/quota")).status, 200);
   await analyze(h, "u1");
-  assert.equal(dailyRow(h, "u1").analyze_count, 1);
+  assert.equal(dailyRow(h, "u1").credits_used, 1);
 
   mock.timers.setTime(Date.UTC(2026, 10, 11, 0, 1));
   await h.env.QUOTA_GUARD.runAlarm("user:u1");
   assert.deepEqual(h.usage("u1"), []);
   await analyze(h, "u1");
   const row = dailyRow(h, "u1");
-  assert.deepEqual([row.day_key, row.analyze_count, row.refund_count], ["2026-11-11", 0, 1]);
+  assert.deepEqual([row.day_key, row.credits_used, row.refund_count], ["2026-11-11", 0, 1]);
 });
 
 workerTest("refund: an existing daily_usage table keeps its usage and gains the counter", {}, async (h) => {
@@ -655,7 +667,7 @@ workerTest("refund: an existing daily_usage table keeps its usage and gains the 
   h.env.QUOTA_GUARD.restart("user:u1");
   await analyze(h, "u1");
   const row = dailyRow(h, "u1");
-  assert.deepEqual([row.analyze_count, row.refund_count], [3, 2]);
+  assert.deepEqual([row.analyze_count, row.credits_used, row.refund_count], [3, 0, 2]);
 });
 
 workerTest(
@@ -664,12 +676,12 @@ workerTest(
   async (h) => {
     h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
     for (let i = 0; i < 11; i += 1) await analyze(h, "boss");
-    assert.equal(dailyRow(h, "boss").analyze_count, 1);
+    assert.equal(dailyRow(h, "boss").credits_used, 1);
 
     assert.equal((await h.request("boss", "POST", "/admin/users/boss/reset-usage")).status, 200);
     await analyze(h, "boss");
     const row = dailyRow(h, "boss");
-    assert.deepEqual([row.analyze_count, row.refund_count], [0, 1]);
+    assert.deepEqual([row.credits_used, row.refund_count], [0, 1]);
   }
 );
 
@@ -707,7 +719,7 @@ for (const thinking of ["low", "xhigh"]) {
           assert.equal(typeof res.body.error, "string");
           assert.ok(elapsed <= clientTimeoutMs - 10000, `took ${elapsed}ms`);
           const row = dailyRow(h, "u1");
-          assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 1]);
+          assert.deepEqual([row.credits_used, row.refund_count], [0, 1]);
         }
       );
     }
@@ -720,7 +732,7 @@ clockTest("deadline: a slow first model still leaves time for the next one", {},
   const res = await clock.run(callAi(h, "u1", "ask"));
   assert.equal(res.status, 200);
   assert.equal(Date.now() - NOON, 25000);
-  assert.equal(dailyRow(h, "u1").ask_count, 1);
+  assert.equal(dailyRow(h, "u1").credits_used, 1);
 });
 
 clockTest("deadline: no retry or 429 wait starts when too little time is left", {}, async (h, clock) => {
@@ -762,7 +774,7 @@ clockTest("deadline: background ingest has no deadline but keeps the call limit"
   assert.equal(Date.now() - NOON, 2 * 35000);
   assert.equal(h.geminiModels.length, 2);
   assert.equal(h.docs.get("s1").status, "failed");
-  assert.equal(dailyRow(h, "u1").analyze_count, 0);
+  assert.equal(dailyRow(h, "u1").credits_used, 0);
 });
 
 // ---------- 7. Gemini 장애로 인한 실패는 환불 한도에서 제외
@@ -784,13 +796,13 @@ for (const status of [503, 429, 500]) {
     }
     assert.equal(refundCount(h), 15);
     let row = dailyRow(h, "u1");
-    assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 0]);
+    assert.deepEqual([row.credits_used, row.refund_count], [0, 0]);
 
     h.gemini = succeed;
     mock.timers.setTime(NOON + 15 * MINUTE);
     assert.equal((await analyze(h, "u1")).status, 200);
     row = dailyRow(h, "u1");
-    assert.deepEqual([row.analyze_count, row.refund_count], [1, 0]);
+    assert.deepEqual([row.credits_used, row.refund_count], [1, 0]);
   });
 }
 
@@ -801,8 +813,8 @@ workerTest("refund: every AI endpoint refunds an outage without counting it", HI
     assert.equal((await callAi(h, name.replace(/\W/g, "_"), name)).status, 502, name);
     const row = dailyRow(h, name.replace(/\W/g, "_"));
     assert.deepEqual(
-      [row.analyze_count, row.ask_count, row.video_multimodal_count, row.refund_count],
-      [0, 0, 0, 0],
+      [row.credits_used, row.video_multimodal_count, row.refund_count],
+      [0, 0, 0],
       name
     );
   }
@@ -814,7 +826,7 @@ workerTest("refund: an outage is still refunded after the daily limit is used up
   h.gemini = () => geminiError(503);
   await callAi(h, "u1", "ask");
   const row = dailyRow(h, "u1");
-  assert.deepEqual([row.analyze_count, row.ask_count, row.refund_count], [0, 0, 10]);
+  assert.deepEqual([row.credits_used, row.refund_count], [0, 10]);
 });
 
 const LOCATION_ERROR = () => geminiError(400, "User location is not supported");
@@ -847,11 +859,11 @@ for (const [name, [first, rest, counted, envOverrides = {}]] of Object.entries(F
     };
     assert.equal((await clock.run(callAi(h, "u1", "ask"))).status, 502);
     assert.ok(calls > 1);
-    assert.deepEqual([dailyRow(h, "u1").ask_count, dailyRow(h, "u1").refund_count], [0, counted]);
+    assert.deepEqual([dailyRow(h, "u1").credits_used, dailyRow(h, "u1").refund_count], [0, counted]);
 
     calls = 0;
     await clock.run(runIngestOnce(h, "u2", "s1"));
-    assert.deepEqual([dailyRow(h, "u2").analyze_count, dailyRow(h, "u2").refund_count], [0, counted]);
+    assert.deepEqual([dailyRow(h, "u2").credits_used, dailyRow(h, "u2").refund_count], [0, counted]);
   });
 }
 
@@ -859,7 +871,7 @@ workerTest("refund: clients cannot mark a failure as uncounted", HIGH_LIMITS, as
   h.gemini = () => json({ promptFeedback: { blockReason: "SAFETY" } });
   for (let i = 0; i < 11; i += 1) await analyze(h, "u1", { uncounted: true, geminiOutage: true });
   const row = dailyRow(h, "u1");
-  assert.deepEqual([row.analyze_count, row.refund_count], [1, 10]);
+  assert.deepEqual([row.credits_used, row.refund_count], [1, 10]);
 });
 
 // ---------- 탈퇴 익명 집계
@@ -881,6 +893,170 @@ workerTest("account deletion is counted once, anonymously, without recreating us
   assert.equal(Object.values(body.accountDeletions.byReason).reduce((a, b) => a + b), 1);
   assert.equal(body.overview.activeUsers, 0);
   assert.equal((await h.request("gone", "GET", "/account/deleted")).status, 405);
+});
+
+// ---------- AI 크레딧
+
+workerTest("credits: features share one balance, and a too-expensive task is refused without a charge", { FREE_DAILY_CREDITS: "12" }, async (h) => {
+  h.youtube = () => youtubeItem("PT10M");
+  const first = await analyze(h, "u1", { videoUrl: VIDEO_URL });
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body.quota.remaining, {
+    credits: 2,
+    monthlyCredits: 90,
+    videoMultimodal: 4,
+  });
+
+  const refused = await analyze(h, "u1", { videoUrl: VIDEO_URL });
+  assert.equal(refused.status, 429);
+  const { code, quotaType, limit, used, cost } = refused.body;
+  assert.deepEqual(
+    { code, quotaType, limit, used, cost },
+    { code: "DAILY_LIMIT_EXCEEDED", quotaType: "credits", limit: 12, used: 10, cost: 10 }
+  );
+
+  assert.equal((await callAi(h, "u1", "ask")).status, 200);
+  assert.equal((await analyze(h, "u1")).status, 200);
+  assert.equal((await callAi(h, "u1", "ask")).body.quotaType, "credits");
+  assert.equal(h.usage("u1")[0].credits, 12);
+});
+
+workerTest("credits: the daily video cap still applies", { FREE_MONTHLY_CREDITS: "1000", FREE_DAILY_CREDITS: "1000", FREE_DAILY_VIDEO_MULTIMODAL_LIMIT: "1" }, async (h) => {
+  h.youtube = () => youtubeItem("PT2M");
+  assert.equal((await analyze(h, "u1", { videoUrl: VIDEO_URL })).status, 200);
+  assert.equal((await analyze(h, "u1", { videoUrl: VIDEO_URL })).body.quotaType, "video_multimodal");
+  assert.equal((await analyze(h, "u1")).status, 200);
+});
+
+workerTest("credits: admins can change costs, and a refund returns what was charged", { ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  const { body } = await h.request("boss", "GET", "/admin/policy");
+  const policy = body.effectivePolicy;
+  const bad = { ...policy, creditCosts: { ...policy.creditCosts, ask: 0 } };
+  assert.equal((await h.request("boss", "PUT", "/admin/policy", bad)).status, 400);
+
+  const setAskCost = (ask) =>
+    h.request("boss", "PUT", "/admin/policy", { ...policy, creditCosts: { ...policy.creditCosts, ask } });
+  assert.equal((await setAskCost(4)).status, 200);
+  assert.equal((await callAi(h, "u1", "ask")).body.quota.usage.credits, 4);
+
+  // 처리 중에 차감량이 바뀌어도 차감한 4만 돌려줍니다.
+  h.gemini = async () => {
+    await setAskCost(2);
+    return geminiError(503);
+  };
+  await callAi(h, "u1", "ask");
+  assert.equal(h.usage("u1")[0].credits, 4);
+});
+
+for (const source of ["url", "image"]) {
+  workerTest(`credits: a new ${source} scrap is saved without AI when credits run out`, { FREE_DAILY_CREDITS: "0" }, async (h) => {
+    h.youtube = () => youtubeItem("PT2M");
+    await h.enqueue("u1", "s1", source === "url" ? { sourceType: "url", url: VIDEO_URL, image: undefined } : {});
+    await h.runIngest("u1");
+    const doc = h.docs.get("s1");
+    assert.equal(doc.status, "ready");
+    assert.match(doc.fullSummary, /AI credits/);
+    if (source === "url") assert.equal(doc.title, "Video title");
+    assert.equal(h.geminiPayloads.length, 0);
+  });
+}
+
+workerTest("credits: re-analysis without credits keeps the existing summary", { FREE_DAILY_CREDITS: "0" }, async (h) => {
+  h.youtube = () => youtubeItem("PT2M");
+  await h.enqueue("u1", "s1", { sourceType: "url", url: VIDEO_URL, image: undefined, mode: "reanalyze" });
+  await h.runIngest("u1");
+  const doc = h.docs.get("s1");
+  assert.equal(doc.status, "failed");
+  assert.equal(doc.fullSummary, undefined);
+  assert.match(doc.errorMessage, /needs 5, 0 left/);
+});
+
+workerTest("pro notify: request, cancel, admin view and account cleanup", { ADMIN_EMAILS: "boss@example.com", FREE_DAILY_CREDITS: "0" }, async (h) => {
+  const set = (enabled) => h.request("u1", "PUT", "/pro-notify", { enabled });
+  const adminUsers = async () => (await h.request("boss", "GET", "/admin/users")).body;
+  await callAi(h, "u1", "ask");
+  await callAi(h, "u2", "ask");
+
+  assert.equal((await set("yes")).status, 400);
+  assert.equal((await set(true)).body.quota.proNotify, true);
+  assert.equal((await set(true)).status, 200);
+  assert.equal((await h.request("u1", "GET", "/quota")).body.proNotify, true);
+  let list = await adminUsers();
+  assert.equal(list.proNotifyUsers, 1);
+  assert.equal(list.users.find((user) => user.uid === "u1").proNotify, true);
+  const { body } = await h.request("boss", "GET", "/admin/metrics?days=7");
+  assert.deepEqual(body.proInterest, { reachedUsers: 2, requestedUsers: 1, ratePct: 50 });
+  assert.equal(body.quotaExceededByType.credits, 2);
+
+  assert.equal((await set(false)).body.quota.proNotify, false);
+  assert.equal((await adminUsers()).proNotifyUsers, 0);
+
+  await set(true);
+  await h.request("u1", "DELETE", "/account/quota");
+  assert.equal((await adminUsers()).proNotifyUsers, 0);
+  assert.equal((await h.request("u1", "GET", "/quota")).body.proNotify, false);
+});
+
+// Helium 입력 10만 토큰 = $0.15, Flash-Lite 입력 10만 토큰 = $0.03
+const COSTLY = { usageMetadata: { promptTokenCount: 100_000, candidatesTokenCount: 0 } };
+
+workerTest("cost cap: switches to the cheap model at half, then stops AI until next month", { FREE_MONTHLY_COST_CENTS: "36" }, async (h) => {
+  h.gemini = () => geminiJson({ title: "t", tags: ["a"], fullSummary: "s" }, COSTLY);
+  for (let i = 0; i < 4; i += 1) assert.equal((await analyze(h, "u1")).status, 200);
+  assert.deepEqual(h.geminiModels, [
+    "gemini-helium",
+    "gemini-helium",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash-lite",
+  ]);
+
+  const capped = await analyze(h, "u1");
+  assert.deepEqual(
+    [capped.status, capped.body.quotaType, capped.body.resetAt],
+    [429, "monthly_cost", "2026-12-01T00:00:00.000Z"]
+  );
+  const { body: quota } = await h.request("u1", "GET", "/quota");
+  assert.deepEqual([quota.remaining.credits, quota.creditsResetAt], [0, "2026-12-01T00:00:00.000Z"]);
+
+  // 탈퇴 API로 월 한도를 초기화할 수 없고, 링크는 계속 저장됩니다.
+  await h.request("u1", "DELETE", "/account/quota");
+  mock.timers.setTime(Date.UTC(2026, 10, 11, 0, 1));
+  await h.env.QUOTA_GUARD.runAlarm("user:u1");
+  assert.equal((await analyze(h, "u1")).body.quotaType, "monthly_cost");
+  await runIngestOnce(h, "u1", "s1");
+  assert.equal(h.docs.get("s1").status, "ready");
+
+  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  assert.equal((await analyze(h, "u1")).status, 200);
+  assert.equal(h.geminiModels.at(-1), "gemini-helium");
+});
+
+workerTest("cost cap: failed calls still count, and economy mode never falls back to the costly model", { FREE_MONTHLY_COST_CENTS: "36" }, async (h) => {
+  h.gemini = () => json({ candidates: [{ content: { parts: [{ text: "not json" }] } }], ...COSTLY });
+  await analyze(h, "u1"); // Helium $0.15 + Flash-Lite $0.03
+  assert.equal(h.usage("u1")[0].credits, 0);
+  h.geminiModels.length = 0;
+  await analyze(h, "u1");
+  assert.deepEqual(h.geminiModels, ["gemini-3.5-flash-lite"]);
+});
+
+workerTest("credits: the monthly limit spans days, is refunded on failure and resets next month", { FREE_DAILY_CREDITS: "3", FREE_MONTHLY_CREDITS: "4" }, async (h) => {
+  const ok = h.gemini;
+  h.gemini = () => geminiError(503);
+  await analyze(h, "u1");
+  h.gemini = ok;
+  for (let i = 0; i < 3; i += 1) assert.equal((await analyze(h, "u1")).status, 200);
+  assert.equal((await analyze(h, "u1")).body.quotaType, "credits");
+
+  mock.timers.setTime(NOON + DAY);
+  assert.equal((await analyze(h, "u1")).status, 200);
+  const refused = await analyze(h, "u1");
+  assert.deepEqual(
+    [refused.body.quotaType, refused.body.limit, refused.body.used, refused.body.resetAt],
+    ["monthly_credits", 4, 4, "2026-12-01T00:00:00.000Z"]
+  );
+  mock.timers.setTime(Date.UTC(2026, 11, 1, 12));
+  assert.equal((await analyze(h, "u1")).status, 200);
 });
 
 // ---------- 작업별 AI 토큰 사용량
@@ -971,6 +1147,7 @@ workerTest("consent: every feature is blocked until the current terms are accept
     ["POST", "/spaces/synthesize"],
     ["POST", "/telemetry/events"],
     ["POST", "/ai-reports"],
+    ["PUT", "/pro-notify"],
   ];
   // 문서 없음(신규), 동의 기록 없음(기존), 이전 버전 동의
   for (const version of [null, "", "2026-01-01"]) {

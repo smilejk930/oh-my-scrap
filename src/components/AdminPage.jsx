@@ -38,6 +38,7 @@ import {
   triggerTextDownload,
 } from "../utils/metricsExport";
 import {
+  ADMIN_CREDIT_TASKS,
   ADMIN_POLICY_BOUNDS,
   ADMIN_SERVICE_MODES,
   ADMIN_THINKING_LEVELS,
@@ -77,17 +78,26 @@ const formatDateTimeLocal = (isoString, language = "en") => {
   }
 };
 
+const TIER_FIELDS = [
+  ["Credits", "credits", "admin.limitCredits"],
+  ["Monthly", "monthlyCredits", "admin.limitMonthlyCredits"],
+  ["Video", "videoMultimodal", "admin.limitVideo"],
+  ["Cost", "monthlyCostCents", "admin.limitMonthlyCost"],
+];
+
+const tierToDraft = (tier, limits) =>
+  Object.fromEntries(TIER_FIELDS.map(([suffix, key]) => [tier + suffix, String(limits?.[key] ?? "")]));
+
 const policyToDraft = (policy) => ({
   serviceMode: policy?.serviceMode || "free_open",
   thinkingLevel: ADMIN_THINKING_LEVELS.includes(policy?.thinkingLevel)
     ? policy.thinkingLevel
     : "low",
-  freeAnalyze: String(policy?.free?.analyze ?? 20),
-  freeAsk: String(policy?.free?.ask ?? 20),
-  freeVideo: String(policy?.free?.videoMultimodal ?? 5),
-  proAnalyze: String(policy?.pro?.analyze ?? 150),
-  proAsk: String(policy?.pro?.ask ?? 150),
-  proVideo: String(policy?.pro?.videoMultimodal ?? 30),
+  ...tierToDraft("free", policy?.free),
+  ...tierToDraft("pro", policy?.pro),
+  ...Object.fromEntries(
+    ADMIN_CREDIT_TASKS.map((task) => [`cost_${task}`, String(policy?.creditCosts?.[task] ?? "")])
+  ),
   rpm: String(policy?.rpm ?? 10),
   ipRpm: String(policy?.ipRpm ?? 30),
   blockedDomainsText: Array.isArray(policy?.blockedDomains)
@@ -117,23 +127,23 @@ const validateDraft = (draft) => {
 
   const { dailyLimit, rpm: rpmBounds, ipRpm: ipRpmBounds } = ADMIN_POLICY_BOUNDS;
 
-  const freeAnalyze = parseIntInRange(draft.freeAnalyze, dailyLimit.min, dailyLimit.max);
-  if (freeAnalyze === null) errors.freeAnalyze = true;
+  const parseTier = (tier) =>
+    Object.fromEntries(
+      TIER_FIELDS.map(([suffix, key]) => {
+        const value = parseIntInRange(draft[tier + suffix], dailyLimit.min, dailyLimit.max);
+        if (value === null) errors[tier + suffix] = true;
+        return [key, value];
+      })
+    );
+  const free = parseTier("free");
+  const pro = parseTier("pro");
 
-  const freeAsk = parseIntInRange(draft.freeAsk, dailyLimit.min, dailyLimit.max);
-  if (freeAsk === null) errors.freeAsk = true;
-
-  const freeVideo = parseIntInRange(draft.freeVideo, dailyLimit.min, dailyLimit.max);
-  if (freeVideo === null) errors.freeVideo = true;
-
-  const proAnalyze = parseIntInRange(draft.proAnalyze, dailyLimit.min, dailyLimit.max);
-  if (proAnalyze === null) errors.proAnalyze = true;
-
-  const proAsk = parseIntInRange(draft.proAsk, dailyLimit.min, dailyLimit.max);
-  if (proAsk === null) errors.proAsk = true;
-
-  const proVideo = parseIntInRange(draft.proVideo, dailyLimit.min, dailyLimit.max);
-  if (proVideo === null) errors.proVideo = true;
+  const { creditCost } = ADMIN_POLICY_BOUNDS;
+  const creditCosts = {};
+  for (const task of ADMIN_CREDIT_TASKS) {
+    creditCosts[task] = parseIntInRange(draft[`cost_${task}`], creditCost.min, creditCost.max);
+    if (creditCosts[task] === null) errors[`cost_${task}`] = true;
+  }
 
   const rpm = parseIntInRange(draft.rpm, rpmBounds.min, rpmBounds.max);
   if (rpm === null) errors.rpm = true;
@@ -156,16 +166,9 @@ const validateDraft = (draft) => {
       ? {
           serviceMode,
           thinkingLevel,
-          free: {
-            analyze: freeAnalyze,
-            ask: freeAsk,
-            videoMultimodal: freeVideo,
-          },
-          pro: {
-            analyze: proAnalyze,
-            ask: proAsk,
-            videoMultimodal: proVideo,
-          },
+          free,
+          pro,
+          creditCosts,
           rpm,
           ipRpm,
           blockedDomains: domainParse.domains,
@@ -211,6 +214,7 @@ const AdminPage = ({ onBack }) => {
   const [usersList, setUsersList] = useState([]);
   const [totalUsers, setTotalUsers] = useState(0);
   const [proUsers, setProUsers] = useState(0);
+  const [proNotifyUsers, setProNotifyUsers] = useState(0);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersLoaded, setUsersLoaded] = useState(false);
   const [userSearchInput, setUserSearchInput] = useState("");
@@ -246,6 +250,7 @@ const AdminPage = ({ onBack }) => {
       setUsersList(Array.isArray(data?.users) ? data.users : []);
       setTotalUsers(Number(data?.totalUsers) || 0);
       setProUsers(Number(data?.proUsers) || 0);
+      setProNotifyUsers(Number(data?.proNotifyUsers) || 0);
       setAppliedSearchQuery(queryText);
       setUsersLoaded(true);
     } catch (err) {
@@ -299,6 +304,7 @@ const AdminPage = ({ onBack }) => {
             setUsersList(Array.isArray(usersData.users) ? usersData.users : []);
             setTotalUsers(Number(usersData.totalUsers) || 0);
             setProUsers(Number(usersData.proUsers) || 0);
+            setProNotifyUsers(Number(usersData?.proNotifyUsers) || 0);
             setUsersLoaded(true);
           }
         } catch {
@@ -995,58 +1001,27 @@ const AdminPage = ({ onBack }) => {
                         <span className="profile-plan-badge">{t("admin.freeTierTitle")}</span>
                       </div>
                       <div className="admin-field-stack">
-                        <label className="admin-field">
-                          <span className="admin-field-label">{t("admin.limitAnalyze")}</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
-                            max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
-                            step={1}
-                            value={draft.freeAnalyze}
-                            onChange={(e) => handleFieldChange("freeAnalyze", e.target.value)}
-                            className={validation.errors.freeAnalyze ? "is-invalid" : ""}
-                          />
-                          <span className="admin-field-default">
-                            {t("admin.defaultValue", { value: defaultPolicy?.free?.analyze ?? 20 })}
-                          </span>
-                        </label>
-
-                        <label className="admin-field">
-                          <span className="admin-field-label">{t("admin.limitAsk")}</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
-                            max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
-                            step={1}
-                            value={draft.freeAsk}
-                            onChange={(e) => handleFieldChange("freeAsk", e.target.value)}
-                            className={validation.errors.freeAsk ? "is-invalid" : ""}
-                          />
-                          <span className="admin-field-default">
-                            {t("admin.defaultValue", { value: defaultPolicy?.free?.ask ?? 20 })}
-                          </span>
-                        </label>
-
-                        <label className="admin-field">
-                          <span className="admin-field-label">{t("admin.limitVideo")}</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
-                            max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
-                            step={1}
-                            value={draft.freeVideo}
-                            onChange={(e) => handleFieldChange("freeVideo", e.target.value)}
-                            className={validation.errors.freeVideo ? "is-invalid" : ""}
-                          />
-                          <span className="admin-field-default">
-                            {t("admin.defaultValue", {
-                              value: defaultPolicy?.free?.videoMultimodal ?? 5,
-                            })}
-                          </span>
-                        </label>
+                        {TIER_FIELDS.map(([suffix, key, labelKey]) => {
+                          const field = `free${suffix}`;
+                          return (
+                            <label key={key} className="admin-field">
+                              <span className="admin-field-label">{t(labelKey)}</span>
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
+                                max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
+                                step={1}
+                                value={draft[field]}
+                                onChange={(e) => handleFieldChange(field, e.target.value)}
+                                className={validation.errors[field] ? "is-invalid" : ""}
+                              />
+                              <span className="admin-field-default">
+                                {t("admin.defaultValue", { value: defaultPolicy?.free?.[key] ?? "" })}
+                              </span>
+                            </label>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1055,60 +1030,60 @@ const AdminPage = ({ onBack }) => {
                         <span className="profile-plan-badge pro">{t("admin.proTierTitle")}</span>
                       </div>
                       <div className="admin-field-stack">
-                        <label className="admin-field">
-                          <span className="admin-field-label">{t("admin.limitAnalyze")}</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
-                            max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
-                            step={1}
-                            value={draft.proAnalyze}
-                            onChange={(e) => handleFieldChange("proAnalyze", e.target.value)}
-                            className={validation.errors.proAnalyze ? "is-invalid" : ""}
-                          />
-                          <span className="admin-field-default">
-                            {t("admin.defaultValue", { value: defaultPolicy?.pro?.analyze ?? 150 })}
-                          </span>
-                        </label>
-
-                        <label className="admin-field">
-                          <span className="admin-field-label">{t("admin.limitAsk")}</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
-                            max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
-                            step={1}
-                            value={draft.proAsk}
-                            onChange={(e) => handleFieldChange("proAsk", e.target.value)}
-                            className={validation.errors.proAsk ? "is-invalid" : ""}
-                          />
-                          <span className="admin-field-default">
-                            {t("admin.defaultValue", { value: defaultPolicy?.pro?.ask ?? 150 })}
-                          </span>
-                        </label>
-
-                        <label className="admin-field">
-                          <span className="admin-field-label">{t("admin.limitVideo")}</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
-                            max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
-                            step={1}
-                            value={draft.proVideo}
-                            onChange={(e) => handleFieldChange("proVideo", e.target.value)}
-                            className={validation.errors.proVideo ? "is-invalid" : ""}
-                          />
-                          <span className="admin-field-default">
-                            {t("admin.defaultValue", {
-                              value: defaultPolicy?.pro?.videoMultimodal ?? 30,
-                            })}
-                          </span>
-                        </label>
+                        {TIER_FIELDS.map(([suffix, key, labelKey]) => {
+                          const field = `pro${suffix}`;
+                          return (
+                            <label key={key} className="admin-field">
+                              <span className="admin-field-label">{t(labelKey)}</span>
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={ADMIN_POLICY_BOUNDS.dailyLimit.min}
+                                max={ADMIN_POLICY_BOUNDS.dailyLimit.max}
+                                step={1}
+                                value={draft[field]}
+                                onChange={(e) => handleFieldChange(field, e.target.value)}
+                                className={validation.errors[field] ? "is-invalid" : ""}
+                              />
+                              <span className="admin-field-default">
+                                {t("admin.defaultValue", { value: defaultPolicy?.pro?.[key] ?? "" })}
+                              </span>
+                            </label>
+                          );
+                        })}
                       </div>
                     </div>
+                  </div>
+                </section>
+
+                {/* Credit Costs Card */}
+                <section className="admin-card">
+                  <div className="admin-card-head">
+                    <h2>{t("admin.creditCostsTitle")}</h2>
+                    <p>{t("admin.creditCostsDesc")}</p>
+                  </div>
+                  <div className="admin-two-col-fields">
+                    {ADMIN_CREDIT_TASKS.map((task) => {
+                      const field = `cost_${task}`;
+                      return (
+                        <label key={task} className="admin-field">
+                          <span className="admin-field-label">{t(`admin.creditCost_${task}`)}</span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={ADMIN_POLICY_BOUNDS.creditCost.min}
+                            max={ADMIN_POLICY_BOUNDS.creditCost.max}
+                            step={1}
+                            value={draft[field]}
+                            onChange={(e) => handleFieldChange(field, e.target.value)}
+                            className={validation.errors[field] ? "is-invalid" : ""}
+                          />
+                          <span className="admin-field-default">
+                            {t("admin.defaultValue", { value: defaultPolicy?.creditCosts?.[task] ?? "" })}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </section>
 
@@ -1301,6 +1276,10 @@ const AdminPage = ({ onBack }) => {
                     <span className="admin-metric-value">{proUsers}</span>
                   </div>
                   <div className="admin-metric-card">
+                    <span className="admin-metric-label">{t("admin.proNotifyUsersLabel")}</span>
+                    <span className="admin-metric-value">{proNotifyUsers}</span>
+                  </div>
+                  <div className="admin-metric-card">
                     <span className="admin-metric-label">{t("admin.activeModeLabel")}</span>
                     <span className="admin-metric-mode">
                       {getServiceModeLabel(effectivePolicy?.serviceMode, t)}
@@ -1381,6 +1360,11 @@ const AdminPage = ({ onBack }) => {
                                   {isSelf && (
                                     <span className="admin-self-badge">
                                       {t("admin.currentUserBadge")}
+                                    </span>
+                                  )}
+                                  {item.proNotify && (
+                                    <span className="admin-self-badge">
+                                      {t("admin.proNotifyBadge")}
                                     </span>
                                   )}
                                 </div>
@@ -1474,21 +1458,16 @@ const AdminPage = ({ onBack }) => {
                             <>
                               <div className="profile-quota-grid">
                                 <div className="profile-quota-item">
-                                  <span className="profile-quota-label">
-                                    {t("quota.analyzeLabel")}
-                                  </span>
+                                  <span className="profile-quota-label">{t("quota.creditsLabel")}</span>
                                   <span className="profile-quota-value">
-                                    {selectedUser.quota.usage?.analyze ?? 0}/
-                                    {selectedUser.quota.limits?.analyze ?? 0}
+                                    {selectedUser.quota.usage?.credits ?? 0}/
+                                    {selectedUser.quota.limits?.credits ?? 0}
                                   </span>
                                 </div>
                                 <div className="profile-quota-item">
-                                  <span className="profile-quota-label">
-                                    {t("quota.askLabel")}
-                                  </span>
+                                  <span className="profile-quota-label">{t("quota.monthlyCreditsLabel")}</span>
                                   <span className="profile-quota-value">
-                                    {selectedUser.quota.usage?.ask ?? 0}/
-                                    {selectedUser.quota.limits?.ask ?? 0}
+                                    {selectedUser.quota.usage?.monthlyCredits ?? 0}/{selectedUser.quota.limits?.monthlyCredits ?? 0}
                                   </span>
                                 </div>
                                 <div className="profile-quota-item">
@@ -1681,7 +1660,26 @@ const AdminPage = ({ onBack }) => {
                           {(metricsData.overview?.quotaExceededCount ?? 0).toLocaleString()}
                         </span>
                         <span className="admin-metric-subtext">
-                          {`A:${metricsData.quotaExceededByType?.analyze ?? 0} · Q:${metricsData.quotaExceededByType?.ask ?? 0} · V:${metricsData.quotaExceededByType?.video_multimodal ?? 0}`}
+                          {t("admin.metricsQuotaByType", {
+                            credits: metricsData.quotaExceededByType?.credits ?? 0,
+                            monthly: metricsData.quotaExceededByType?.monthly_credits ?? 0,
+                            cost: metricsData.quotaExceededByType?.monthly_cost ?? 0,
+                            video: metricsData.quotaExceededByType?.video_multimodal ?? 0,
+                          })}
+                        </span>
+                      </div>
+                      <div className="admin-metric-card">
+                        <span className="admin-metric-label">{t("admin.metricsProInterest")}</span>
+                        <span className="admin-metric-value">
+                          {metricsData.proInterest?.ratePct == null
+                            ? "—"
+                            : `${metricsData.proInterest.ratePct}%`}
+                        </span>
+                        <span className="admin-metric-subtext">
+                          {t("admin.metricsProInterestSub", {
+                            requested: metricsData.proInterest?.requestedUsers ?? 0,
+                            reached: metricsData.proInterest?.reachedUsers ?? 0,
+                          })}
                         </span>
                       </div>
                     </div>

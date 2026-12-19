@@ -4929,7 +4929,6 @@ input:focus {
 
 /* 마지막 줄에 한 단어만 남지 않게 합니다. */
 .ai-disclaimer-note,
-.ai-quota-deduct-note,
 .synthesize-source-notice,
 .synthesize-preset-desc {
   text-wrap: pretty;
@@ -5079,15 +5078,42 @@ input:focus {
   color: var(--negative);
 }
 
-.ai-quota-deduct-note {
-  margin: 0;
-  padding: 9px 12px;
+.credit-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-md);
   background: var(--surface-subtle);
   border: 1px solid var(--hairline-soft);
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.dialog-box .credit-empty > p,
+.credit-empty > p {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+  text-wrap: pretty;
+}
+
+.pro-notify {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.pro-notify .dup-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 /* Profile Modal: Quota Card, Legal Row & Account Deletion */

@@ -9,6 +9,7 @@
 - `[gemini.js:analyzeContent]` — `async (content, language = "en", videoUrl = null, options = {}) => Promise<{title, tags, contentType, fullSummary, quota?}>`: Worker `POST /analyze`로 도메인별 스마트 템플릿 요약과 `contentType`·최신 `quota`를 생성합니다.
 - `[gemini.js:askMyScraps]` — `async (question, scraps = [], language = "en") => Promise<{answer, matchedIds, followUpSuggestions, quota?}>`: 질문 토큰 매칭 및 최신순으로 최대 120건의 스크랩을 선별해 Worker `POST /ask`에 전달하고 답변·출처 ID·후속 질문·최신 `quota`를 반환합니다.
 - `[gemini.js:fetchAiQuota]` / `[gemini.js:deleteAccountQuota]` — Worker `GET /quota` 조회 및 `DELETE /account/quota` 계정 데이터 정리 헬퍼입니다. `deleteAccountQuota`는 15초 안에 `200`을 받지 못하면 `ACCOUNT_CLEANUP_INCOMPLETE` 오류를 던집니다.
+- `[gemini.js:setProNotify]` — Pro 출시 알림을 신청·취소하고 갱신된 쿼터를 반환합니다(`PUT /pro-notify`).
 - `[gemini.js:QUOTA_ERROR_CODES]` / `[gemini.js:isAiQuotaError]` / `[gemini.js:formatAiQuotaErrorMessage]` / `[gemini.js:formatResetTimeLocal]` — 일일 한도·Rate Limit·플랜 오류 판별 및 다국어 안내 포맷터입니다.
 - `[scraper.js:buildPendingScrapPayload]` — `({ userId, sourceType, url, shareContext, titleHint, note, thumbnail, language }) => object`: 비동기 즉시 저장(`status: "pending"`)용 초기 Firestore 문서 페이로드를 생성합니다.
 - `[scraper.js:extractSharePayload]` / `[scraper.js:getSiteMetadata]` — 공유 인텐트·북마클릿·클립보드 텍스트에서 URL과 동반 `title`/`text`를 분리·보존하고, 커머스·지도·SNS·개발 도메인의 표시명·태그·`contentTypeHint`를 매핑합니다.

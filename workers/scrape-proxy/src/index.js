@@ -37,7 +37,18 @@ import {
   pruneAiReports,
   wipeUserAiReports,
 } from "./aiReports.js";
-import { readGeminiUsage, recordAiUsage } from "./aiUsage.js";
+import { readGeminiUsage, recordAiUsage, sumCostMicros } from "./aiUsage.js";
+import {
+  buildQuotaSnapshot,
+  CREDIT_TASKS,
+  DEFAULT_CREDIT_COSTS,
+  findInvalidCreditCost,
+  getCostState,
+  isVideoTask,
+  MAX_CREDIT_COST,
+  mergeCreditCosts,
+  TIER_LIMIT_KEYS,
+} from "./credits.js";
 import {
   buildAccountDeletionEvents,
   ALLOWED_PLANS,
@@ -128,6 +139,7 @@ const VIDEO_GEMINI_MODELS = [
   "gemini-helium",
   "gemini-3.5-flash-lite",
 ];
+const ECONOMY_GEMINI_MODELS = ["gemini-3.5-flash-lite"];
 const ALLOWED_GEMINI_MODELS = new Set([
   ...TEXT_GEMINI_MODELS,
   ...VIDEO_GEMINI_MODELS,
@@ -1034,7 +1046,7 @@ const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LE
   if (!isPlainObject(input.free)) {
     return { ok: false, field: "free", error: "free tier limits object is required." };
   }
-  for (const key of ["analyze", "ask", "videoMultimodal"]) {
+  for (const key of TIER_LIMIT_KEYS) {
     const err = checkInt(input.free[key], 0, 10000, `free.${key}`);
     if (err) return err;
   }
@@ -1042,9 +1054,18 @@ const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LE
   if (!isPlainObject(input.pro)) {
     return { ok: false, field: "pro", error: "pro tier limits object is required." };
   }
-  for (const key of ["analyze", "ask", "videoMultimodal"]) {
+  for (const key of TIER_LIMIT_KEYS) {
     const err = checkInt(input.pro[key], 0, 10000, `pro.${key}`);
     if (err) return err;
+  }
+
+  const invalidCostTask = findInvalidCreditCost(input.creditCosts);
+  if (invalidCostTask) {
+    return {
+      ok: false,
+      field: `creditCosts.${invalidCostTask}`,
+      error: `creditCosts.${invalidCostTask} must be an integer between 1 and ${MAX_CREDIT_COST}.`,
+    };
   }
 
   const rpmErr = checkInt(input.rpm, 1, 1000, "rpm");
@@ -1066,16 +1087,9 @@ const validatePolicyPayload = (input, defaultThinkingLevel = DEFAULT_THINKING_LE
     policy: {
       serviceMode,
       thinkingLevel,
-      free: {
-        analyze: input.free.analyze,
-        ask: input.free.ask,
-        videoMultimodal: input.free.videoMultimodal,
-      },
-      pro: {
-        analyze: input.pro.analyze,
-        ask: input.pro.ask,
-        videoMultimodal: input.pro.videoMultimodal,
-      },
+      free: Object.fromEntries(TIER_LIMIT_KEYS.map((key) => [key, input.free[key]])),
+      pro: Object.fromEntries(TIER_LIMIT_KEYS.map((key) => [key, input.pro[key]])),
+      creditCosts: mergeCreditCosts(DEFAULT_CREDIT_COSTS, input.creditCosts),
       rpm: input.rpm,
       ipRpm: input.ipRpm,
       blockedDomains: domainCheck.domains,
@@ -1089,15 +1103,18 @@ const buildDefaultPolicyFromEnv = (env) => {
     serviceMode: ALLOWED_SERVICE_MODES.has(rawMode) ? rawMode : "free_open",
     thinkingLevel: normalizeThinkingLevel(env?.AI_THINKING_LEVEL, DEFAULT_THINKING_LEVEL),
     free: {
-      analyze: parsePositiveInt(env?.FREE_DAILY_ANALYZE_LIMIT, 20, 0, 10000),
-      ask: parsePositiveInt(env?.FREE_DAILY_ASK_LIMIT, 20, 0, 10000),
+      credits: parsePositiveInt(env?.FREE_DAILY_CREDITS, 30, 0, 10000),
+      monthlyCredits: parsePositiveInt(env?.FREE_MONTHLY_CREDITS, 100, 0, 10000),
+      monthlyCostCents: parsePositiveInt(env?.FREE_MONTHLY_COST_CENTS, 60, 0, 10000),
       videoMultimodal: parsePositiveInt(env?.FREE_DAILY_VIDEO_MULTIMODAL_LIMIT, 5, 0, 10000),
     },
     pro: {
-      analyze: parsePositiveInt(env?.PRO_DAILY_ANALYZE_LIMIT, 150, 0, 10000),
-      ask: parsePositiveInt(env?.PRO_DAILY_ASK_LIMIT, 150, 0, 10000),
-      videoMultimodal: parsePositiveInt(env?.PRO_DAILY_VIDEO_MULTIMODAL_LIMIT, 30, 0, 10000),
+      credits: parsePositiveInt(env?.PRO_DAILY_CREDITS, 100, 0, 10000),
+      monthlyCredits: parsePositiveInt(env?.PRO_MONTHLY_CREDITS, 300, 0, 10000),
+      monthlyCostCents: parsePositiveInt(env?.PRO_MONTHLY_COST_CENTS, 200, 0, 10000),
+      videoMultimodal: parsePositiveInt(env?.PRO_DAILY_VIDEO_MULTIMODAL_LIMIT, 10, 0, 10000),
     },
+    creditCosts: { ...DEFAULT_CREDIT_COSTS },
     rpm: parsePositiveInt(env?.AI_RATE_LIMIT_PER_MIN, 10, 1, 1000),
     ipRpm: parsePositiveInt(env?.IP_RATE_LIMIT_PER_MIN, 30, 1, 1000),
     blockedDomains: normalizeBlockedDomains(env?.BLOCKED_DOMAINS || ""),
@@ -1113,6 +1130,7 @@ const mergePolicyOverride = (basePolicy, overrideObj) => {
     thinkingLevel: normalizeThinkingLevel(overrideObj.thinkingLevel, basePolicy.thinkingLevel),
     free: { ...basePolicy.free },
     pro: { ...basePolicy.pro },
+    creditCosts: mergeCreditCosts(basePolicy.creditCosts, overrideObj.creditCosts),
     rpm: parsePositiveInt(overrideObj.rpm, basePolicy.rpm, 1, 1000),
     ipRpm: parsePositiveInt(overrideObj.ipRpm, basePolicy.ipRpm, 1, 1000),
     blockedDomains: Array.isArray(overrideObj.blockedDomains)
@@ -1120,24 +1138,14 @@ const mergePolicyOverride = (basePolicy, overrideObj) => {
       : [...(basePolicy.blockedDomains || [])],
   };
   if (overrideObj.free && typeof overrideObj.free === "object") {
-    next.free.analyze = parsePositiveInt(overrideObj.free.analyze, next.free.analyze, 0, 10000);
-    next.free.ask = parsePositiveInt(overrideObj.free.ask, next.free.ask, 0, 10000);
-    next.free.videoMultimodal = parsePositiveInt(
-      overrideObj.free.videoMultimodal,
-      next.free.videoMultimodal,
-      0,
-      10000
-    );
+    for (const key of TIER_LIMIT_KEYS) {
+      next.free[key] = parsePositiveInt(overrideObj.free[key], next.free[key], 0, 10000);
+    }
   }
   if (overrideObj.pro && typeof overrideObj.pro === "object") {
-    next.pro.analyze = parsePositiveInt(overrideObj.pro.analyze, next.pro.analyze, 0, 10000);
-    next.pro.ask = parsePositiveInt(overrideObj.pro.ask, next.pro.ask, 0, 10000);
-    next.pro.videoMultimodal = parsePositiveInt(
-      overrideObj.pro.videoMultimodal,
-      next.pro.videoMultimodal,
-      0,
-      10000
-    );
+    for (const key of TIER_LIMIT_KEYS) {
+      next.pro[key] = parsePositiveInt(overrideObj.pro[key], next.pro[key], 0, 10000);
+    }
   }
   return next;
 };
@@ -1161,6 +1169,10 @@ const getUtcDayInfo = (nowMs = Date.now()) => {
   return {
     dayKey,
     resetAt: new Date(nextMidnightMs).toISOString(),
+    monthKey: dayKey.slice(0, 7),
+    monthResetAt: new Date(
+      Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() + 1, 1)
+    ).toISOString(),
     cutoffDayKey: cutoffDate.toISOString().slice(0, 10),
   };
 };
@@ -1267,10 +1279,14 @@ export class QuotaGuard extends DurableObject {
       );
       CREATE TABLE IF NOT EXISTS daily_usage (
         day_key TEXT PRIMARY KEY,
-        analyze_count INTEGER NOT NULL DEFAULT 0,
-        ask_count INTEGER NOT NULL DEFAULT 0,
+        credits_used INTEGER NOT NULL DEFAULT 0,
         video_multimodal_count INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS monthly_usage (
+        month_key TEXT PRIMARY KEY,
+        credits_used INTEGER NOT NULL DEFAULT 0,
+        cost_micros INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS rate_hits (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1291,6 +1307,23 @@ export class QuotaGuard extends DurableObject {
       .some((col) => col.name === "refund_count");
     if (!hasRefundCount) {
       this.sql.exec("ALTER TABLE daily_usage ADD COLUMN refund_count INTEGER NOT NULL DEFAULT 0");
+    }
+    const hasCreditsUsed = this.sql
+      .exec("PRAGMA table_info(daily_usage)")
+      .toArray()
+      .some((col) => col.name === "credits_used");
+    if (!hasCreditsUsed) {
+      this.sql.exec("ALTER TABLE daily_usage ADD COLUMN credits_used INTEGER NOT NULL DEFAULT 0");
+    }
+    // Pro 출시 알림을 신청한 시각입니다. 취소하면 0으로 되돌립니다.
+    for (const table of ["user_meta", "user_directory"]) {
+      const hasProNotify = this.sql
+        .exec(`PRAGMA table_info(${table})`)
+        .toArray()
+        .some((col) => col.name === "pro_notify_at");
+      if (!hasProNotify) {
+        this.sql.exec(`ALTER TABLE ${table} ADD COLUMN pro_notify_at INTEGER NOT NULL DEFAULT 0`);
+      }
     }
     // 같은 계정의 탈퇴가 여러 번 집계되지 않게 하는 표시입니다. 당일 사용량과 함께 자동 삭제됩니다.
     const hasDeletionCounted = this.sql
@@ -1421,9 +1454,11 @@ export class QuotaGuard extends DurableObject {
     return record;
   }
 
-  // 당일 사용량과 최근 1분 기록은 남깁니다. 탈퇴 API나 알람으로 한도를 초기화할 수 없어야 합니다.
+  // 당일·당월 사용량과 최근 1분 기록은 남깁니다. 탈퇴 API나 알람으로 한도를 초기화할 수 없어야 합니다.
   deletePastUsage(now) {
-    this.sql.exec("DELETE FROM daily_usage WHERE day_key < ?", getUtcDayInfo(now).dayKey);
+    const { dayKey, monthKey } = getUtcDayInfo(now);
+    this.sql.exec("DELETE FROM daily_usage WHERE day_key < ?", dayKey);
+    this.sql.exec("DELETE FROM monthly_usage WHERE month_key < ?", monthKey);
     this.sql.exec("DELETE FROM rate_hits WHERE ts_ms < ?", now - 60000);
   }
 
@@ -1438,7 +1473,10 @@ export class QuotaGuard extends DurableObject {
     const now = Date.now();
     this.deletePastUsage(now);
     const remaining = this.sql
-      .exec("SELECT (SELECT COUNT(*) FROM daily_usage) + (SELECT COUNT(*) FROM rate_hits) AS cnt")
+      .exec(
+        `SELECT (SELECT COUNT(*) FROM daily_usage) + (SELECT COUNT(*) FROM monthly_usage)
+              + (SELECT COUNT(*) FROM rate_hits) AS cnt`
+      )
       .toArray();
     if (Number(remaining[0]?.cnt) > 0) {
       await this.scheduleUsageCleanup(now);
@@ -1451,52 +1489,34 @@ export class QuotaGuard extends DurableObject {
     return ALLOWED_PLANS.has(raw) ? raw : "free";
   }
 
+  readMonthlyUsage(monthKey) {
+    const row = this.sql
+      .exec("SELECT credits_used, cost_micros FROM monthly_usage WHERE month_key = ?", monthKey)
+      .toArray()[0];
+    return { credits: Number(row?.credits_used) || 0, costMicros: Number(row?.cost_micros) || 0 };
+  }
+
   readDailyUsage(dayKey) {
-    const rows = this.sql
-      .exec(
-        "SELECT analyze_count, ask_count, video_multimodal_count FROM daily_usage WHERE day_key = ?",
-        dayKey
-      )
-      .toArray();
-    if (!rows[0]) {
-      return { analyze_count: 0, ask_count: 0, video_multimodal_count: 0 };
-    }
+    const row = this.sql
+      .exec("SELECT credits_used, video_multimodal_count FROM daily_usage WHERE day_key = ?", dayKey)
+      .toArray()[0];
     return {
-      analyze_count: Number(rows[0].analyze_count) || 0,
-      ask_count: Number(rows[0].ask_count) || 0,
-      video_multimodal_count: Number(rows[0].video_multimodal_count) || 0,
+      credits: Number(row?.credits_used) || 0,
+      videoMultimodal: Number(row?.video_multimodal_count) || 0,
     };
   }
 
-  buildQuotaSnapshot(policy, plan, dayInfo, usageRow) {
-    const isPaidOnlyBlocked = policy.serviceMode === "paid_only" && plan !== "pro";
-    const tierLimits = isPaidOnlyBlocked
-      ? { analyze: 0, ask: 0, videoMultimodal: 0 }
-      : plan === "pro"
-        ? policy.pro
-        : policy.free;
-    return {
-      serviceMode: policy.serviceMode,
-      plan,
-      dayKey: dayInfo.dayKey,
-      resetAt: dayInfo.resetAt,
-      limits: {
-        analyze: tierLimits.analyze,
-        ask: tierLimits.ask,
-        videoMultimodal: tierLimits.videoMultimodal,
-        rpm: policy.rpm,
-      },
-      usage: {
-        analyze: usageRow.analyze_count,
-        ask: usageRow.ask_count,
-        videoMultimodal: usageRow.video_multimodal_count,
-      },
-      remaining: {
-        analyze: Math.max(0, tierLimits.analyze - usageRow.analyze_count),
-        ask: Math.max(0, tierLimits.ask - usageRow.ask_count),
-        videoMultimodal: Math.max(0, tierLimits.videoMultimodal - usageRow.video_multimodal_count),
-      },
-    };
+  readQuota(policy, dayInfo) {
+    const monthly = this.readMonthlyUsage(dayInfo.monthKey);
+    const meta = this.sql.exec("SELECT pro_notify_at FROM user_meta WHERE id = 1").toArray()[0];
+    return buildQuotaSnapshot({
+      policy,
+      plan: this.readPlan(),
+      dayInfo,
+      usage: { ...this.readDailyUsage(dayInfo.dayKey), monthlyCredits: monthly.credits },
+      costMicros: monthly.costMicros,
+      proNotify: Number(meta?.pro_notify_at) > 0,
+    });
   }
 
   async fetch(request) {
@@ -1683,28 +1703,45 @@ export class QuotaGuard extends DurableObject {
     if (reqUrl.pathname === "/status" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const policy = mergePolicyOverride(buildDefaultPolicyFromEnv(this.env), body?.policy);
+      return jsonResponse(this.readQuota(policy, getUtcDayInfo(now)), 200);
+    }
+
+    if (reqUrl.pathname === "/pro-notify" && request.method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      const policy = mergePolicyOverride(buildDefaultPolicyFromEnv(this.env), body?.policy);
       const dayInfo = getUtcDayInfo(now);
-      const plan = this.readPlan();
-      const usageRow = this.readDailyUsage(dayInfo.dayKey);
-      return jsonResponse(this.buildQuotaSnapshot(policy, plan, dayInfo, usageRow), 200);
+      const wasEnabled = this.readQuota(policy, dayInfo).proNotify;
+      const enabled = body?.enabled === true;
+      if (enabled !== wasEnabled) {
+        this.sql.exec(
+          `INSERT INTO user_meta (id, pro_notify_at) VALUES (1, ?)
+           ON CONFLICT(id) DO UPDATE SET pro_notify_at = excluded.pro_notify_at`,
+          enabled ? now : 0
+        );
+      }
+      return jsonResponse(
+        { quota: this.readQuota(policy, dayInfo), isNew: enabled && !wasEnabled },
+        200
+      );
     }
 
     if (reqUrl.pathname === "/consume" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const action = body?.action === "ask" ? "ask" : "analyze";
-      const isVideoMultimodal = Boolean(body?.isVideoMultimodal);
+      if (!CREDIT_TASKS.includes(body?.task)) {
+        return jsonResponse({ error: "Invalid credit task" }, 400);
+      }
+      const isVideo = isVideoTask(body.task);
       const policy = mergePolicyOverride(buildDefaultPolicyFromEnv(this.env), body?.policy);
       const dayInfo = getUtcDayInfo(now);
 
       this.sql.exec("DELETE FROM rate_hits WHERE ts_ms < ?", now - 60000);
       this.sql.exec("DELETE FROM daily_usage WHERE day_key < ?", dayInfo.cutoffDayKey);
+      this.sql.exec("DELETE FROM monthly_usage WHERE month_key < ?", dayInfo.monthKey);
 
-      const plan = this.readPlan();
-      const usageRow = this.readDailyUsage(dayInfo.dayKey);
-      const quota = this.buildQuotaSnapshot(policy, plan, dayInfo, usageRow);
-      const tierLimits = plan === "pro" ? policy.pro : policy.free;
+      const quota = this.readQuota(policy, dayInfo);
+      const cost = policy.creditCosts[body.task];
 
-      if (policy.serviceMode === "paid_only" && plan !== "pro") {
+      if (policy.serviceMode === "paid_only" && quota.plan !== "pro") {
         return jsonResponse(
           {
             allowed: false,
@@ -1737,86 +1774,69 @@ export class QuotaGuard extends DurableObject {
         );
       }
 
-      if (action === "analyze") {
-        if (usageRow.analyze_count >= tierLimits.analyze) {
-          return jsonResponse(
-            {
-              allowed: false,
-              status: 429,
-              code: "DAILY_LIMIT_EXCEEDED",
-              quotaType: "analyze",
-              limit: tierLimits.analyze,
-              used: usageRow.analyze_count,
-              resetAt: dayInfo.resetAt,
-              error: "Daily AI analysis limit reached.",
-              quota,
-            },
-            200
-          );
-        }
-        if (isVideoMultimodal && usageRow.video_multimodal_count >= tierLimits.videoMultimodal) {
-          return jsonResponse(
-            {
-              allowed: false,
-              status: 429,
-              code: "DAILY_LIMIT_EXCEEDED",
-              quotaType: "video_multimodal",
-              limit: tierLimits.videoMultimodal,
-              used: usageRow.video_multimodal_count,
-              resetAt: dayInfo.resetAt,
-              error: "Daily YouTube video AI limit reached.",
-              quota,
-            },
-            200
-          );
-        }
-      } else if (usageRow.ask_count >= tierLimits.ask) {
+      const { costMicros } = this.readMonthlyUsage(dayInfo.monthKey);
+      const costState = getCostState({ policy, plan: quota.plan, costMicros });
+      const isMonthly = quota.remaining.monthlyCredits < cost;
+      const exceeded =
+        quota.remaining.credits < cost
+          ? {
+              type: costState.isCapped ? "monthly_cost" : isMonthly ? "monthly_credits" : "credits",
+              key: isMonthly ? "monthlyCredits" : "credits",
+              error: `Not enough AI credits left ${isMonthly ? "this month" : "today"}.`,
+              resetAt: isMonthly ? dayInfo.monthResetAt : dayInfo.resetAt,
+            }
+          : isVideo && quota.remaining.videoMultimodal < 1
+            ? {
+                type: "video_multimodal",
+                key: "videoMultimodal",
+                error: "Daily YouTube video AI limit reached.",
+              }
+            : null;
+      if (exceeded) {
         return jsonResponse(
           {
             allowed: false,
             status: 429,
             code: "DAILY_LIMIT_EXCEEDED",
-            quotaType: "ask",
-            limit: tierLimits.ask,
-            used: usageRow.ask_count,
-            resetAt: dayInfo.resetAt,
-            error: "Daily Ask AI limit reached.",
+            quotaType: exceeded.type,
+            limit: quota.limits[exceeded.key],
+            used: quota.usage[exceeded.key],
+            cost,
+            resetAt: exceeded.resetAt || dayInfo.resetAt,
+            error: exceeded.error,
             quota,
           },
           200
         );
       }
 
-      const incAnalyze = action === "analyze" ? 1 : 0;
-      const incAsk = action === "ask" ? 1 : 0;
-      const incVideo = action === "analyze" && isVideoMultimodal ? 1 : 0;
-
       this.sql.exec("INSERT INTO rate_hits (ts_ms) VALUES (?)", now);
       this.sql.exec(
-        `INSERT INTO daily_usage (day_key, analyze_count, ask_count, video_multimodal_count, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO daily_usage (day_key, credits_used, video_multimodal_count, updated_at)
+         VALUES (?, ?, ?, ?)
          ON CONFLICT(day_key) DO UPDATE SET
-           analyze_count = daily_usage.analyze_count + excluded.analyze_count,
-           ask_count = daily_usage.ask_count + excluded.ask_count,
+           credits_used = daily_usage.credits_used + excluded.credits_used,
            video_multimodal_count = daily_usage.video_multimodal_count + excluded.video_multimodal_count,
            updated_at = excluded.updated_at`,
         dayInfo.dayKey,
-        incAnalyze,
-        incAsk,
-        incVideo,
+        cost,
+        isVideo ? 1 : 0,
         now
       );
+      this.sql.exec(
+        `INSERT INTO monthly_usage (month_key, credits_used) VALUES (?, ?)
+         ON CONFLICT(month_key) DO UPDATE SET
+           credits_used = monthly_usage.credits_used + excluded.credits_used`,
+        dayInfo.monthKey,
+        cost
+      );
 
-      const updatedUsage = {
-        analyze_count: usageRow.analyze_count + incAnalyze,
-        ask_count: usageRow.ask_count + incAsk,
-        video_multimodal_count: usageRow.video_multimodal_count + incVideo,
-      };
       return jsonResponse(
         {
           allowed: true,
-          dayKey: dayInfo.dayKey,
-          quota: this.buildQuotaSnapshot(policy, plan, dayInfo, updatedUsage),
+          economy: costState.isEconomy,
+          charge: { dayKey: dayInfo.dayKey, credits: cost, isVideo },
+          quota: this.readQuota(policy, dayInfo),
         },
         200
       );
@@ -1825,8 +1845,7 @@ export class QuotaGuard extends DurableObject {
     if (reqUrl.pathname === "/refund" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const dayKey = typeof body?.dayKey === "string" ? body.dayKey : "";
-      const action = body?.action === "ask" ? "ask" : "analyze";
-      const isVideoMultimodal = Boolean(body?.isVideoMultimodal);
+      const credits = parsePositiveInt(body?.credits, 0, 0, MAX_CREDIT_COST);
       const uncounted = body?.uncounted === true;
       const usedRefunds = this.sql
         .exec("SELECT refund_count FROM daily_usage WHERE day_key = ?", dayKey)
@@ -1840,20 +1859,35 @@ export class QuotaGuard extends DurableObject {
       }
       this.sql.exec(
         `UPDATE daily_usage SET
-           analyze_count = MAX(0, analyze_count - ?),
-           ask_count = MAX(0, ask_count - ?),
+           credits_used = MAX(0, credits_used - ?),
            video_multimodal_count = MAX(0, video_multimodal_count - ?),
            refund_count = refund_count + ?,
            updated_at = ?
          WHERE day_key = ?`,
-        action === "analyze" ? 1 : 0,
-        action === "ask" ? 1 : 0,
-        action === "analyze" && isVideoMultimodal ? 1 : 0,
+        credits,
+        body?.isVideo ? 1 : 0,
         uncounted ? 0 : 1,
         now,
         dayKey
       );
+      this.sql.exec(
+        "UPDATE monthly_usage SET credits_used = MAX(0, credits_used - ?) WHERE month_key = ?",
+        credits,
+        dayKey.slice(0, 7)
+      );
       return jsonResponse({ refunded: true }, 200);
+    }
+
+    if (reqUrl.pathname === "/cost" && request.method === "POST") {
+      const body = await request.json();
+      this.sql.exec(
+        `INSERT INTO monthly_usage (month_key, cost_micros) VALUES (?, ?)
+         ON CONFLICT(month_key) DO UPDATE SET
+           cost_micros = monthly_usage.cost_micros + excluded.cost_micros`,
+        getUtcDayInfo(now).monthKey,
+        parsePositiveInt(body?.costMicros, 0, 0, 1_000_000_000)
+      );
+      return jsonResponse({ ok: true }, 200);
     }
 
     if (reqUrl.pathname === "/plan" && request.method === "PUT") {
@@ -1870,13 +1904,11 @@ export class QuotaGuard extends DurableObject {
         plan,
         now
       );
-      const dayInfo = getUtcDayInfo(now);
-      const usageRow = this.readDailyUsage(dayInfo.dayKey);
       return jsonResponse(
         {
           plan,
           updatedAt: new Date(now).toISOString(),
-          quota: this.buildQuotaSnapshot(policy, plan, dayInfo, usageRow),
+          quota: this.readQuota(policy, getUtcDayInfo(now)),
         },
         200
       );
@@ -1888,12 +1920,10 @@ export class QuotaGuard extends DurableObject {
       const dayInfo = getUtcDayInfo(now);
       this.sql.exec("DELETE FROM daily_usage WHERE day_key = ?", dayInfo.dayKey);
       this.sql.exec("DELETE FROM rate_hits");
-      const plan = this.readPlan();
-      const zeroUsage = { analyze_count: 0, ask_count: 0, video_multimodal_count: 0 };
       return jsonResponse(
         {
           ok: true,
-          quota: this.buildQuotaSnapshot(policy, plan, dayInfo, zeroUsage),
+          quota: this.readQuota(policy, dayInfo),
         },
         200
       );
@@ -1927,16 +1957,36 @@ export class QuotaGuard extends DurableObject {
       return jsonResponse({ ok: true }, 200);
     }
 
+    if (reqUrl.pathname === "/directory/pro-notify" && request.method === "PUT") {
+      const { uid, email, enabled } = await request.json();
+      const requestedAt = enabled ? now : 0;
+      this.sql.exec(
+        `INSERT INTO user_directory (uid, email, last_seen_at, updated_at, pro_notify_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(uid) DO UPDATE SET
+           pro_notify_at = CASE
+             WHEN excluded.pro_notify_at = 0 OR user_directory.pro_notify_at = 0
+             THEN excluded.pro_notify_at ELSE user_directory.pro_notify_at END`,
+        uid,
+        email,
+        now,
+        now,
+        requestedAt
+      );
+      return jsonResponse({ ok: true }, 200);
+    }
+
     if (reqUrl.pathname === "/directory/users" && request.method === "GET") {
       const q = (reqUrl.searchParams.get("q") || "").trim().toLowerCase().slice(0, 120);
       const limitCount = parsePositiveInt(reqUrl.searchParams.get("limit"), 50, 1, 100);
       const statsRows = this.sql
         .exec(
-          "SELECT COUNT(*) AS total_users, COALESCE(SUM(CASE WHEN plan = 'pro' THEN 1 ELSE 0 END), 0) AS pro_users FROM user_directory"
+          "SELECT COUNT(*) AS total_users, COALESCE(SUM(CASE WHEN plan = 'pro' THEN 1 ELSE 0 END), 0) AS pro_users, COUNT(NULLIF(pro_notify_at, 0)) AS pro_notify_users FROM user_directory"
         )
         .toArray();
       const totalUsers = Number(statsRows[0]?.total_users) || 0;
       const proUsers = Number(statsRows[0]?.pro_users) || 0;
+      const proNotifyUsers = Number(statsRows[0]?.pro_notify_users) || 0;
 
       let rows;
       if (q) {
@@ -1944,7 +1994,7 @@ export class QuotaGuard extends DurableObject {
         const pattern = `%${escaped}%`;
         rows = this.sql
           .exec(
-            `SELECT uid, email, plan, last_seen_at, updated_at
+            `SELECT uid, email, plan, last_seen_at, updated_at, pro_notify_at
              FROM user_directory
              WHERE LOWER(email) LIKE ? ESCAPE '\\' OR LOWER(uid) LIKE ? ESCAPE '\\'
              ORDER BY last_seen_at DESC, updated_at DESC
@@ -1957,7 +2007,7 @@ export class QuotaGuard extends DurableObject {
       } else {
         rows = this.sql
           .exec(
-            `SELECT uid, email, plan, last_seen_at, updated_at
+            `SELECT uid, email, plan, last_seen_at, updated_at, pro_notify_at
              FROM user_directory
              ORDER BY last_seen_at DESC, updated_at DESC
              LIMIT ?`,
@@ -1972,8 +2022,9 @@ export class QuotaGuard extends DurableObject {
         plan: ALLOWED_PLANS.has(r.plan) ? r.plan : "free",
         lastSeenAt: Number(r.last_seen_at) > 0 ? new Date(Number(r.last_seen_at)).toISOString() : null,
         updatedAt: Number(r.updated_at) > 0 ? new Date(Number(r.updated_at)).toISOString() : null,
+        proNotify: Number(r.pro_notify_at) > 0,
       }));
-      return jsonResponse({ users, totalUsers, proUsers }, 200);
+      return jsonResponse({ users, totalUsers, proUsers, proNotifyUsers }, 200);
     }
 
     if (reqUrl.pathname === "/directory/user" && request.method === "GET") {
@@ -2131,15 +2182,15 @@ const checkIpRateLimit = async (request, env, policy, { bucketPrefix = "ip" } = 
   }
 };
 
-const consumeUserQuota = async (env, uid, { action, isVideoMultimodal = false }, policy) => {
+const consumeUserQuota = async (env, uid, task, policy) => {
   if (!env?.QUOTA_GUARD || !uid) {
-    return { allowed: true, dayKey: null, quota: null };
+    return { allowed: true, charge: null, quota: null };
   }
   const stub = getQuotaStub(env, `user:${uid}`);
   const res = await stub.fetch("https://quota-guard.internal/consume", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, isVideoMultimodal, policy }),
+    body: JSON.stringify({ task, policy }),
     signal: AbortSignal.timeout(3000),
   });
   if (!res.ok) {
@@ -2148,18 +2199,15 @@ const consumeUserQuota = async (env, uid, { action, isVideoMultimodal = false },
   return res.json();
 };
 
-const refundUserQuota = async (
-  env,
-  uid,
-  { dayKey, action, isVideoMultimodal = false, uncounted = false }
-) => {
-  if (!env?.QUOTA_GUARD || !uid || !dayKey) return;
+/** charge: `/consume`가 돌려준 차감 내역. 정책이 그사이 바뀌어도 실제로 차감한 만큼만 돌려줍니다. */
+const refundUserQuota = async (env, uid, charge, { uncounted = false } = {}) => {
+  if (!env?.QUOTA_GUARD || !uid || !charge?.dayKey) return;
   try {
     const stub = getQuotaStub(env, `user:${uid}`);
     await stub.fetch("https://quota-guard.internal/refund", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dayKey, action, isVideoMultimodal, uncounted }),
+      body: JSON.stringify({ ...charge, uncounted }),
       signal: AbortSignal.timeout(2000),
     });
   } catch {
@@ -2167,36 +2215,15 @@ const refundUserQuota = async (
   }
 };
 
-const refundAnalyzeCharge = async (env, uid, charge, { uncounted = false } = {}) => {
-  if (!charge) return;
-  await refundUserQuota(env, uid, { ...charge, action: "analyze", uncounted });
-};
-
 const getUserQuotaStatus = async (env, uid, policy) => {
   const dayInfo = getUtcDayInfo();
   if (!env?.QUOTA_GUARD || !uid) {
-    const isPaidOnlyBlocked = policy.serviceMode === "paid_only";
-    const tierLimits = isPaidOnlyBlocked
-      ? { analyze: 0, ask: 0, videoMultimodal: 0 }
-      : policy.free;
-    return {
-      serviceMode: policy.serviceMode,
+    return buildQuotaSnapshot({
+      policy,
       plan: "free",
-      dayKey: dayInfo.dayKey,
-      resetAt: dayInfo.resetAt,
-      limits: {
-        analyze: tierLimits.analyze,
-        ask: tierLimits.ask,
-        videoMultimodal: tierLimits.videoMultimodal,
-        rpm: policy.rpm,
-      },
-      usage: { analyze: 0, ask: 0, videoMultimodal: 0 },
-      remaining: {
-        analyze: tierLimits.analyze,
-        ask: tierLimits.ask,
-        videoMultimodal: tierLimits.videoMultimodal,
-      },
-    };
+      dayInfo,
+      usage: { credits: 0, monthlyCredits: 0, videoMultimodal: 0 },
+    });
   }
   const stub = getQuotaStub(env, `user:${uid}`);
   const res = await stub.fetch("https://quota-guard.internal/status", {
@@ -2249,7 +2276,7 @@ const touchUserDirectory = async (
 
 const listDirectoryUsers = async (env, { q = "", limit = 50 } = {}) => {
   if (!env?.QUOTA_GUARD) {
-    return { users: [], totalUsers: 0, proUsers: 0 };
+    return { users: [], totalUsers: 0, proUsers: 0, proNotifyUsers: 0 };
   }
   const stub = getQuotaStub(env, "policy:global");
   const params = new URLSearchParams();
@@ -2374,10 +2401,10 @@ const wipeUserQuota = async (env, uid) => {
   return results.every(Boolean);
 };
 
-const attachQuotaHeaders = (headers, quota, action) => {
+const attachQuotaHeaders = (headers, quota) => {
   if (!quota) return;
-  const remaining = action === "ask" ? quota.remaining?.ask : quota.remaining?.analyze;
-  const limit = action === "ask" ? quota.limits?.ask : quota.limits?.analyze;
+  const remaining = quota.remaining?.credits;
+  const limit = quota.limits?.credits;
   if (typeof remaining === "number") headers.set("X-Quota-Remaining", String(remaining));
   if (typeof limit === "number") headers.set("X-Quota-Limit", String(limit));
   if (quota.resetAt) headers.set("X-Quota-Reset", quota.resetAt);
@@ -2625,6 +2652,23 @@ const runGeminiCalls = async ({
   throw lastError;
 };
 
+/** 사용자별 월 비용 상한에 쓰이므로, 다음 요청이 최신 값을 보도록 응답 전에 저장합니다. */
+const saveUserCost = async (env, uid, calls) => {
+  const costMicros = sumCostMicros(calls);
+  if (!uid || costMicros === 0) return;
+  try {
+    const res = await getQuotaStub(env, `user:${uid}`).fetch("https://quota-guard.internal/cost", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ costMicros }),
+      signal: AbortSignal.timeout(1000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (err) {
+    logWorkerEvent("error", "user_cost_write_error", { message: err?.name || "Error" });
+  }
+};
+
 const saveAiUsage = async (env, task, calls) => {
   try {
     const res = await getQuotaStub(env, "metrics:global").fetch(
@@ -2642,15 +2686,23 @@ const saveAiUsage = async (env, task, calls) => {
   }
 };
 
-/** `runGeminiCalls`를 실행하고, 실패·재시도까지 포함한 토큰 사용량을 `usageTask`로 집계합니다. */
-const callGeminiWithFallback = async ({ ctx, usageTask, ...options }) => {
+/**
+ * `runGeminiCalls`를 실행하고, 실패·재시도까지 포함한 토큰 사용량을 `usageTask`로 집계합니다.
+ * economy: 월 비용이 상한의 절반을 넘은 사용자. 비싼 모델로 돌아가지 않도록 저렴한 모델만 씁니다.
+ */
+const callGeminiWithFallback = async ({ ctx, usageTask, uid, economy = false, ...options }) => {
   const usageCalls = [];
   try {
-    return await runGeminiCalls({ ...options, usageCalls });
+    return await runGeminiCalls({
+      ...options,
+      ...(economy ? { models: ECONOMY_GEMINI_MODELS } : {}),
+      usageCalls,
+    });
   } finally {
     if (usageCalls.length > 0 && options.env?.QUOTA_GUARD) {
       const saving = saveAiUsage(options.env, usageTask, usageCalls);
       ctx?.waitUntil?.(saving);
+      await saveUserCost(options.env, uid, usageCalls);
     }
   }
 };
@@ -2775,7 +2827,7 @@ const runGeminiAnalyzeInternal = async ({
     quotaResult = await consumeUserQuota(
       env,
       uid,
-      { action: "analyze", isVideoMultimodal: Boolean(normalizedVideoUrl) },
+      normalizedVideoUrl ? (lowResVideo ? "videoLong" : "videoShort") : "summary",
       policy
     );
   } catch (err) {
@@ -2790,7 +2842,7 @@ const runGeminiAnalyzeInternal = async ({
         [
           {
             eventName: "quota_exceeded",
-            subKey: quotaResult.quotaType || "analyze",
+            subKey: quotaResult.quotaType,
             outcome: "blocked",
             latencyMs: 0,
             uid,
@@ -2807,6 +2859,7 @@ const runGeminiAnalyzeInternal = async ({
       quotaType: quotaResult.quotaType || null,
       limit: quotaResult.limit ?? null,
       used: quotaResult.used ?? null,
+      cost: quotaResult.cost ?? null,
       resetAt: quotaResult.resetAt || null,
       retryAfterSeconds: quotaResult.retryAfterSeconds || null,
       quota: quotaResult.quota || null,
@@ -2814,11 +2867,8 @@ const runGeminiAnalyzeInternal = async ({
     };
   }
 
-  const charge = {
-    dayKey: quotaResult.dayKey,
-    isVideoMultimodal: Boolean(normalizedVideoUrl),
-  };
-  chargeLedger?.record(charge);
+  const { charge } = quotaResult;
+  if (charge) chargeLedger?.record(charge);
 
   const rawContent = analysisContent;
   const safeContent =
@@ -3205,6 +3255,8 @@ const runGeminiAnalyzeInternal = async ({
     const { result, route } = await callGeminiWithFallback({
       env,
       ctx,
+      uid,
+      economy: quotaResult.economy,
       usageTask: normalizedVideoUrl
         ? lowResVideo
           ? "video_long"
@@ -3271,7 +3323,7 @@ const runGeminiAnalyzeInternal = async ({
       quota: quotaResult.quota || null,
     };
   } catch (error) {
-    const refundPromise = refundAnalyzeCharge(
+    const refundPromise = refundUserQuota(
       env,
       uid,
       chargeLedger ? chargeLedger.claim() : charge,
@@ -3334,7 +3386,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx, receive
   if (!res.ok) {
     const headers = new Headers(corsHeaders);
     if (res.quota) {
-      attachQuotaHeaders(headers, res.quota, "analyze");
+      attachQuotaHeaders(headers, res.quota);
     }
     if (res.retryAfterSeconds) {
       headers.set("Retry-After", String(res.retryAfterSeconds));
@@ -3346,6 +3398,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx, receive
         ...(res.quotaType !== undefined ? { quotaType: res.quotaType } : {}),
         ...(res.limit !== undefined ? { limit: res.limit } : {}),
         ...(res.used !== undefined ? { used: res.used } : {}),
+        ...(res.cost !== undefined ? { cost: res.cost } : {}),
         ...(res.resetAt ? { resetAt: res.resetAt } : {}),
         ...(res.retryAfterSeconds ? { retryAfterSeconds: res.retryAfterSeconds } : {}),
         ...(res.circuitOpenUntil ? { circuitOpenUntil: res.circuitOpenUntil } : {}),
@@ -3358,7 +3411,7 @@ const handleAnalyze = async (request, env, corsHeaders, authResult, ctx, receive
 
   const responseHeaders = new Headers(corsHeaders);
   responseHeaders.set("X-Gemini-Route", res.route);
-  attachQuotaHeaders(responseHeaders, res.quota, "analyze");
+  attachQuotaHeaders(responseHeaders, res.quota);
   return jsonResponse(
     { ...res.result, ...(res.quota ? { quota: res.quota } : {}) },
     200,
@@ -3445,7 +3498,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
 
   let quotaResult;
   try {
-    quotaResult = await consumeUserQuota(env, authResult?.uid, { action: "ask" }, policy);
+    quotaResult = await consumeUserQuota(env, authResult?.uid, "ask", policy);
   } catch (err) {
     return jsonResponse(
       { error: err?.message || "Quota enforcement error" },
@@ -3462,7 +3515,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
         [
           {
             eventName: "quota_exceeded",
-            subKey: quotaResult.quotaType || "ask",
+            subKey: quotaResult.quotaType,
             outcome: "blocked",
             latencyMs: 0,
             uid: authResult?.uid,
@@ -3473,7 +3526,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
       );
     }
     const headers = new Headers(corsHeaders);
-    attachQuotaHeaders(headers, quotaResult.quota, "ask");
+    attachQuotaHeaders(headers, quotaResult.quota);
     if (quotaResult.retryAfterSeconds) {
       headers.set("Retry-After", String(quotaResult.retryAfterSeconds));
     }
@@ -3484,6 +3537,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
         quotaType: quotaResult.quotaType || null,
         limit: quotaResult.limit ?? null,
         used: quotaResult.used ?? null,
+        cost: quotaResult.cost ?? null,
         resetAt: quotaResult.resetAt || null,
         retryAfterSeconds: quotaResult.retryAfterSeconds || null,
         quota: quotaResult.quota || null,
@@ -3568,6 +3622,8 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
     const { result, route } = await callGeminiWithFallback({
       env,
       ctx,
+      uid: authResult?.uid,
+      economy: quotaResult.economy,
       usageTask: "ask",
       colo,
       apiKey,
@@ -3597,7 +3653,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
     });
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
-    attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
+    attachQuotaHeaders(responseHeaders, quotaResult.quota);
     void recordMetricEvents(
       env,
       ctx,
@@ -3619,9 +3675,7 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
       responseHeaders
     );
   } catch (error) {
-    const refundPromise = refundUserQuota(env, authResult?.uid, {
-      dayKey: quotaResult.dayKey,
-      action: "ask",
+    const refundPromise = refundUserQuota(env, authResult?.uid, quotaResult.charge, {
       uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
@@ -3900,7 +3954,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
 
   let quotaResult;
   try {
-    quotaResult = await consumeUserQuota(env, authResult?.uid, { action: "ask" }, policy);
+    quotaResult = await consumeUserQuota(env, authResult?.uid, "ask", policy);
   } catch (err) {
     return jsonResponse(
       { error: err?.message || "Quota enforcement error" },
@@ -3917,7 +3971,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
         [
           {
             eventName: "quota_exceeded",
-            subKey: quotaResult.quotaType || "ask",
+            subKey: quotaResult.quotaType,
             outcome: "blocked",
             latencyMs: 0,
             uid: authResult?.uid,
@@ -3928,7 +3982,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
       );
     }
     const headers = new Headers(corsHeaders);
-    attachQuotaHeaders(headers, quotaResult.quota, "ask");
+    attachQuotaHeaders(headers, quotaResult.quota);
     if (quotaResult.retryAfterSeconds) {
       headers.set("Retry-After", String(quotaResult.retryAfterSeconds));
     }
@@ -3939,6 +3993,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
         quotaType: quotaResult.quotaType || null,
         limit: quotaResult.limit ?? null,
         used: quotaResult.used ?? null,
+        cost: quotaResult.cost ?? null,
         resetAt: quotaResult.resetAt || null,
         retryAfterSeconds: quotaResult.retryAfterSeconds || null,
         quota: quotaResult.quota || null,
@@ -4010,6 +4065,8 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
     const { result, route } = await callGeminiWithFallback({
       env,
       ctx,
+      uid: authResult?.uid,
+      economy: quotaResult.economy,
       usageTask: "chat",
       colo,
       apiKey,
@@ -4044,7 +4101,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
     });
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
-    attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
+    attachQuotaHeaders(responseHeaders, quotaResult.quota);
     void recordMetricEvents(
       env,
       ctx,
@@ -4066,9 +4123,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
       responseHeaders
     );
   } catch (error) {
-    const refundPromise = refundUserQuota(env, authResult?.uid, {
-      dayKey: quotaResult.dayKey,
-      action: "ask",
+    const refundPromise = refundUserQuota(env, authResult?.uid, quotaResult.charge, {
       uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
@@ -4188,6 +4243,51 @@ const callAiReports = async (env, init, query = "") => {
   );
   if (!res.ok) throw new Error(`AI report storage failed: HTTP ${res.status}`);
   return res.json();
+};
+
+/**
+ * Pro 출시 알림 신청·취소 (PUT /pro-notify).
+ * 안내 메일을 보낼 명단(사용자 목록)에 먼저 저장하고, 성공한 뒤에만 신청됨으로 표시합니다.
+ */
+const handleProNotify = async (request, env, corsHeaders, authResult, ctx) => {
+  const body = await request.json().catch(() => null);
+  if (typeof body?.enabled !== "boolean") {
+    return jsonResponse({ error: "enabled must be a boolean" }, 400, corsHeaders);
+  }
+  const { enabled } = body;
+  const put = async (name, path, payload) => {
+    const res = await getQuotaStub(env, name).fetch(`https://quota-guard.internal${path}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  try {
+    await put("policy:global", "/directory/pro-notify", {
+      uid: authResult.uid,
+      email: authResult.email || "",
+      enabled,
+    });
+    const { quota, isNew } = await put(`user:${authResult.uid}`, "/pro-notify", {
+      enabled,
+      policy: await getEffectivePolicy(env),
+    });
+    if (isNew) {
+      void recordMetricEvents(
+        env,
+        ctx,
+        [{ eventName: "pro_notify_requested", uid: authResult.uid, plan: quota.plan }],
+        { isAdmin: isAdminUser(authResult, env) }
+      );
+    }
+    return jsonResponse({ quota }, 200, corsHeaders);
+  } catch (err) {
+    logWorkerEvent("error", "pro_notify_error", { message: err?.name || "Error" });
+    return jsonResponse({ error: "Failed to save the request" }, 503, corsHeaders);
+  }
 };
 
 /**
@@ -4409,7 +4509,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
 
   let quotaResult;
   try {
-    quotaResult = await consumeUserQuota(env, authResult?.uid, { action: "ask" }, policy);
+    quotaResult = await consumeUserQuota(env, authResult?.uid, "organize", policy);
   } catch (err) {
     return jsonResponse({ error: err?.message || "Quota enforcement error" }, 500, corsHeaders);
   }
@@ -4422,7 +4522,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
         [
           {
             eventName: "quota_exceeded",
-            subKey: quotaResult.quotaType || "ask",
+            subKey: quotaResult.quotaType,
             outcome: "blocked",
             latencyMs: 0,
             uid: authResult?.uid,
@@ -4433,7 +4533,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
       );
     }
     const headers = new Headers(corsHeaders);
-    attachQuotaHeaders(headers, quotaResult.quota, "ask");
+    attachQuotaHeaders(headers, quotaResult.quota);
     if (quotaResult.retryAfterSeconds) {
       headers.set("Retry-After", String(quotaResult.retryAfterSeconds));
     }
@@ -4444,6 +4544,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
         quotaType: quotaResult.quotaType || null,
         limit: quotaResult.limit ?? null,
         used: quotaResult.used ?? null,
+        cost: quotaResult.cost ?? null,
         resetAt: quotaResult.resetAt || null,
         retryAfterSeconds: quotaResult.retryAfterSeconds || null,
         quota: quotaResult.quota || null,
@@ -4526,6 +4627,8 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
     const { result, route } = await callGeminiWithFallback({
       env,
       ctx,
+      uid: authResult?.uid,
+      economy: quotaResult.economy,
       usageTask: "space_classify",
       colo,
       apiKey,
@@ -4607,7 +4710,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
 
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
-    attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
+    attachQuotaHeaders(responseHeaders, quotaResult.quota);
     void recordMetricEvents(
       env,
       ctx,
@@ -4629,9 +4732,7 @@ const handleSpacesClassify = async (request, env, corsHeaders, authResult, ctx, 
       responseHeaders
     );
   } catch (error) {
-    const refundPromise = refundUserQuota(env, authResult?.uid, {
-      dayKey: quotaResult.dayKey,
-      action: "ask",
+    const refundPromise = refundUserQuota(env, authResult?.uid, quotaResult.charge, {
       uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
@@ -4813,7 +4914,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
 
   let quotaResult;
   try {
-    quotaResult = await consumeUserQuota(env, authResult?.uid, { action: "ask" }, policy);
+    quotaResult = await consumeUserQuota(env, authResult?.uid, "insight", policy);
   } catch (err) {
     return jsonResponse({ error: err?.message || "Quota enforcement error" }, 500, corsHeaders);
   }
@@ -4826,7 +4927,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
         [
           {
             eventName: "quota_exceeded",
-            subKey: quotaResult.quotaType || "ask",
+            subKey: quotaResult.quotaType,
             outcome: "blocked",
             latencyMs: 0,
             uid: authResult?.uid,
@@ -4837,7 +4938,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
       );
     }
     const headers = new Headers(corsHeaders);
-    attachQuotaHeaders(headers, quotaResult.quota, "ask");
+    attachQuotaHeaders(headers, quotaResult.quota);
     if (quotaResult.retryAfterSeconds) {
       headers.set("Retry-After", String(quotaResult.retryAfterSeconds));
     }
@@ -4848,6 +4949,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
         quotaType: quotaResult.quotaType || null,
         limit: quotaResult.limit ?? null,
         used: quotaResult.used ?? null,
+        cost: quotaResult.cost ?? null,
         resetAt: quotaResult.resetAt || null,
         retryAfterSeconds: quotaResult.retryAfterSeconds || null,
         quota: quotaResult.quota || null,
@@ -4961,6 +5063,8 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
     const { result, route } = await callGeminiWithFallback({
       env,
       ctx,
+      uid: authResult?.uid,
+      economy: quotaResult.economy,
       usageTask: "space_synthesize",
       colo,
       apiKey,
@@ -5031,7 +5135,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
 
     const responseHeaders = new Headers(corsHeaders);
     responseHeaders.set("X-Gemini-Route", route);
-    attachQuotaHeaders(responseHeaders, quotaResult.quota, "ask");
+    attachQuotaHeaders(responseHeaders, quotaResult.quota);
     void recordMetricEvents(
       env,
       ctx,
@@ -5053,9 +5157,7 @@ const handleSpacesSynthesize = async (request, env, corsHeaders, authResult, ctx
       responseHeaders
     );
   } catch (error) {
-    const refundPromise = refundUserQuota(env, authResult?.uid, {
-      dayKey: quotaResult.dayKey,
-      action: "ask",
+    const refundPromise = refundUserQuota(env, authResult?.uid, quotaResult.charge, {
       uncounted: error.geminiOutage,
     });
     if (ctx?.waitUntil) {
@@ -5557,7 +5659,7 @@ const saveChargedScrapResult = async ({ job, env, projectId, language, chargeLed
 
   // 사용자가 처리 중에 지운 문서는 환불하지 않습니다. 환불하면 삭제를 반복해 AI를 무제한 호출할 수 있습니다.
   if (!doc.gone) {
-    await refundAnalyzeCharge(env, job.uid, charge);
+    await refundUserQuota(env, job.uid, charge);
     await patchFirestoreScrapDoc({ ...target, fields: buildFailedScrapFields(language) }).catch(() => {});
   }
   logWorkerEvent("error", "ingest_error", {
@@ -5670,14 +5772,22 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
     });
 
     if (!analysisRes.ok) {
-      const errorMessage = formatServerWorkerErrorMessage(analysisRes, language).slice(0, 500);
+      const outOfCredits = analysisRes.code === "DAILY_LIMIT_EXCEEDED";
       await patchFirestoreScrapDoc({
         projectId,
         idToken,
         scrapId,
         fields: {
-          status: "failed",
-          errorMessage,
+          ...(outOfCredits
+            ? {
+                fullSummary: getServerMessage(language, "savedWithoutAi"),
+                status: "ready",
+                errorMessage: null,
+              }
+            : {
+                status: "failed",
+                errorMessage: formatServerWorkerErrorMessage(analysisRes, language).slice(0, 500),
+              }),
           updatedAt: createFirestoreTimestamp(),
         },
       });
@@ -5688,7 +5798,7 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
           {
             eventName: "scrap_ingest",
             subKey: "image",
-            outcome: "error",
+            outcome: outOfCredits ? "skip_ai" : "error",
             latencyMs: Date.now() - startedAt,
             uid: job.uid,
             plan: analysisRes.quota?.plan || "free",
@@ -5924,6 +6034,8 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
 
   if (!analysisRes.ok) {
     const errorMessage = formatServerWorkerErrorMessage(analysisRes, language).slice(0, 500);
+    // 크레딧이 없어도 새 링크는 정상 저장합니다. 재분석은 기존 요약을 지키기 위해 실패로 남깁니다.
+    const savedWithoutAi = job.mode !== "reanalyze" && analysisRes.code === "DAILY_LIMIT_EXCEEDED";
     const failedFields =
       job.mode === "reanalyze"
         ? {
@@ -5937,8 +6049,13 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
             ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
             tags: basicTags,
             contentType: fallbackContentType,
-            status: "failed",
-            errorMessage,
+            ...(savedWithoutAi
+              ? {
+                  fullSummary: getServerMessage(language, "savedWithoutAiUrl"),
+                  status: "ready",
+                  errorMessage: null,
+                }
+              : { status: "failed", errorMessage }),
             updatedAt: createFirestoreTimestamp(),
           };
     await patchFirestoreScrapDoc({
@@ -5954,7 +6071,7 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
         {
           eventName: "scrap_ingest",
           subKey: ingestSubKey,
-          outcome: "error",
+          outcome: savedWithoutAi ? "skip_ai" : "error",
           latencyMs: Date.now() - startedAt,
           uid: job.uid,
           plan: analysisRes.quota?.plan || "free",
@@ -6076,6 +6193,7 @@ export class ScrapIngest extends DurableObject {
     for (const [name, definition] of [
       ["charge_day_key", "TEXT NOT NULL DEFAULT ''"],
       ["charge_is_video", "INTEGER NOT NULL DEFAULT 0"],
+      ["charge_credits", "INTEGER NOT NULL DEFAULT 0"],
       ["saving_at", "INTEGER NOT NULL DEFAULT 0"],
     ]) {
       if (!columns.has(name)) {
@@ -6089,21 +6207,26 @@ export class ScrapIngest extends DurableObject {
    */
   createChargeLedger(rowId) {
     return {
-      record: ({ dayKey, isVideoMultimodal }) => {
+      record: ({ dayKey, credits, isVideo }) => {
         this.sql.exec(
-          "UPDATE ingest_jobs SET charge_day_key = ?, charge_is_video = ? WHERE id = ?",
-          dayKey || "",
-          isVideoMultimodal ? 1 : 0,
+          "UPDATE ingest_jobs SET charge_day_key = ?, charge_credits = ?, charge_is_video = ? WHERE id = ?",
+          dayKey,
+          credits,
+          isVideo ? 1 : 0,
           rowId
         );
       },
       claim: () => {
         const row = this.sql
-          .exec("SELECT charge_day_key, charge_is_video FROM ingest_jobs WHERE id = ?", rowId)
+          .exec("SELECT charge_day_key, charge_credits, charge_is_video FROM ingest_jobs WHERE id = ?", rowId)
           .toArray()[0];
         if (!row?.charge_day_key) return null;
         this.sql.exec("UPDATE ingest_jobs SET charge_day_key = '' WHERE id = ?", rowId);
-        return { dayKey: row.charge_day_key, isVideoMultimodal: Number(row.charge_is_video) === 1 };
+        return {
+          dayKey: row.charge_day_key,
+          credits: Number(row.charge_credits),
+          isVideo: Number(row.charge_is_video) === 1,
+        };
       },
       // 저장 직전 쓰기는 차단 장치도 겸합니다. 새 인스턴스로 교체된 DO는 이 쓰기가 실패해 결과를 내보내지 못합니다.
       markSaving: (savedAtMs) => {
@@ -6130,7 +6253,7 @@ export class ScrapIngest extends DurableObject {
       const charge = this.createChargeLedger(row.id).claim();
       if (isScrapResultSaved(doc, savingAt)) return;
 
-      await refundAnalyzeCharge(this.env, job.uid, charge);
+      await refundUserQuota(this.env, job.uid, charge);
       logWorkerEvent("warn", "ingest_abandoned", {
         scrapId: row.scrap_id,
         state: row.state,
@@ -6253,7 +6376,7 @@ export class ScrapIngest extends DurableObject {
         message: err?.message || String(err),
       });
       this.recordJobErrorMetric(job);
-      await refundAnalyzeCharge(this.env, job?.uid, chargeLedger.claim());
+      await refundUserQuota(this.env, job?.uid, chargeLedger.claim());
       if (job?.scrapId && job?.idToken) {
         const projectId = (this.env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
         await patchFirestoreScrapDoc({
@@ -6749,6 +6872,13 @@ export default {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
       return handleScrapChat(request, env, corsHeaders, authResult, ctx, receivedAt);
+    }
+
+    if (reqUrl.pathname === "/pro-notify") {
+      if (request.method !== "PUT") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+      }
+      return handleProNotify(request, env, corsHeaders, authResult, ctx);
     }
 
     if (reqUrl.pathname === "/ai-reports") {

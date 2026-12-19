@@ -23,6 +23,7 @@ export const ALLOWED_SERVER_METRIC_EVENTS = new Set([
   "space_classify",
   "space_synthesize",
   "quota_exceeded",
+  "pro_notify_requested",
 ]);
 
 export const ALLOWED_CLIENT_METRIC_EVENTS = new Set([
@@ -1264,7 +1265,12 @@ const queryOverviewAndFeatures = (sql, { sinceDayKey, untilDayKey, since14dKey }
       (powerUserSharePct >= 10 || quotaExceededUserSharePct >= 5),
   };
 
-  const quotaExceededByType = { analyze: 0, ask: 0, video_multimodal: 0 };
+  const quotaExceededByType = {
+    credits: 0,
+    monthly_credits: 0,
+    monthly_cost: 0,
+    video_multimodal: 0,
+  };
   const quotaRows = sql
     .exec(
       `SELECT sub_key, COALESCE(SUM(count), 0) AS cnt
@@ -1276,7 +1282,7 @@ const queryOverviewAndFeatures = (sql, { sinceDayKey, untilDayKey, since14dKey }
     )
     .toArray();
   for (const r of quotaRows) {
-    if (r.sub_key === "analyze" || r.sub_key === "ask" || r.sub_key === "video_multimodal") {
+    if (r.sub_key in quotaExceededByType) {
       quotaExceededByType[r.sub_key] = Number(r.cnt) || 0;
     }
   }
@@ -1326,6 +1332,31 @@ const queryAccountDeletions = (sql, { sinceDayKey, untilDayKey }) => {
     byTenure: countBySubKey(ACCOUNT_DELETION_EVENTS.tenure, ACCOUNT_DELETION_TENURES),
     byPlan: countBySubKey(ACCOUNT_DELETION_EVENTS.plan, [...ALLOWED_PLANS]),
     byReason: countBySubKey(ACCOUNT_DELETION_EVENTS.reason, ACCOUNT_DELETION_REASONS),
+  };
+};
+
+/**
+ * 구매 의향: 한도에 도달한 사용자 중 Pro 출시 알림을 신청한 비율.
+ * 버튼은 남은 크레딧이 부족할 때 보이므로, 서버에서 거절되기 전에 신청한 사용자도 도달한 것으로 셉니다.
+ */
+const queryProInterest = (sql, { sinceDayKey, untilDayKey }) => {
+  const row = sql
+    .exec(
+      `SELECT COUNT(DISTINCT uid_hash) AS reached,
+              COUNT(DISTINCT CASE WHEN event_name = 'pro_notify_requested' THEN uid_hash END) AS requested
+       FROM metric_user_daily
+       WHERE day_key >= ? AND day_key <= ?
+         AND event_name IN ('quota_exceeded', 'pro_notify_requested')`,
+      sinceDayKey,
+      untilDayKey
+    )
+    .toArray()[0];
+  const reachedUsers = Number(row?.reached) || 0;
+  const requestedUsers = Number(row?.requested) || 0;
+  return {
+    reachedUsers,
+    requestedUsers,
+    ratePct: reachedUsers > 0 ? round1((requestedUsers / reachedUsers) * 100) : null,
   };
 };
 
@@ -1825,6 +1856,7 @@ export const buildMetricsSummary = ({
     synthesizeDistribution: core.synthesizeDistribution,
     quotaExceededByType: core.quotaExceededByType,
     activation: queryActivation(sql, win),
+    proInterest: queryProInterest(sql, win),
     accountDeletions: queryAccountDeletions(sql, win),
     aiUsage: queryAiUsage(sql, win),
     dailySeries,

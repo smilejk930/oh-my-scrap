@@ -111,7 +111,7 @@
   - 공식 `User-Agent` (`OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)`)를 사용하며, 관리자 도메인 차단(`blockedDomains`), `robots.txt`(`OhMyScrapBot` 및 `*`), 허용 `Content-Type`(`text/html`·`application/xhtml+xml`·`text/plain`), AI 거부 신호(`X-Robots-Tag`, `TDM-Reservation: 1`, `<meta name="robots|ohmyscrapbot|ai">`)를 준수합니다.
   - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트와 `/youtube-duration`은 `410 Gone`으로 차단).
 - AI 입력 제한: `/analyze` 본문 최대 12,000자, `/ask` 질문 최대 500자·스크랩 최대 120건·컨텍스트 최대 38,000자.
-- AI 모델 폴백 체인(`workers/scrape-proxy/src/index.js`): `gemini-helium`(`thinkingLevel: "low"`) → `gemini-3.5-flash-lite`.
+- AI 모델 폴백 체인(`workers/scrape-proxy/src/index.js`): `gemini-helium`(`thinkingLevel: "low"`) → `gemini-3.5-flash-lite`. 사용자의 월 AI 비용이 상한(`monthlyCostCents`)의 절반을 넘으면 `gemini-3.5-flash-lite`만 사용하고, 상한에 닿으면 다음 달까지 AI를 멈춥니다(`src/credits.js`).
 
 ### 4.5 태그 및 중복 감지 규칙
 - AI 저장·재분석 시 태그는 `applyRequiredTags`를 거쳐 최대 3개로 제한되며, `news.hada.io`에는 `"GeekNews"`, YouTube 영상에는 `"YouTube"` 태그가 항상 보장됩니다(인라인 편집 시 최대 10개).

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck, Shield, Bot } from "lucide-react";
+import { ProNotifyButton } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useSignOut } from "../context/useSignOut";
 import { useScraps } from "../context/ScrapContext";
@@ -565,15 +566,15 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
             </div>
             <div className="profile-quota-grid">
               <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.analyzeLabel")}</span>
+                <span className="profile-quota-label">{t("quota.creditsLabel")}</span>
                 <span className="profile-quota-value">
-                  {aiQuota.usage?.analyze ?? 0}/{aiQuota.limits?.analyze ?? 0}
+                  {aiQuota.usage?.credits ?? 0}/{aiQuota.limits?.credits ?? 0}
                 </span>
               </div>
               <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.askLabel")}</span>
+                <span className="profile-quota-label">{t("quota.monthlyCreditsLabel")}</span>
                 <span className="profile-quota-value">
-                  {aiQuota.usage?.ask ?? 0}/{aiQuota.limits?.ask ?? 0}
+                  {aiQuota.usage?.monthlyCredits ?? 0}/{aiQuota.limits?.monthlyCredits ?? 0}
                 </span>
               </div>
               <div className="profile-quota-item">
@@ -591,6 +592,7 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
             {aiQuota.serviceMode === "paid_only" && aiQuota.plan !== "pro" && (
               <p className="profile-quota-blocked-note">{t("quota.planRequired")}</p>
             )}
+            {(aiQuota.proNotify || aiQuota.remaining?.credits === 0) && <ProNotifyButton />}
           </div>
         )}
 

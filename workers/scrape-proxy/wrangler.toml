@@ -29,12 +29,16 @@ MAX_RESPONSE_BYTES = "2097152"
 AI_SERVICE_MODE = "free_open"
 # Gemini 추론 깊이 기본값 ("minimal" | "low" | "medium" | "high" | "xhigh"; gemini-3.5-flash-lite 폴백 시 xhigh는 high로 보정)
 AI_THINKING_LEVEL = "low"
-FREE_DAILY_ANALYZE_LIMIT = "20"
-FREE_DAILY_ASK_LIMIT = "20"
+# 티어별 하루 AI 크레딧. 작업별 차감량은 src/credits.js의 기본값을 /admin에서 바꿀 수 있습니다.
+FREE_DAILY_CREDITS = "30"
+FREE_MONTHLY_CREDITS = "100"
+# 사용자 한 명의 월 AI 비용 상한(미국 센트). 절반부터 Flash-Lite만 쓰고, 상한에 닿으면 다음 달까지 AI를 멈춥니다.
+FREE_MONTHLY_COST_CENTS = "60"
 FREE_DAILY_VIDEO_MULTIMODAL_LIMIT = "5"
-PRO_DAILY_ANALYZE_LIMIT = "150"
-PRO_DAILY_ASK_LIMIT = "150"
-PRO_DAILY_VIDEO_MULTIMODAL_LIMIT = "30"
+PRO_DAILY_CREDITS = "100"
+PRO_MONTHLY_CREDITS = "300"
+PRO_MONTHLY_COST_CENTS = "200"
+PRO_DAILY_VIDEO_MULTIMODAL_LIMIT = "10"
 AI_RATE_LIMIT_PER_MIN = "10"
 IP_RATE_LIMIT_PER_MIN = "30"
 

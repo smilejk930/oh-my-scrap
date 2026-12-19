@@ -29,7 +29,9 @@ export const formatResetTimeLocal = (resetAtIso, language = "en") => {
     if (Number.isNaN(date.getTime())) return "";
     const normalizedLang = normalizeLanguage(language);
     const localeMap = { en: "en-US", ko: "ko-KR", ja: "ja-JP", zh: "zh-CN" };
+    const isLaterThanDay = date.getTime() - Date.now() > 24 * 60 * 60 * 1000;
     return new Intl.DateTimeFormat(localeMap[normalizedLang] || "en-US", {
+      ...(isLaterThanDay ? { month: "short", day: "numeric" } : {}),
       hour: "2-digit",
       minute: "2-digit",
     }).format(date);
@@ -45,14 +47,17 @@ export const formatAiQuotaErrorMessage = (error, language = "en") => {
 
   switch (error.code) {
     case "DAILY_LIMIT_EXCEEDED": {
-      const limit = error.limit ?? 0;
-      if (error.quotaType === "ask") {
-        return translate(normalizedLang, "quota.dailyAskExceeded", { limit, resetTime });
-      }
       if (error.quotaType === "video_multimodal") {
-        return translate(normalizedLang, "quota.dailyVideoExceeded", { limit, resetTime });
+        return translate(normalizedLang, "quota.dailyVideoExceeded", {
+          limit: error.limit ?? 0,
+          resetTime,
+        });
       }
-      return translate(normalizedLang, "quota.dailyAnalyzeExceeded", { limit, resetTime });
+      return translate(normalizedLang, "quota.creditsExceeded", {
+        cost: error.cost ?? 0,
+        remaining: error.quota?.remaining?.credits ?? 0,
+        resetTime,
+      });
     }
     case "RATE_LIMITED":
       return translate(normalizedLang, "quota.rateLimited", {
@@ -74,6 +79,7 @@ const createWorkerError = (status, errBody, fallbackReason) => {
   if (errBody?.quotaType) err.quotaType = errBody.quotaType;
   if (typeof errBody?.limit === "number") err.limit = errBody.limit;
   if (typeof errBody?.used === "number") err.used = errBody.used;
+  if (typeof errBody?.cost === "number") err.cost = errBody.cost;
   if (errBody?.resetAt) err.resetAt = errBody.resetAt;
   if (typeof errBody?.retryAfterSeconds === "number") {
     err.retryAfterSeconds = errBody.retryAfterSeconds;
@@ -368,7 +374,7 @@ export const chatWithScrap = async ({
 };
 
 /**
- * 현재 로그인 사용자의 일일 AI 쿼터·잔여 횟수를 Worker(GET /quota)에서 조회합니다.
+ * 현재 로그인 사용자의 하루 AI 크레딧과 작업별 차감량을 Worker(GET /quota)에서 조회합니다.
  */
 export const fetchAiQuota = async () => {
   try {
@@ -392,6 +398,23 @@ export const fetchAiQuota = async () => {
   } catch {
     return null;
   }
+};
+
+/**
+ * Pro 출시 알림을 신청하거나 취소하고, 갱신된 쿼터를 반환합니다.
+ */
+export const setProNotify = async (enabled) => {
+  const response = await fetchWithTimeout(
+    `${getProxyBaseUrl()}/pro-notify`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...(await getAuthHeaders()) },
+      body: JSON.stringify({ enabled }),
+    },
+    INGEST_TIMEOUT_MS
+  );
+  if (!response.ok) throw createWorkerError(response.status, null, `HTTP ${response.status}`);
+  return (await response.json()).quota;
 };
 
 /**

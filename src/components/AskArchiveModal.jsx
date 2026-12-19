@@ -4,6 +4,7 @@ import { X, Sparkles, Send, Loader2, ExternalLink } from "lucide-react";
 import { format } from "date-fns";
 import { useScraps } from "../context/ScrapContext";
 import { useSpaces } from "../context/SpaceContext";
+import { CreditNotice, CreditPill } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import {
   askMyScraps,
@@ -26,7 +27,7 @@ const nextAskMsgId = (prefix) => {
 const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all" }) => {
   const { scraps } = useScraps();
   const { spaces, spaceMap } = useSpaces();
-  const { preferredLanguage, aiQuota, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { preferredLanguage, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { t } = useTranslation();
   const [scopeId, setScopeId] = useState(() => {
     if (initialSpaceId === "inbox") return "inbox";
@@ -224,17 +225,7 @@ const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all"
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            {aiQuota && (
-              <span
-                className={`quota-pill ${(aiQuota.remaining?.ask ?? 0) === 0 ? "exhausted" : ""}`}
-                title={t("quota.sectionTitle")}
-              >
-                {t("quota.askRemainingBadge", {
-                  remaining: aiQuota.remaining?.ask ?? 0,
-                  limit: aiQuota.limits?.ask ?? 0,
-                })}
-              </span>
-            )}
+            <CreditPill />
             <button
               type="button"
               onClick={onClose}
@@ -411,6 +402,7 @@ const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all"
             {loading ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
           </button>
         </form>
+        <CreditNotice task="ask" />
         <p className="ai-disclaimer-note">{t("legal.aiDisclaimerAsk")}</p>
       </motion.div>
 

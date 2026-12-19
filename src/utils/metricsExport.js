@@ -60,6 +60,8 @@ export const buildMetricsCsv = (
     ["synthesizeRepeatRate14d", overview.synthesizeRepeatRate14d ?? null],
     ["synthesizeUsers14d", overview.synthesizeUsers14d ?? null],
     ["quotaExceededCount", overview.quotaExceededCount ?? null],
+    ["limitReachedUsers", metricsData?.proInterest?.reachedUsers ?? null],
+    ["proNotifyUsers", metricsData?.proInterest?.requestedUsers ?? null],
     ["generatedAt", metricsData?.generatedAt ?? null],
   ];
   for (const [metric, val] of overviewPairs) {
