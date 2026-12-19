@@ -5290,7 +5290,9 @@ input:focus {
 .legal-back-btn {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 6px;
+  white-space: nowrap;
   height: 32px;
   padding: 0 10px;
   border-radius: var(--radius-md);
@@ -6758,6 +6760,11 @@ input:focus {
 
   .admin-topbar-inner {
     padding: 10px calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
+  }
+
+  /* 좁은 화면에서는 돌아가기 버튼과 배지가 한 줄에 들어가도록 로고만 표시 */
+  .admin-topbar .legal-brand-name {
+    display: none;
   }
 
   .admin-main {
