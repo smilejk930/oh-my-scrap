@@ -324,25 +324,25 @@ const ScrapDetailPane = ({
                 >
                   <Pencil size={15} />
                 </button>
+                {(hasOriginalUrl || isImageScrap) && (
+                  <button
+                    type="button"
+                    className="detail-tool-btn"
+                    onClick={() => setIsReAnalyzeOpen(true)}
+                    title={t("detail.reAnalyzeAiTooltip")}
+                  >
+                    <RefreshCw size={15} />
+                  </button>
+                )}
                 {hasOriginalUrl && (
-                  <>
-                    <button
-                      type="button"
-                      className="detail-tool-btn"
-                      onClick={() => setIsReAnalyzeOpen(true)}
-                      title={t("detail.reAnalyzeAiTooltip")}
-                    >
-                      <RefreshCw size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="detail-tool-btn"
-                      onClick={handleOpenOriginal}
-                      title={t("common.openOriginal")}
-                    >
-                      <ExternalLink size={15} />
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    className="detail-tool-btn"
+                    onClick={handleOpenOriginal}
+                    title={t("common.openOriginal")}
+                  >
+                    <ExternalLink size={15} />
+                  </button>
                 )}
                 <button
                   type="button"

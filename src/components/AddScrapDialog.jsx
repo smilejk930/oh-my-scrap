@@ -19,10 +19,15 @@ import {
   isAiQuotaError,
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
-import { processScrapImage } from "../utils/scrapImage";
+import {
+  extractImageFileFromClipboardData,
+  getScrapImageErrorMessage,
+  processScrapImage,
+} from "../utils/scrapImage";
 import { trackEvent } from "../services/telemetry";
 import { useTranslation } from "../i18n/useTranslation";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
+import ScreenshotPicker from "./ScreenshotPicker";
 import {
   X,
   Clipboard,
@@ -40,22 +45,6 @@ import { motion as Motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
 import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 import { readClipboardText } from "../utils/clipboard";
-
-const extractImageFileFromClipboardData = (clipboardData) => {
-  const items = clipboardData?.items;
-  if (!items) return null;
-  for (const item of items) {
-    if (
-      item.kind === "file" &&
-      typeof item.type === "string" &&
-      item.type.startsWith("image/") &&
-      item.type !== "image/svg+xml"
-    ) {
-      return item.getAsFile();
-    }
-  }
-  return null;
-};
 
 const AddScrapDialog = ({
   onClose,
@@ -83,7 +72,6 @@ const AddScrapDialog = ({
 
   const [selectedImage, setSelectedImage] = useState(null);
   const [isProcessingImage, setIsProcessingImage] = useState(() => Boolean(initialSharedImage));
-  const [isDragOver, setIsDragOver] = useState(false);
   const [imageTitle, setImageTitle] = useState(() => initialShareMeta?.title || "");
   const [imageNote, setImageNote] = useState(() => initialShareMeta?.text || "");
 
@@ -91,29 +79,10 @@ const AddScrapDialog = ({
   const [errorMsg, setErrorMsg] = useState("");
 
   const isMountedRef = useRef(true);
-  const mainFileInputRef = useRef(null);
 
   useEffect(() => {
     refreshAiQuota();
   }, [refreshAiQuota]);
-
-  const getImageErrorMessage = useCallback(
-    (err) => {
-      switch (err?.code) {
-        case "INVALID_TYPE":
-          return t("dialog.imageErrorInvalidType");
-        case "FILE_TOO_LARGE":
-          return t("dialog.imageErrorTooLarge");
-        case "LOAD_FAILED":
-          return t("dialog.imageErrorLoad");
-        case "COMPRESS_FAILED":
-          return t("dialog.imageErrorCompress");
-        default:
-          return err?.message || t("dialog.imageErrorLoad");
-      }
-    },
-    [t]
-  );
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -134,13 +103,13 @@ const AddScrapDialog = ({
       })
       .catch((err) => {
         if (cancelled || !isMountedRef.current) return;
-        setErrorMsg(getImageErrorMessage(err));
+        setErrorMsg(getScrapImageErrorMessage(err, t));
         setIsProcessingImage(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [initialSharedImage, getImageErrorMessage]);
+  }, [initialSharedImage, t]);
 
   const handleSelectImageFile = useCallback(
     async (file) => {
@@ -154,7 +123,7 @@ const AddScrapDialog = ({
         setSelectedImage(processed);
       } catch (err) {
         if (isMountedRef.current) {
-          setErrorMsg(getImageErrorMessage(err));
+          setErrorMsg(getScrapImageErrorMessage(err, t));
         }
       } finally {
         if (isMountedRef.current) {
@@ -162,7 +131,7 @@ const AddScrapDialog = ({
         }
       }
     },
-    [getImageErrorMessage]
+    [t]
   );
 
   // Escape 키 및 모달 내 명시적 Ctrl+V URL/이미지 붙여넣기 핸들러 (자동 클립보드 읽기 없음)
@@ -741,89 +710,13 @@ const AddScrapDialog = ({
           {/* Mode B: Screenshot / Image Multimodal Form */}
           {inputMode === "image" && (
             <form className="screenshot-form" onSubmit={handleImageSubmit}>
-              <input
-                ref={mainFileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (file) handleSelectImageFile(file);
-                }}
+              <ScreenshotPicker
+                image={selectedImage}
+                isProcessing={isProcessingImage}
+                disabled={loading}
+                onSelectFile={handleSelectImageFile}
+                onRemove={() => setSelectedImage(null)}
               />
-
-              {selectedImage ? (
-                <div className="screenshot-preview-frame">
-                  <img
-                    src={selectedImage.thumbnailDataUrl}
-                    alt={selectedImage.fileName || "screenshot preview"}
-                    className="screenshot-preview-img"
-                  />
-                  <div className="screenshot-preview-bar">
-                    <span className="screenshot-preview-meta">
-                      {selectedImage.fileName ? `${selectedImage.fileName} · ` : ""}
-                      {selectedImage.width}×{selectedImage.height}
-                    </span>
-                    <div style={{ display: "flex", gap: "6px" }}>
-                      <button
-                        type="button"
-                        className="dup-btn"
-                        disabled={loading || isProcessingImage}
-                        onClick={() => mainFileInputRef.current?.click()}
-                      >
-                        {t("dialog.screenshotReplace")}
-                      </button>
-                      <button
-                        type="button"
-                        className="dup-btn"
-                        disabled={loading || isProcessingImage}
-                        onClick={() => setSelectedImage(null)}
-                      >
-                        {t("dialog.screenshotRemove")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className={`screenshot-dropzone ${isDragOver ? "is-dragover" : ""}`}
-                  disabled={loading || isProcessingImage}
-                  onClick={() => mainFileInputRef.current?.click()}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (!loading && !isProcessingImage) setIsDragOver(true);
-                  }}
-                  onDragLeave={() => setIsDragOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDragOver(false);
-                    if (loading || isProcessingImage) return;
-                    const droppedFile = e.dataTransfer?.files?.[0];
-                    if (droppedFile) handleSelectImageFile(droppedFile);
-                  }}
-                >
-                  {isProcessingImage ? (
-                    <>
-                      <Loader2 className="animate-spin" size={22} color="var(--accent-color)" />
-                      <span className="screenshot-dropzone-title">
-                        {t("dialog.screenshotProcessing")}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <ImagePlus size={22} color="var(--accent-color)" />
-                      <span className="screenshot-dropzone-title">
-                        {t("dialog.screenshotDropPrompt")}
-                      </span>
-                      <span className="screenshot-dropzone-hint">
-                        {t("dialog.screenshotDropHint")}
-                      </span>
-                    </>
-                  )}
-                </button>
-              )}
 
               <label className="edit-field-label">
                 {t("dialog.screenshotSourceUrlLabel")}

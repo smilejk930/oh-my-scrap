@@ -971,6 +971,32 @@ workerTest("credits: re-analysis without credits keeps the existing summary", { 
   assert.match(doc.errorMessage, /needs 5, 0 left/);
 });
 
+workerTest("image re-analysis without credits keeps the existing summary and thumbnail", { FREE_DAILY_CREDITS: "0" }, async (h) => {
+  await h.enqueue("u1", "s1", { mode: "reanalyze", thumbnail: "data:image/webp;base64,AAAA" });
+  await h.runIngest("u1");
+  const doc = h.docs.get("s1");
+  assert.equal(doc.status, "failed");
+  assert.equal("fullSummary" in doc || "thumbnail" in doc, false);
+});
+
+workerTest("image re-analysis updates the summary but keeps the original title", {}, async (h) => {
+  const thumbnail = "data:image/webp;base64,AAAA";
+  await h.enqueue("u1", "s1", { mode: "reanalyze", url: VIDEO_URL, thumbnail });
+  await h.runIngest("u1");
+  const doc = h.docs.get("s1");
+  assert.equal(doc.status, "ready");
+  assert.equal(doc.title, "AI title");
+  assert.equal(doc.fullSummary, "AI summary");
+  assert.equal(doc.thumbnail, thumbnail);
+  assert.equal("originalTitle" in doc, false);
+  assert.ok(h.geminiPayloads[0].contents[0].parts.some((part) => part.inlineData));
+});
+
+workerTest("image re-analysis requires an image and AI", {}, async (h) => {
+  assert.equal((await h.enqueue("u1", "s1", { mode: "reanalyze", image: undefined })).status, 400);
+  assert.equal((await h.enqueue("u1", "s1", { mode: "reanalyze", useAi: false })).status, 400);
+});
+
 workerTest("pro notify: request, cancel, admin view and account cleanup", { ADMIN_EMAILS: "boss@example.com", FREE_DAILY_CREDITS: "0" }, async (h) => {
   const set = (enabled) => h.request("u1", "PUT", "/pro-notify", { enabled });
   const adminUsers = async () => (await h.request("boss", "GET", "/admin/users")).body;

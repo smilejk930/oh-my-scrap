@@ -6,6 +6,7 @@
 ## Interface
 - `[useScrollTopOnChange.js:useScrollTopOnChange]` — `(viewKey, containerRef = null)`: `viewKey`가 바뀌면 지정한 스크롤 영역(없으면 페이지)을 맨 위로 되돌리는 훅입니다.
 - `[scrapThumbnail.js:getScrapThumbnailSrc]` — 스크랩 썸네일의 표시 주소를 반환합니다. 값이 없거나 예전에 저장된 Google 파비콘 주소이면 `/placeholder.svg`를 반환해 Google로 요청하지 않습니다.
+- `[scrapThumbnail.js:hasScrapThumbnail]` — 자리표시 이미지가 아닌 실제 썸네일이 있는지 확인합니다.
 - `[clipboard.js:readClipboardText]` / `[clipboard.js:writeClipboardText]` — 앱(Capacitor)에서는 `@capacitor/clipboard`로, 웹에서는 `navigator.clipboard`로 텍스트를 읽고 씁니다(Android WebView에서 `readText()`가 막히는 문제 회피).
 - `[externalLink.js:sanitizeHttpUrl]` / `[externalLink.js:isNativePlatform]` / `[externalLink.js:getPublicOrigin]`(앱에서도 공유 링크에 실제 웹 주소 사용) / `[externalLink.js:registerExternalUrlOpener]` / `[externalLink.js:openExternalUrl]` — `http:`/`https:` 스킴 검증, Capacitor 네이티브 환경 감지, 커스텀 외부 링크 오프너 등록, 네이티브 Browser 플러그인 또는 웹 새 탭(`noopener,noreferrer`) 폴백 열기를 제공합니다.
 - `[scrapStatus.js:getScrapTimestampMs]` / `[scrapStatus.js:getScrapStatusFlags]` — Firestore Timestamp/Date/ms 변환 및 `ready`(`isReady`)/`pending`/`processing`/`failed`·2분 초과 정체(`isStalePending`) 플래그를 계산합니다.
@@ -16,6 +17,7 @@
 - `[profileImage.js:isValidProfilePhotoDataUrl]` — `(value) => boolean`: 허용된 래스터 이미지(`webp`/`jpeg`/`png`) base64 Data URL 형식과 길이(`24..150000`)를 검증합니다.
 - `[profileImage.js:compressProfileImage]` — `(file) => Promise<string>`: 이미지 파일을 중앙 `1:1` 정사각형으로 크롭하고 `256×256` WebP(미지원·용량 초과 시 JPEG 폴백) Data URL로 압축합니다.
 - `[scrapImage.js:processScrapImage]` — `(file) => Promise<{ analysisImage: { mimeType, data }, thumbnailDataUrl, width, height, fileName }>`: 최대 15MB 입력 이미지를 비율 유지(최대 1280×1920, base64 1,400,000자 이하)로 AI 분석용 압축하고, 동시에 480px 이하·90,000자 이하 썸네일 Data URL을 생성합니다.
+- `[scrapImage.js:extractImageFileFromClipboardData]` / `[scrapImage.js:getScrapImageErrorMessage]` — 붙여넣기에서 이미지 파일을 꺼내고, 압축 오류를 화면 문구로 바꿉니다.
 - `[scrapSearch.js:normalizeSearchText]` — `(str) => string`: NFKC 정규화·소문자 변환·라틴 발음 구별 기호 제거·일본어 가타카나→히라가나 변환을 수행합니다(한글 음절 및 일본어 탁점/반탁점은 보존).
 - `[scrapSearch.js:toCompactText]` / `[scrapSearch.js:toLooseText]` — 공백·제로 너비 문자를 제거한 compact 문자열과 일반 연결 구분자(`-`, `_`, `.`, `/` 등, `C++`/`C#`/`R&D` 기호 제외)까지 제거한 loose 문자열을 반환합니다.
 - `[scrapSearch.js:getSearchableUrlText]` — `(rawUrl) => string`: 프로토콜(`http://`, `https://`)과 선행 `www.`를 제거하고 경로·쿼리를 안전하게 디코딩한 URL 검색 문자열을 생성합니다.

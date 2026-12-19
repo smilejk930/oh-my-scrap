@@ -60,7 +60,7 @@ const findUid = async (email) => {
   return userInfo.find((user) => user.email === email)?.localId;
 };
 
-const createScrap = (id, uid) => {
+const createScrap = (id, uid, fields = {}) => {
   const now = { timestampValue: new Date().toISOString() };
   return admin(`${DOCS_URL}/scraps?documentId=${id}`, {
     method: "POST",
@@ -75,6 +75,7 @@ const createScrap = (id, uid) => {
         isPinned: { booleanValue: false },
         createdAt: now,
         updatedAt: now,
+        ...fields,
       },
     }),
   });
@@ -741,6 +742,83 @@ for (const { name, options } of viewports) {
       await usage.screenshot({ path: `${SHOT_DIR}/${name}-admin-usage.png` });
     } catch (error) {
       await page.screenshot({ path: `${SHOT_DIR}/${name}-policy-failure.png`, fullPage: true }).catch(() => {});
+      throw error;
+    }
+  });
+}
+
+for (const { name, options } of viewports) {
+  test(`${name}: 스크린샷을 첨부해 다시 분석한다`, { timeout: 90_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    const ingests = [];
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "*",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      if (new URL(request.url()).pathname === "/scraps/ingest") {
+        ingests.push(request.postDataJSON());
+        return route.fulfill({ status: 202, headers, json: { queued: true } });
+      }
+      return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
+    });
+    const page = await context.newPage();
+    const shot = (step) => page.screenshot({ path: `${SHOT_DIR}/${name}-reanalyze-${step}.png` });
+
+    try {
+      const email = `reanalyze-${name}@example.com`;
+      await signIn(page, email);
+      await acceptTerms(page);
+      const uid = await findUid(email);
+      await createScrap(`re-link-${name}`, uid, { title: { stringValue: "링크 스크랩" } });
+      await createScrap(`re-image-${name}`, uid, {
+        title: { stringValue: "이미지 스크랩" },
+        sourceType: { stringValue: "image" },
+        url: { stringValue: "" },
+      });
+      const dialog = page.locator(".dialog-box").last();
+      const submit = dialog.locator("button.btn");
+      const open = async (title) => {
+        await page.getByText(title, { exact: true }).filter({ visible: true }).first().click();
+        await page.locator(".detail-tool-btn, .mobile-action-square")
+          .filter({ visible: true, has: page.locator(".lucide-refresh-cw") }).first().click();
+        await dialog.waitFor();
+      };
+      const attach = async () => {
+        await dialog.locator('input[type="file"]').setInputFiles("public/icon-oh-my-scrap-192.png");
+        await dialog.locator(".screenshot-preview-img").waitFor();
+      };
+
+      await open("이미지 스크랩");
+      await dialog.getByText("원본 이미지는 보관하지 않으므로").waitFor();
+      assert.equal(await submit.isDisabled(), true);
+      await page.waitForTimeout(500);
+      await shot("1-image");
+      await attach();
+      await submit.click();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(ingests[0].sourceType, "image");
+      assert.equal(ingests[0].mode, "reanalyze");
+      assert.ok(ingests[0].image.data && ingests[0].thumbnail);
+
+      await page.reload();
+      await open("링크 스크랩");
+      await attach();
+      await page.waitForTimeout(500);
+      await shot("2-link-attached");
+      await dialog.getByRole("button", { name: "OFF" }).click();
+      assert.equal(await dialog.locator(".screenshot-preview-img").count(), 0);
+      await submit.click();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(ingests[1].sourceType, "url");
+      assert.equal("image" in ingests[1], false);
+    } catch (error) {
+      await shot("failure").catch(() => {});
       throw error;
     }
   });

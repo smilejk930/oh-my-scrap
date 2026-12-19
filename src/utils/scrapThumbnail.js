@@ -7,3 +7,6 @@ const GOOGLE_FAVICON_PREFIX = "https://www.google.com/s2/favicons";
  */
 export const getScrapThumbnailSrc = (thumbnail) =>
   !thumbnail || thumbnail.startsWith(GOOGLE_FAVICON_PREFIX) ? PLACEHOLDER_THUMBNAIL : thumbnail;
+
+/** 자리표시 이미지가 아닌 실제 썸네일이 있는지 확인합니다. */
+export const hasScrapThumbnail = (thumbnail) => getScrapThumbnailSrc(thumbnail) !== PLACEHOLDER_THUMBNAIL;

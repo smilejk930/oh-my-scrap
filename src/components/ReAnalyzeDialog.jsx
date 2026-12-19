@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, X, Globe, ChevronDown, AlertCircle } from "lucide-react";
 import { extractYoutubeVideoId, sanitizeHttpUrl } from "../services/scraper";
@@ -7,12 +7,19 @@ import {
   isAiQuotaError,
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
+import {
+  extractImageFileFromClipboardData,
+  getScrapImageErrorMessage,
+  processScrapImage,
+} from "../utils/scrapImage";
 import { CreditNotice, CreditPill } from "./AiCredits";
+import ScreenshotPicker from "./ScreenshotPicker";
 import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
+import { hasScrapThumbnail } from "../utils/scrapThumbnail";
 
 const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   const { preferredLanguage, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
@@ -23,6 +30,50 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   const [localLang, setLocalLang] = useState(preferredLanguage);
   const [analyzing, setAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const isMountedRef = useRef(true);
+
+  // 링크가 없는 스크린샷 스크랩은 다시 읽을 원문이 없어 새 이미지와 AI가 꼭 필요합니다.
+  const safeUrl = sanitizeHttpUrl(scrap?.url) || "";
+  const useAi = localUseAi || !safeUrl;
+  const image = useAi ? selectedImage : null;
+  const canAnalyze = !analyzing && !isProcessingImage && Boolean(safeUrl || image);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const handleSelectImageFile = useCallback(
+    async (file) => {
+      setIsProcessingImage(true);
+      setErrorMsg("");
+      try {
+        const processed = await processScrapImage(file);
+        if (isMountedRef.current) setSelectedImage(processed);
+      } catch (err) {
+        if (isMountedRef.current) setErrorMsg(getScrapImageErrorMessage(err, t));
+      } finally {
+        if (isMountedRef.current) setIsProcessingImage(false);
+      }
+    },
+    [t]
+  );
+
+  useEffect(() => {
+    const handlePaste = (e) => {
+      if (!useAi || analyzing || isProcessingImage) return;
+      const pastedImage = extractImageFileFromClipboardData(e.clipboardData);
+      if (!pastedImage) return;
+      e.preventDefault();
+      handleSelectImageFile(pastedImage);
+    };
+    document.addEventListener("paste", handlePaste);
+    return () => document.removeEventListener("paste", handlePaste);
+  }, [useAi, analyzing, isProcessingImage, handleSelectImageFile]);
 
   useEffect(() => {
     refreshAiQuota();
@@ -40,7 +91,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   }, [analyzing, onClose]);
 
   const handleAnalyze = async () => {
-    if (analyzing || !sanitizeHttpUrl(scrap?.url)) return;
+    if (!canAnalyze) return;
     setAnalyzing(true);
     setErrorMsg("");
 
@@ -52,11 +103,16 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
 
       await ingestScrap({
         scrapId: scrap.id,
-        sourceType: "url",
-        url: scrap.url,
+        sourceType: image ? "image" : "url",
+        url: image ? safeUrl : scrap.url,
         language: localLang,
-        useAi: localUseAi,
+        useAi,
         mode: "reanalyze",
+        ...(image ? { image: image.analysisImage } : {}),
+        // 링크 스크랩의 기존 대표 이미지는 유지하고, 없을 때만 스크린샷으로 채웁니다.
+        ...(image && (scrap.sourceType === "image" || !hasScrapThumbnail(scrap.thumbnail))
+          ? { thumbnail: image.thumbnailDataUrl }
+          : {}),
       });
 
       toast.success(t("dialog.toastReanalyzing"));
@@ -119,39 +175,43 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
         </div>
 
         {/* URL display */}
-        <p className="reanalyze-url-pill" title={scrap.url}>
-          {scrap.url}
-        </p>
+        {safeUrl && (
+          <p className="reanalyze-url-pill" title={scrap.url}>
+            {scrap.url}
+          </p>
+        )}
 
         {/* Controls: AI toggle + Language toggle + Quota */}
         <div className="dialog-controls">
-          <div className="language-toggle" title={t("dialog.aiToggleTooltip")}>
-            <button
-              type="button"
-              className={`lang-btn ${!localUseAi ? "active" : ""}`}
-              onClick={() => {
-                setLocalUseAi(false);
-                if (errorMsg) setErrorMsg("");
-              }}
-              disabled={analyzing}
-            >
-              OFF
-            </button>
-            <button
-              type="button"
-              className={`lang-btn ${localUseAi ? "active" : ""}`}
-              onClick={() => {
-                setLocalUseAi(true);
-                if (errorMsg) setErrorMsg("");
-              }}
-              disabled={analyzing}
-            >
-              AI
-            </button>
-          </div>
+          {safeUrl && (
+            <div className="language-toggle" title={t("dialog.aiToggleTooltip")}>
+              <button
+                type="button"
+                className={`lang-btn ${!localUseAi ? "active" : ""}`}
+                onClick={() => {
+                  setLocalUseAi(false);
+                  if (errorMsg) setErrorMsg("");
+                }}
+                disabled={analyzing}
+              >
+                OFF
+              </button>
+              <button
+                type="button"
+                className={`lang-btn ${localUseAi ? "active" : ""}`}
+                onClick={() => {
+                  setLocalUseAi(true);
+                  if (errorMsg) setErrorMsg("");
+                }}
+                disabled={analyzing}
+              >
+                AI
+              </button>
+            </div>
+          )}
           <CreditPill />
           <AnimatePresence initial={false}>
-            {localUseAi && (
+            {useAi && (
               <motion.div
                 key="reanalyze-lang-select"
                 className="lang-select-pill"
@@ -181,9 +241,21 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
           </AnimatePresence>
         </div>
 
-        {localUseAi && (
+        {useAi && (
           <>
-            <CreditNotice task={extractYoutubeVideoId(scrap.url) ? "video" : "summary"} />
+            <div className="screenshot-form">
+              <p className="ai-disclaimer-note">
+                {t(safeUrl ? "dialog.reAnalyzeImageHint" : "dialog.reAnalyzeImageRequired")}
+              </p>
+              <ScreenshotPicker
+                image={selectedImage}
+                isProcessing={isProcessingImage}
+                disabled={analyzing}
+                onSelectFile={handleSelectImageFile}
+                onRemove={() => setSelectedImage(null)}
+              />
+            </div>
+            <CreditNotice task={!image && extractYoutubeVideoId(scrap.url) ? "video" : "summary"} />
             <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
           </>
         )}
@@ -200,15 +272,15 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
           type="button"
           className="btn"
           onClick={handleAnalyze}
-          disabled={analyzing}
+          disabled={!canAnalyze}
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             gap: "8px",
             padding: "14px",
-            opacity: analyzing ? 0.7 : 1,
-            cursor: analyzing ? "default" : "pointer",
+            opacity: canAnalyze ? 1 : 0.7,
+            cursor: canAnalyze ? "pointer" : "default",
           }}
         >
           {analyzing ? (

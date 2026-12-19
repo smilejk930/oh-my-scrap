@@ -155,3 +155,33 @@ export const processScrapImage = async (file) => {
     URL.revokeObjectURL(objectUrl);
   }
 };
+
+/** 붙여넣기 이벤트의 클립보드에서 첫 번째 이미지 파일을 꺼냅니다. */
+export const extractImageFileFromClipboardData = (clipboardData) => {
+  const items = clipboardData?.items;
+  if (!items) return null;
+  for (const item of items) {
+    if (
+      item.kind === "file" &&
+      typeof item.type === "string" &&
+      item.type.startsWith("image/") &&
+      item.type !== "image/svg+xml"
+    ) {
+      return item.getAsFile();
+    }
+  }
+  return null;
+};
+
+const IMAGE_ERROR_KEYS = {
+  INVALID_TYPE: "dialog.imageErrorInvalidType",
+  FILE_TOO_LARGE: "dialog.imageErrorTooLarge",
+  LOAD_FAILED: "dialog.imageErrorLoad",
+  COMPRESS_FAILED: "dialog.imageErrorCompress",
+};
+
+/** `processScrapImage` 오류를 화면에 보여줄 문구로 바꿉니다. */
+export const getScrapImageErrorMessage = (err, t) =>
+  IMAGE_ERROR_KEYS[err?.code]
+    ? t(IMAGE_ERROR_KEYS[err.code])
+    : err?.message || t("dialog.imageErrorLoad");

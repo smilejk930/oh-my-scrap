@@ -9,6 +9,7 @@ import {
   applyRequiredTags,
   buildInitialPendingScrap,
   buildYoutubeMetadataContent,
+  extractYoutubeVideoId,
   formatServerWorkerErrorMessage,
   generateBasicTags,
   getServerMessage,
@@ -5781,7 +5782,9 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
     job.availableSpaces.length > 0;
 
   if (job.sourceType === "image") {
+    const isReanalyze = job.mode === "reanalyze";
     const safeUrl = sanitizeHttpUrl(job.url) || "";
+    const isYoutubeVideo = Boolean(extractYoutubeVideoId(safeUrl));
     const contentTypeHint = safeUrl ? getSiteMetadata(safeUrl)?.contentTypeHint || null : null;
     const cleanTitleHint = String(job.titleHint || job.shareContext?.title || "").trim().slice(0, 500);
     const cleanNote = String(job.note || job.shareContext?.text || "").trim().slice(0, 5000);
@@ -5847,7 +5850,8 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
     });
 
     if (!analysisRes.ok) {
-      const outOfCredits = analysisRes.code === "DAILY_LIMIT_EXCEEDED";
+      // 재분석은 기존 요약을 안내 문구로 덮어쓰지 않도록 실패로 남깁니다.
+      const outOfCredits = !isReanalyze && analysisRes.code === "DAILY_LIMIT_EXCEEDED";
       await patchFirestoreScrapDoc({
         projectId,
         idToken,
@@ -5889,7 +5893,7 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
 
     let finalTags;
     if (safeUrl) {
-      finalTags = applyRequiredTags(analysisRes.result.tags, safeUrl, false);
+      finalTags = applyRequiredTags(analysisRes.result.tags, safeUrl, isYoutubeVideo);
     } else {
       finalTags = Array.isArray(analysisRes.result.tags)
         ? analysisRes.result.tags.map((tag) => String(tag).trim()).filter(Boolean).slice(0, 3)
@@ -5903,6 +5907,12 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
       cleanTitleHint ||
       getServerMessage(language, "screenshotDefaultTitle")
     ).slice(0, 500);
+    // 재분석에서 AI가 제목을 찾지 못하면 기존 제목을 유지합니다. 원제목은 바꾸지 않습니다.
+    const titleFields = isReanalyze
+      ? analysisRes.result.title
+        ? { title: finalTitle }
+        : {}
+      : { title: finalTitle, originalTitle: (cleanTitleHint || finalTitle).slice(0, 500) };
     const spaceMatchOutcome = shouldAutoMatchSpace
       ? resolveSpaceMatchFields(analysisRes.result)
       : { fields: {}, metricSubKey: null };
@@ -5914,8 +5924,8 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
       language,
       chargeLedger,
       fields: {
-        title: finalTitle,
-        originalTitle: (cleanTitleHint || finalTitle).slice(0, 500),
+        ...titleFields,
+        ...(isReanalyze && job.thumbnail ? { thumbnail: job.thumbnail } : {}),
         tags: finalTags,
         suggestedPrompts: Array.isArray(analysisRes.result.suggestedPrompts)
           ? analysisRes.result.suggestedPrompts.slice(0, 3)
@@ -6660,6 +6670,10 @@ const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
   if (!imageCheck.ok) {
     return jsonResponse({ error: imageCheck.error }, 400, corsHeaders);
   }
+  // 이미지나 AI 없이 처리하면 기존 요약이 메모로 덮어써집니다.
+  if (sourceType === "image" && mode === "reanalyze" && (!imageCheck.image || !useAi)) {
+    return jsonResponse({ error: "Image re-analysis requires an image and AI" }, 400, corsHeaders);
+  }
 
   const thumbCheck = sanitizeThumbnailInput(body?.thumbnail);
   if (!thumbCheck.ok) {
@@ -6761,6 +6775,8 @@ const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
         spaceId,
         availableSpaces,
         image: imageCheck.image,
+        // 재분석 썸네일은 분석에 성공했을 때만 바꾸도록 작업에 담아 둡니다.
+        thumbnail: sourceType === "image" && mode === "reanalyze" ? thumbCheck.thumbnail : null,
       },
     }),
     signal: AbortSignal.timeout(5000),

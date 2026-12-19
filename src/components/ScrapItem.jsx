@@ -114,6 +114,7 @@ const ScrapItem = ({
   const isPinned = Boolean(scrap.isPinned);
   const hasOriginalUrl = Boolean(sanitizeHttpUrl(scrap.url));
   const isImageScrap = scrap.sourceType === "image";
+  const canReAnalyze = hasOriginalUrl || isImageScrap;
   const { status, isProcessing, isFailed, isStalePending } = getScrapStatusFlags(scrap, nowMs);
 
   useEffect(() => {
@@ -458,7 +459,7 @@ const ScrapItem = ({
               >
                 <Pin size={15} />
               </button>
-              {hasOriginalUrl && (
+              {canReAnalyze && (
                 <button
                   type="button"
                   className="card-overlay-btn is-accent"
@@ -597,7 +598,7 @@ const ScrapItem = ({
       >
         <Pin size={15} />
       </button>
-      {hasOriginalUrl && (
+      {canReAnalyze && (
         <button
           type="button"
           onClick={(e) => {
@@ -1022,7 +1023,7 @@ const ScrapItem = ({
                       )}
                     </button>
                   )}
-                  {hasOriginalUrl && (
+                  {canReAnalyze && (
                     <button
                       type="button"
                       onClick={() => setIsReAnalyzeOpen(true)}
