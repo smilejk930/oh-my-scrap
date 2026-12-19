@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { format } from "date-fns";
 import { Search, SlidersHorizontal, Sparkles, X, Pin } from "lucide-react";
+import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 import { useTranslation } from "../i18n/useTranslation";
 import { sanitizeHttpUrl } from "../services/scraper";
 import { trackEvent } from "../services/telemetry";
@@ -66,6 +67,8 @@ const MobileSearchOverlay = ({
   const [previewScrapId, setPreviewScrapId] = useState(null);
   const inputRef = useRef(null);
   const lastTrackedQueryRef = useRef("");
+  const bodyRef = useRef(null);
+  useScrollTopOnChange(`${scope}:${query}`, bodyRef);
 
   const hasScopedContext = activeSpaceFilter !== "all";
   const effectiveScope = hasScopedContext ? scope : "all";
@@ -238,7 +241,7 @@ const MobileSearchOverlay = ({
         )}
       </div>
 
-      <div className="mobile-search-body">
+      <div ref={bodyRef} className="mobile-search-body">
         {!trimmedQuery ? (
           <div className="mobile-search-idle">
             <Search size={42} strokeWidth={1.6} aria-hidden="true" />

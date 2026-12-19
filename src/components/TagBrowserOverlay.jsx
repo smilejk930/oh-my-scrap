@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { Check, Hash, Search, X } from "lucide-react";
+import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 import { useTranslation } from "../i18n/useTranslation";
 import {
   hasSearchMatchInText,
@@ -37,6 +38,9 @@ const TagBrowserOverlay = ({
   const [sortBy, setSortBy] = useState("count"); // "count" | "name"
   const [scope, setScope] = useState(() => (activeSpaceFilter !== "all" ? "current" : "all"));
   const inputRef = useRef(null);
+
+  const bodyRef = useRef(null);
+  useScrollTopOnChange(`${sortBy}:${scope}:${query}`, bodyRef);
 
   const hasScopedContext = activeSpaceFilter !== "all";
   const effectiveScope = hasScopedContext ? scope : "all";
@@ -233,7 +237,7 @@ const TagBrowserOverlay = ({
           </div>
         </div>
 
-        <div className="tag-browser-body">
+        <div ref={bodyRef} className="tag-browser-body">
           {selectedTag && !trimmedQuery && (
             <button
               type="button"

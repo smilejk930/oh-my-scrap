@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
+import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 import { useTranslation } from "../i18n/useTranslation";
 import {
   synthesizeSpace,
@@ -101,6 +102,13 @@ const SpaceSynthesizeModal = ({
   const [deletingId, setDeletingId] = useState(null);
   const [previewScrapId, setPreviewScrapId] = useState(null);
   const generateAbortRef = useRef(null);
+  const bodyRef = useRef(null);
+  useScrollTopOnChange(
+    activeTab === "saved"
+      ? `saved:${selectedArtifactId || "list"}`
+      : `create:${generating ? "loading" : draftResult ? "result" : "config"}`,
+    bodyRef
+  );
   const isConfirmingCancelRef = useRef(false);
 
   const previewScrap = useMemo(
@@ -433,7 +441,7 @@ const SpaceSynthesizeModal = ({
           </button>
         </div>
 
-        <div className="synthesize-modal-body">
+        <div ref={bodyRef} className="synthesize-modal-body">
           {activeTab === "create" ? (
             generating ? (
               <div className="synthesize-loading-state">

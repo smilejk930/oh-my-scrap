@@ -1,10 +1,11 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, X, ShieldCheck, FileText, Bot } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
 import { getLegalDocument } from "../i18n/legalContent";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { openExternalUrl } from "../utils/externalLink";
+import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 
 const URL_SPLIT_REGEX = /(https:\/\/[\w./?=&%#-]*[\w/])/;
 
@@ -133,6 +134,8 @@ export const LegalPage = ({ docType = "privacy", onSwitchDoc, onBack }) => {
 export const LegalModal = ({ docType = "privacy", onSwitchDoc, onClose }) => {
   const { language, t } = useTranslation();
   const doc = getLegalDocument(docType, language);
+  const scrollRef = useRef(null);
+  useScrollTopOnChange(docType, scrollRef);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -211,7 +214,7 @@ export const LegalModal = ({ docType = "privacy", onSwitchDoc, onClose }) => {
           </button>
         </div>
 
-        <div className="legal-modal-scroll">
+        <div ref={scrollRef} className="legal-modal-scroll">
           <LegalDocumentSections doc={doc} />
         </div>
       </motion.div>
