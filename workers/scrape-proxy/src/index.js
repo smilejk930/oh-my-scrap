@@ -793,7 +793,7 @@ const parseIsoDuration = (iso) => {
 };
 
 /**
- * YouTube Data API v3 공식 영상 메타데이터(길이·제목·채널·설명·태그·썸네일) 조회 내부 헬퍼
+ * YouTube Data API v3 공식 영상 메타데이터(길이·제목·채널·설명·태그) 조회 내부 헬퍼
  */
 const fetchYoutubeMetadataInternal = async (videoId, env) => {
   if (!YT_VIDEO_ID_ONLY_REGEX.test(videoId || "")) {
@@ -816,7 +816,6 @@ const fetchYoutubeMetadataInternal = async (videoId, env) => {
     const data = await res.json();
     const item = data?.items?.[0];
     const snippet = item?.snippet || {};
-    const thumbs = snippet?.thumbnails || {};
     const seconds = parseIsoDuration(item?.contentDetails?.duration);
     return {
       ok: true,
@@ -827,7 +826,6 @@ const fetchYoutubeMetadataInternal = async (videoId, env) => {
       tags: Array.isArray(snippet.tags)
         ? snippet.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 15)
         : [],
-      thumbnailUrl: thumbs.high?.url || thumbs.medium?.url || thumbs.default?.url || null,
     };
   } catch (error) {
     return { ok: false, status: 502, error: error.message || "Failed to fetch YouTube metadata" };
@@ -5663,6 +5661,9 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
   const ingestSubKey = scraped.isYoutubeVideo ? "youtube" : "url";
   const thumbPatch = pickSafeScrapThumbnailPatch({ mode: job.mode, scraped });
   const scrapedTitle = String(scraped.title || getServerMessage(language, "untitled")).slice(0, 500);
+  // 제목을 가져오지 못한 재분석은 기존 제목을 기본 문구로 덮어쓰지 않습니다.
+  const keepsTitle = job.mode === "reanalyze" && Boolean(scraped.titleMissing);
+  const titleFields = keepsTitle ? {} : { title: scrapedTitle, originalTitle: scrapedTitle };
   const basicTags = applyRequiredTags(
     generateBasicTags(job.url, scraped.isYoutubeVideo),
     job.url,
@@ -5677,8 +5678,7 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
       idToken,
       scrapId,
       fields: {
-        title: scrapedTitle,
-        originalTitle: scrapedTitle,
+        ...titleFields,
         ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
         tags: basicTags,
         contentType: fallbackContentType,
@@ -5745,8 +5745,7 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
       idToken,
       scrapId,
       fields: {
-        title: scrapedTitle,
-        originalTitle: scrapedTitle,
+        ...titleFields,
         ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
         tags: basicTags,
         contentType: fallbackContentType,
@@ -5840,6 +5839,7 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
     job.url,
     scraped.isYoutubeVideo
   );
+  const aiTitle = String(analysisRes.result.title || "").slice(0, 500);
   const spaceMatchOutcome = shouldAutoMatchSpace
     ? resolveSpaceMatchFields(analysisRes.result)
     : { fields: {}, metricSubKey: null };
@@ -5851,8 +5851,9 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
     language,
     chargeLedger,
     fields: {
-      title: String(analysisRes.result.title || scrapedTitle).slice(0, 500),
-      originalTitle: scrapedTitle,
+      ...titleFields,
+      ...(aiTitle ? { title: aiTitle } : {}),
+      ...(aiTitle && scraped.titleMissing && !keepsTitle ? { originalTitle: aiTitle } : {}),
       ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
       tags: finalTags,
       suggestedPrompts: Array.isArray(analysisRes.result.suggestedPrompts)

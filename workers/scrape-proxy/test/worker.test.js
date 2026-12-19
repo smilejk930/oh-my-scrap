@@ -203,6 +203,47 @@ for (const { name, item, mode, resolution } of VIDEO_CASES) {
   });
 }
 
+const apiVideo = (duration, description = "") => {
+  const item = youtubeItem(duration, description);
+  Object.assign(item.items[0].snippet, {
+    title: "API title",
+    channelTitle: "API channel",
+    thumbnails: { high: { url: "https://i.ytimg.com/api.jpg" } },
+  });
+  return item;
+};
+
+workerTest("video: YouTube Data API titles and thumbnails are never stored", {}, async (h) => {
+  h.oembed = () => json({}, 401);
+  // YouTube 작업은 사용자별로 간격을 두므로 저장마다 다른 사용자를 씁니다.
+  const save = async (uid, item, body) => {
+    h.youtube = () => item;
+    h.patches.length = 0;
+    const job = { sourceType: "url", url: VIDEO_URL, image: undefined, ...body };
+    assert.equal((await h.enqueue(uid, "s1", job)).status, 202);
+    await h.runIngest(uid);
+    assert.doesNotMatch(JSON.stringify(h.patches), /API title|API channel|api\.jpg/);
+    return Object.assign({}, ...h.patches.map((patch) => patch.fields));
+  };
+
+  const analyzed = await save("u1", apiVideo("PT10M"));
+  assert.equal(analyzed.title, "AI title");
+  assert.equal(analyzed.originalTitle, "AI title");
+  assert.equal(analyzed.thumbnail, "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg");
+  assert.match(JSON.stringify(h.geminiPayloads.at(-1)), /API title/);
+
+  const skipped = await save("u2", apiVideo("PT30M"), { shareContext: { title: "Shared title" } });
+  assert.equal(skipped.title, "Shared title");
+
+  // 재분석에서 제목을 가져오지 못하면 기존 원제목을 남기고, AI를 껐으면 제목도 남깁니다.
+  const reanalyzed = await save("u3", apiVideo("PT10M"), { mode: "reanalyze" });
+  assert.equal(reanalyzed.title, "AI title");
+  assert.equal("originalTitle" in reanalyzed, false);
+  const basicOnly = await save("u4", apiVideo("PT10M"), { mode: "reanalyze", useAi: false });
+  assert.equal(basicOnly.status, "ready");
+  assert.equal("title" in basicOnly || "originalTitle" in basicOnly, false);
+});
+
 workerTest("video: /youtube-duration is retired without a YouTube lookup", {}, async (h) => {
   const res = await h.request("u1", "GET", "/youtube-duration?videoId=abcdefghijk");
   assert.equal(res.status, 410);

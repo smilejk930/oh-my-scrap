@@ -289,6 +289,7 @@ export const createHarness = (envOverrides = {}) => {
     onPatch: null,
     /** videoId => YouTube Data API 응답 본문 또는 Response */
     youtube: () => ({ items: [] }),
+    oembed: () => json({ title: "Video title", author_name: "Channel" }),
     /** (payload, { model, signal }) => Response */
     gemini: () => geminiJson(AI_RESULT),
     geminiPayloads: [],
@@ -343,7 +344,7 @@ export const createHarness = (envOverrides = {}) => {
       const result = harness.youtube(videoId);
       return result instanceof Response ? result : json(result);
     }
-    if (url.pathname === "/oembed") return json({ title: "Video title", author_name: "Channel" });
+    if (url.pathname === "/oembed") return harness.oembed();
     throw new Error(`Unexpected external request: ${url.hostname}${url.pathname}`);
   };
 

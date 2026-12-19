@@ -932,6 +932,10 @@ export const scrapeUrlOnServer = async ({
 
   // 1A: YouTube (공식 oEmbed + 공식 YouTube Data API v3 메타데이터 + Gemini 공식 영상 이해)
   if (isYoutube) {
+    // YouTube Data API 응답은 30일 넘게 보관할 수 없으므로 길이 판정과 AI 입력에만 쓰고,
+    // 저장하는 제목·썸네일은 oEmbed, 공유 제목, 영상 ID에서만 가져옵니다.
+    const fallback = buildFallbackScrapOnServer(url, language, shareContext);
+    fallback.titleMissing = !fallback.hasMeaningfulTitle;
     try {
       const videoId = extractYoutubeVideoId(url);
       let ytTitle = "";
@@ -951,22 +955,15 @@ export const scrapeUrlOnServer = async ({
           ytThumbnail = data?.thumbnail_url || "";
         }
       } catch {
-        // fallback to official Data API if enabled below
+        // 제목 없이 진행합니다.
       }
 
       let ytMeta = null;
       if (checkDuration && videoId && typeof helpers?.fetchYoutubeMetadata === "function") {
         ytMeta = await helpers.fetchYoutubeMetadata(videoId);
-        if (ytMeta) {
-          if (!ytTitle && ytMeta.title) ytTitle = ytMeta.title;
-          if (!ytChannel && ytMeta.channelTitle) ytChannel = ytMeta.channelTitle;
-          if (!ytThumbnail && ytMeta.thumbnailUrl) ytThumbnail = ytMeta.thumbnailUrl;
-        }
       }
 
-      if (!ytTitle) {
-        return buildFallbackScrapOnServer(url, language, shareContext);
-      }
+      if (!ytTitle && !ytMeta?.title) return fallback;
 
       const plan = resolveYoutubeAnalysisPlan(ytMeta);
       const skipAi = checkDuration && plan.mode === "skip";
@@ -984,16 +981,17 @@ export const scrapeUrlOnServer = async ({
       }
 
       const content = buildYoutubeMetadataContent({
-        title: ytTitle,
-        channel: ytChannel,
+        title: ytTitle || ytMeta.title,
+        channel: ytChannel || ytMeta?.channelTitle,
         seconds: plan.seconds,
         tags: ytMeta?.tags,
         description: ytMeta?.description,
       });
 
       return {
-        title: ytTitle,
-        thumbnail: ytThumbnail || null,
+        title: ytTitle || fallback.title,
+        titleMissing: !ytTitle && fallback.titleMissing,
+        thumbnail: ytThumbnail || fallback.thumbnail,
         content,
         description: ytChannel ? getMessage(language, "channelPrefix", { name: ytChannel }) : "",
         skipAi,
@@ -1006,7 +1004,7 @@ export const scrapeUrlOnServer = async ({
         contentTypeHint: "video",
       };
     } catch {
-      return buildFallbackScrapOnServer(url, language, shareContext);
+      return fallback;
     }
   }
 

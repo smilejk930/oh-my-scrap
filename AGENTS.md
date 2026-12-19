@@ -105,7 +105,7 @@
   1. `≤ 180초` (`YOUTUBE_AI_MAX_SECONDS`): 기본 멀티모달 분석
   2. `181 ~ 1,200초` (`YOUTUBE_MULTIMODAL_FALLBACK_MAX_SECONDS`, 20분): 저해상도 멀티모달 분석(`lowResVideo: true` → `MEDIA_RESOLUTION_LOW`)
   3. `> 1,200초`: 공식 YouTube Data API v3(`part=snippet,contentDetails`)의 영상 설명(`snippet.description` 80자 이상)이 있으면 텍스트 기반 요약, 없으면 `skipAi: true` 및 기본 태그 `["YouTube", "Video"]` 저장
-  4. 길이를 모르거나(조회 실패) 0초(라이브 등): 영상 자체는 분석하지 않고 3번과 같은 규칙을 적용합니다. 판정은 `resolveYoutubeAnalysisPlan` 한 곳에서 하며 `/analyze`와 `/scraps/ingest`가 함께 사용하고, 클라이언트의 `lowResVideo`는 신뢰하지 않습니다.
+  4. 길이를 모르거나(조회 실패) 0초(라이브 등): 영상 자체는 분석하지 않고 3번과 같은 규칙을 적용합니다. Data API가 준 제목·썸네일 주소는 30일 보관 제한이 있으므로 저장하지 않습니다(oEmbed·공유 제목·AI 제목·영상 ID로 만든 썸네일 사용). 판정은 `resolveYoutubeAnalysisPlan` 한 곳에서 하며 `/analyze`와 `/scraps/ingest`가 함께 사용하고, 클라이언트의 `lowResVideo`는 신뢰하지 않습니다.
 - 수집·캐싱 컴플라이언스(`workers/scrape-proxy/src/compliance.js`):
   - 공식 `User-Agent` (`OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)`)를 사용하며, 관리자 도메인 차단(`blockedDomains`), `robots.txt`(`OhMyScrapBot` 및 `*`), 허용 `Content-Type`(`text/html`·`application/xhtml+xml`·`text/plain`), AI 거부 신호(`X-Robots-Tag`, `TDM-Reservation: 1`, `<meta name="robots|ohmyscrapbot|ai">`)를 준수합니다.
   - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트와 `/youtube-duration`은 `410 Gone`으로 차단).
