@@ -37,6 +37,7 @@ import {
 import { motion as Motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
 import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
+import { readClipboardText } from "../utils/clipboard";
 
 const extractImageFileFromClipboardData = (clipboardData) => {
   const items = clipboardData?.items;
@@ -270,7 +271,7 @@ const AddScrapDialog = ({
 
   const handlePaste = async () => {
     try {
-      const text = await navigator.clipboard.readText();
+      const text = await readClipboardText();
       if (text) {
         const payload = extractSharePayload({ text });
         handleUrlChange(payload.url || text.trim());

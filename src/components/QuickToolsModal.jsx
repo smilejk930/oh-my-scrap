@@ -5,6 +5,7 @@ import { useTranslation } from "../i18n/useTranslation";
 import { useFeedback } from "../context/FeedbackContext";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { getPublicOrigin, isNativePlatform } from "../utils/externalLink";
+import { writeClipboardText } from "../utils/clipboard";
 
 const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal }) => {
   const { language, setLanguage, t } = useTranslation();
@@ -40,7 +41,7 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
 
   const handleCopy = async (text) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboardText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {

@@ -20,6 +20,7 @@ import { trackEvent } from "../services/telemetry";
 import { parseMarkdownBlocks } from "../utils/markdown";
 import { getPresetMeta } from "../utils/spaceSynthesizePresets";
 import MarkdownContent, { InlineMarkdown } from "./MarkdownContent";
+import { writeClipboardText } from "../utils/clipboard";
 
 const PresetBadgeIcon = ({ iconKey, size = 13 }) => {
   switch (iconKey) {
@@ -231,7 +232,7 @@ const SpaceArtifactView = ({
     const safeTitle = typeof artifact?.title === "string" ? artifact.title : "";
     const text = `# ${safeTitle}\n\n${artifact.content}`.trim();
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboardText(text);
       trackEvent("artifact_copied", { subKey: artifact.presetType || "executive_briefing" });
       toast.success(t("artifact.copiedToast"));
     } catch {

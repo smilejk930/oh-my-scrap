@@ -30,6 +30,7 @@ import {
 import { getScrapStatusFlags } from "../utils/scrapStatus";
 import { hasMarkdownTable } from "../utils/markdown";
 import MarkdownContent from "./MarkdownContent";
+import { writeClipboardText } from "../utils/clipboard";
 
 const MAX_USER_NOTE_LENGTH = 5000;
 let chatMessageSeq = 0;
@@ -220,7 +221,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
   const handleCopyAnswer = async (msg) => {
     if (!msg?.text) return;
     try {
-      await navigator.clipboard.writeText(msg.text);
+      await writeClipboardText(msg.text);
       toast.success(t("common.copied"));
       trackEvent("chat_copied", { subKey: scrap?.contentType || "general" });
     } catch {

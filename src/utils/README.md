@@ -1,10 +1,11 @@
 # Utilities (`src/utils`)
 
 ## Overview
-클라이언트 측에서 공통으로 사용하는 유틸리티 함수를 제공합니다. 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`), 스크린샷 멀티모달 분석용 이미지 및 Firestore 썸네일 Data URL 압축 유틸리티(`scrapImage.js`), 다국어·공백/구분자·한글 초성 무시 검색, 관련성 점수화, 하이라이트·스니펫 추출 유틸리티(`scrapSearch.js`), 순수 React 렌더링용 마크다운·GFM 표 파서(`markdown.js`), 관리자 지표 RFC 4180 CSV/JSON 내보내기 유틸리티(`metricsExport.js`), 웹/네이티브 외부 링크 오픈 추상화(`externalLink.js`), 그리고 비동기 스크랩 상태 판별 유틸리티(`scrapStatus.js`)를 포함합니다.
+클라이언트 측에서 공통으로 사용하는 유틸리티 함수를 제공합니다. 프로필 이미지 검증·256×256 정사각형 압축 유틸리티(`profileImage.js`), 스크린샷 멀티모달 분석용 이미지 및 Firestore 썸네일 Data URL 압축 유틸리티(`scrapImage.js`), 다국어·공백/구분자·한글 초성 무시 검색, 관련성 점수화, 하이라이트·스니펫 추출 유틸리티(`scrapSearch.js`), 순수 React 렌더링용 마크다운·GFM 표 파서(`markdown.js`), 관리자 지표 RFC 4180 CSV/JSON 내보내기 유틸리티(`metricsExport.js`), 웹/네이티브 외부 링크 오픈 추상화(`externalLink.js`), 앱에서는 Capacitor Clipboard 플러그인·웹에서는 `navigator.clipboard`를 쓰는 클립보드 추상화(`clipboard.js`), 그리고 비동기 스크랩 상태 판별 유틸리티(`scrapStatus.js`)를 포함합니다.
 
 ## Interface
 - `[scrapThumbnail.js:getScrapThumbnailSrc]` — 스크랩 썸네일의 표시 주소를 반환합니다. 값이 없거나 예전에 저장된 Google 파비콘 주소이면 `/placeholder.svg`를 반환해 Google로 요청하지 않습니다.
+- `[clipboard.js:readClipboardText]` / `[clipboard.js:writeClipboardText]` — 앱(Capacitor)에서는 `@capacitor/clipboard`로, 웹에서는 `navigator.clipboard`로 텍스트를 읽고 씁니다(Android WebView에서 `readText()`가 막히는 문제 회피).
 - `[externalLink.js:sanitizeHttpUrl]` / `[externalLink.js:isNativePlatform]` / `[externalLink.js:getPublicOrigin]`(앱에서도 공유 링크에 실제 웹 주소 사용) / `[externalLink.js:registerExternalUrlOpener]` / `[externalLink.js:openExternalUrl]` — `http:`/`https:` 스킴 검증, Capacitor 네이티브 환경 감지, 커스텀 외부 링크 오프너 등록, 네이티브 Browser 플러그인 또는 웹 새 탭(`noopener,noreferrer`) 폴백 열기를 제공합니다.
 - `[scrapStatus.js:getScrapTimestampMs]` / `[scrapStatus.js:getScrapStatusFlags]` — Firestore Timestamp/Date/ms 변환 및 `ready`(`isReady`)/`pending`/`processing`/`failed`·2분 초과 정체(`isStalePending`) 플래그를 계산합니다.
 - `[profileImage.js:PROFILE_IMAGE_SIZE]` — 압축된 프로필 아바타 한 변 크기(`256`px)입니다.

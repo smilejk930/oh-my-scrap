@@ -28,6 +28,7 @@ import {
 import { getSpaceColorTheme } from "../utils/spaceMeta";
 import { getPublicOrigin } from "../utils/externalLink";
 import SpaceIcon from "./SpaceIcon";
+import { writeClipboardText } from "../utils/clipboard";
 
 const toMillis = (val) => {
   if (!val) return 0;
@@ -309,7 +310,7 @@ const ShareSpaceModal = ({
   const handleCopyUrl = async () => {
     if (!shareUrl) return;
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await writeClipboardText(shareUrl);
       toast.success(t("share.copiedToast"));
     } catch {
       toast.error(t("tools.clipboardDenied"));
