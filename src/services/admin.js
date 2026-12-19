@@ -167,3 +167,10 @@ export const fetchAdminMetrics = (days = 14) => {
       : 14;
   return adminRequest(`/admin/metrics?days=${allowed}`);
 };
+
+/** 사용자가 신고한 AI 결과를 최신순으로 최대 100건 조회합니다. */
+export const fetchAdminAiReports = () => adminRequest("/admin/ai-reports");
+
+/** 확인을 마친 신고를 삭제하고 남은 목록을 반환합니다. */
+export const resolveAdminAiReport = (id) =>
+  adminRequest(`/admin/ai-reports?id=${encodeURIComponent(id)}`, { method: "DELETE" });

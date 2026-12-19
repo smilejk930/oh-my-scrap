@@ -21,6 +21,7 @@ export const ALLOWED_TELEMETRY_EVENTS = new Set([
   "share_refreshed",
   "share_revoked",
   "public_share_cloned",
+  "signup_completed",
 ]);
 
 const SUBKEY_REGEX = /^[a-z0-9_-]{0,40}$/;

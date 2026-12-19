@@ -39,7 +39,12 @@ import {
   settleWithin,
 } from "../services/localUserData";
 import { resolveCuratorName } from "../utils/curatorName";
-import { clearTelemetryQueue, setTelemetryAuthToken, trackEvent } from "../services/telemetry";
+import {
+  clearTelemetryQueue,
+  flushTelemetry,
+  setTelemetryAuthToken,
+  trackEvent,
+} from "../services/telemetry";
 import { clearAllScrapChatSessions } from "../utils/scrapChatSession";
 import { isNativePlatform } from "../utils/externalLink";
 
@@ -399,16 +404,25 @@ export const AuthProvider = ({ children }) => {
    */
   const acceptTerms = async () => {
     if (!user) return;
+    const isSignup = Boolean(user.isNewAccount);
     const save = setDoc(
       doc(db, "users", user.uid),
       {
         language: preferredLanguage,
+        // 신규 가입자는 첫 저장부터 AI 요약을 받습니다. 기존 사용자의 설정은 바꾸지 않습니다.
+        ...(isSignup ? { useAi: true } : {}),
         termsVersion: TERMS_VERSION,
         ageConfirmed: true,
         termsAgreedAt: serverTimestamp(),
       },
       { merge: true }
-    ).then(() => true);
+    ).then(() => {
+      if (isSignup) {
+        trackEvent("signup_completed");
+        void flushTelemetry();
+      }
+      return true;
+    });
     if (!(await settleWithin(save, CONSENT_SAVE_TIMEOUT_MS))) {
       throw new Error("Consent was not saved");
     }

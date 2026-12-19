@@ -63,7 +63,7 @@ const AddScrapDialog = ({
   onViewExisting,
 }) => {
   const { user, preferredLanguage, useAi, updateUseAi, aiQuota, refreshAiQuota, syncAiQuotaAfterError } = useAuth();
-  const { findDuplicateScrap, createScrap, updateScrap } = useScraps();
+  const { scraps, findDuplicateScrap, createScrap, updateScrap } = useScraps();
   const { spaces } = useSpaces();
   const { toast } = useFeedback();
   const { t } = useTranslation();
@@ -579,6 +579,15 @@ const AddScrapDialog = ({
               </span>
             )}
           </div>
+
+          {!useAi && scraps.length === 0 && (
+            <div className="first-ai-hint">
+              <span>{t("welcome.aiOffHint")}</span>
+              <button type="button" className="dup-btn" onClick={() => updateUseAi(true)} disabled={loading}>
+                {t("welcome.aiOnBtn")}
+              </button>
+            </div>
+          )}
 
           {useAi && <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>}
 

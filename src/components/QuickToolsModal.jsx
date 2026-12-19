@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Smartphone, Bookmark, Copy, Check, Download, Globe, FileText, ShieldCheck, Bot } from "lucide-react";
+import { X, Smartphone, Bookmark, Copy, Check, CircleHelp, Download, Globe, FileText, ShieldCheck, Bot } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
 import { useFeedback } from "../context/FeedbackContext";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { getPublicOrigin, isNativePlatform } from "../utils/externalLink";
 import { writeClipboardText } from "../utils/clipboard";
 
-const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal }) => {
+const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenGuide, onOpenLegal }) => {
   const { language, setLanguage, t } = useTranslation();
   const { toast } = useFeedback();
   const bookmarkletRef = useRef(null);
@@ -110,6 +110,23 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenLegal })
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+
+        <div className="tool-card">
+          <div className="tool-card-header">
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+              <span className="tool-icon-badge">
+                <CircleHelp size={16} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <h3 className="tool-card-title">{t("tools.guideTitle")}</h3>
+                <p className="tool-card-sub">{t("tools.guideSub")}</p>
+              </div>
+            </div>
+            <button type="button" className="tool-action-btn" onClick={onOpenGuide}>
+              {t("tools.guideOpenBtn")}
+            </button>
           </div>
         </div>
 

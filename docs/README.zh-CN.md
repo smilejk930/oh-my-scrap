@@ -4,7 +4,7 @@
     <source media="(prefers-color-scheme: light)" srcset="./assets/title-light.svg" />
     <img alt="Oh My Scrap" src="./assets/title-light.svg" width="320" />
   </picture>
-  <p>Turn links into knowledge.</p>
+  <p>让收藏的链接成为你的知识。</p>
   <p>
     <a href="../README.md">English</a> &nbsp;·&nbsp;
     <a href="./README.ko.md">한국어</a> &nbsp;·&nbsp;

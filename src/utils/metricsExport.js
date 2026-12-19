@@ -148,7 +148,17 @@ export const buildMetricsCsv = (
     }
   }
 
-  // 5. [Cohorts - ${safePeriod}/${safeSegment}]
+  // 5. [Activation]
+  const activation = metricsData?.activation || {};
+  lines.push("");
+  lines.push("[Activation]");
+  lines.push(toCsvRow(["key", "count"]));
+  lines.push(toCsvRow(["signups", activation.signups ?? 0]));
+  for (const [key, count] of Object.entries(activation.firstSaves || {})) {
+    lines.push(toCsvRow([`first_save_${key}`, count]));
+  }
+
+  // 6. [Cohorts - ${safePeriod}/${safeSegment}]
   const maxOffset = safePeriod === "month" ? 11 : 12;
   const prefix = safePeriod === "month" ? "M" : "W";
   const cohortRows =
@@ -177,7 +187,7 @@ export const buildMetricsCsv = (
     );
   }
 
-  // 6. [PeriodActive - ${safePeriod}]
+  // 7. [PeriodActive - ${safePeriod}]
   const periodActiveRows =
     safePeriod === "month"
       ? metricsData?.cohorts?.periodActiveSeries?.monthly || []

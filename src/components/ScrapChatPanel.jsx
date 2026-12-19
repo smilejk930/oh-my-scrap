@@ -30,6 +30,7 @@ import {
 import { getScrapStatusFlags } from "../utils/scrapStatus";
 import { hasMarkdownTable } from "../utils/markdown";
 import MarkdownContent from "./MarkdownContent";
+import AiReportButton from "./AiReportButton";
 import { writeClipboardText } from "../utils/clipboard";
 
 const MAX_USER_NOTE_LENGTH = 5000;
@@ -44,7 +45,7 @@ const createChatMessage = (prefix, payload) => {
   };
 };
 
-const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
+const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = false, onRevealed }) => {
   const { preferredLanguage, aiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { saveUserNote } = useScraps();
   const { toast } = useFeedback();
@@ -57,6 +58,22 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
   const [savingMessageId, setSavingMessageId] = useState(null);
   const isMountedRef = useRef(true);
   const messagesEndRef = useRef(null);
+  const panelRef = useRef(null);
+  const inputRef = useRef(null);
+
+  // 첫 저장 후 "질문해보기"로 열었을 때 질문란이 바로 보이게 합니다.
+  useEffect(() => {
+    if (!reveal) return undefined;
+    const rafId = requestAnimationFrame(() => {
+      panelRef.current?.scrollIntoView({ block: "start" });
+      // 휴대폰에서는 키보드가 추천 질문을 가리지 않도록 포커스하지 않습니다.
+      if (window.matchMedia?.("(pointer: fine)").matches) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
+      onRevealed?.();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [reveal, onRevealed]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -245,6 +262,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
 
   return (
     <section
+      ref={panelRef}
       className={`scrap-chat-panel ${compact ? "compact" : ""}`}
       aria-label={t("chat.title")}
     >
@@ -378,6 +396,12 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
                                 <Copy size={11} aria-hidden="true" />
                                 <span>{t("chat.copyBtn")}</span>
                               </button>
+
+                              <AiReportButton
+                                surface="chat"
+                                content={msg.text}
+                                className="scrap-chat-copy-btn"
+                              />
                             </div>
                           )}
 
@@ -418,6 +442,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote }) => {
 
               <form className="scrap-chat-input-row" onSubmit={handleFormSubmit}>
                 <input
+                  ref={inputRef}
                   type="text"
                   className="scrap-chat-input"
                   placeholder={t("chat.inputPlaceholder")}

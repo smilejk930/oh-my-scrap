@@ -381,7 +381,39 @@ IndexedDBの永続キャッシュから即座に描画し、最終同期時刻�
   },
 };
 
+const ASK_BY_LANG = {
+  en: {
+    question: "Did I save anything I can cook in 15 minutes?",
+    answer:
+      "Yes — your 15-Minute Garlic Butter Udon. You need frozen udon, unsalted butter, minced garlic, and soy sauce. Simmer the noodles for 60 seconds, brown the garlic in butter, then toss everything together.",
+  },
+  ko: {
+    question: "저장한 것 중에 15분 안에 만들 수 있는 저녁 메뉴 있었어?",
+    answer:
+      "‘15분 갈릭 버터 볶음 우동’을 저장해 두셨습니다. 냉동 우동, 무염 버터, 다진 마늘, 진간장이 필요합니다. 면을 60초 데친 뒤, 버터에 마늘 향을 내고 간장과 함께 볶으면 됩니다.",
+  },
+  ja: {
+    question: "保存した中に、15分で作れる夕食はあった？",
+    answer:
+      "「15分ガーリックバター醤油うどん」が保存されています。冷凍うどんをさっとゆで、バターでにんにくの香りを出してから、しょうゆと一緒に炒めれば完成です。",
+  },
+  zh: {
+    question: "我收藏过 15 分钟就能做好的晚餐吗？",
+    answer:
+      "你收藏了“15分钟蒜香黄油乌冬面”。先把冷冻乌冬面快速焯水，再用黄油炒香蒜末，最后加入面和酱油翻炒即可。",
+  },
+};
+
 export const getOnboardingSamples = (language) => {
   const normalized = normalizeLanguage(language);
   return SAMPLES_BY_LANG[normalized] || SAMPLES_BY_LANG.en;
+};
+
+/** 보관함 질문 예시. 답변의 출처는 같은 언어의 레시피 예시입니다. */
+export const getOnboardingAskSample = (language) => {
+  const normalized = normalizeLanguage(language);
+  return {
+    ...(ASK_BY_LANG[normalized] || ASK_BY_LANG.en),
+    source: getOnboardingSamples(normalized).recipe,
+  };
 };

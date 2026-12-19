@@ -335,6 +335,167 @@ for (const { name, options } of viewports) {
   });
 }
 
+for (const { name, options } of viewports) {
+  test(`${name}: 첫 저장 전에는 예시를 체험하고, 첫 요약이 끝나면 질문을 제안한다`, { timeout: 90_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    const workerCalls = [];
+    const reports = [];
+    const events = [];
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "*",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      const { pathname } = new URL(request.url());
+      if (pathname === "/telemetry/events") {
+        events.push(...request.postDataJSON().events.map((event) => event.name));
+        return route.fulfill({ status: 202, headers, json: { accepted: 1 } });
+      }
+      if (pathname === "/scrap-chat") {
+        return route.fulfill({ status: 200, headers, json: { answer: "점검용 AI 답변" } });
+      }
+      if (pathname === "/ai-reports") {
+        reports.push(request.postDataJSON());
+        return route.fulfill({ status: 201, headers, json: { ok: true } });
+      }
+      if (pathname !== "/quota") workerCalls.push(pathname);
+      return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
+    });
+    const page = await context.newPage();
+    const shot = (step) => page.screenshot({ path: `${SHOT_DIR}/${name}-first-${step}.png` });
+
+    try {
+      await page.goto(APP_URL);
+      await page.locator(".onboarding-scene").nth(2).waitFor();
+      await page.screenshot({ path: `${SHOT_DIR}/${name}-first-0-login.png`, fullPage: true });
+
+      const email = `first-${name}@example.com`;
+      await signIn(page, email);
+      await acceptTerms(page);
+      const welcome = page.locator(".first-save-welcome");
+      await welcome.waitFor();
+      await shot("1-welcome");
+      assert.ok(events.includes("signup_completed"), "가입 이벤트가 바로 전송되어야 함");
+
+      await welcome.getByRole("button", { name: "예시로 체험하기" }).click();
+      await welcome.getByRole("button", { name: "질문해보기" }).click();
+      await welcome.locator(".onboarding-ask-answer").waitFor();
+      await page.screenshot({ path: `${SHOT_DIR}/${name}-first-2-sample.png`, fullPage: true });
+      assert.deepEqual(workerCalls, [], "예시는 서버를 호출하지 않아야 함");
+
+      await welcome.getByRole("button", { name: "내 링크 붙여넣기" }).click();
+      const aiHint = page.locator(".first-ai-hint");
+      const dialog = page.locator(".dialog-box").last();
+      await dialog.locator(".lang-btn.active", { hasText: "AI" }).waitFor();
+      assert.equal(await aiHint.count(), 0, "신규 가입자는 AI 요약이 켜져 있어야 함");
+      await dialog.locator(".lang-btn", { hasText: "OFF" }).click();
+      await aiHint.waitFor();
+      await page.waitForTimeout(500);
+      await shot("3-dialog");
+      await aiHint.getByRole("button", { name: "켜기" }).click();
+      await aiHint.waitFor({ state: "detached" });
+      await page.keyboard.press("Escape");
+
+      const scrapId = `e2e-first-${name}`;
+      await createScrap(scrapId, await findUid(email));
+      const prompt = page.locator(".first-ask-prompt");
+      await prompt.waitFor();
+      assert.equal(await welcome.count(), 0);
+      await shot("4-prompt");
+      await prompt.getByRole("button", { name: "이 글에 질문해보기" }).click();
+      const chat = page.locator(".scrap-right-pane-slot .scrap-chat-panel, .scrap-detail-overlay .scrap-chat-panel").first();
+      await chat.waitFor();
+      await page.waitForTimeout(500);
+      await shot("5-chat");
+      const box = await chat.boundingBox();
+      assert.ok(box.y >= 0 && box.y < options.viewport.height - 100, `질문란이 화면 밖에 있음: ${box.y}`);
+      assert.equal(await prompt.count(), 0);
+
+      await chat.locator(".scrap-chat-input").fill("질문");
+      await chat.locator(".scrap-chat-send-btn").click();
+      await chat.getByRole("button", { name: "신고", exact: true }).click();
+      const reportBox = page.locator(".ai-report-box");
+      await reportBox.waitFor();
+      // Escape는 신고 창만 닫고 아래 상세 화면은 남겨야 합니다.
+      await page.keyboard.press("Escape");
+      await reportBox.waitFor({ state: "detached" });
+      assert.ok(await chat.isVisible());
+      await chat.getByRole("button", { name: "신고", exact: true }).click();
+      await reportBox.getByLabel("사실과 다름").check();
+      await reportBox.locator("textarea").fill("점검");
+      await page.waitForTimeout(500);
+      await shot("5b-report");
+      await reportBox.getByRole("button", { name: "신고하기" }).click();
+      await chat.getByRole("button", { name: "신고됨" }).waitFor();
+      assert.deepEqual(reports, [
+        { surface: "chat", reason: "inaccurate", content: "점검용 AI 답변", note: "점검" },
+      ]);
+      await page.waitForTimeout(400);
+      await shot("5c-reported");
+
+      await page.reload();
+      await page.locator(`#scrap-item-${scrapId}`).waitFor();
+      assert.equal(await prompt.count(), 0, "한 번 쓰면 다시 나오지 않아야 함");
+
+      if (name === "mobile") {
+        await page.locator(".mobile-drawer-trigger-btn").first().click();
+        await page.getByRole("button", { name: /도구/ }).filter({ visible: true }).first().click();
+      } else {
+        await page.locator(".desktop-top-action-btn").first().click();
+      }
+      await page.locator(".tools-dialog-box").getByRole("button", { name: "보기", exact: true }).click();
+      await page.locator(".usage-guide-box .onboarding-scene").nth(2).waitFor();
+      await page.waitForTimeout(600);
+      await shot("6-guide");
+      await page.keyboard.press("Escape");
+      await page.locator(".usage-guide-box").waitFor({ state: "detached" });
+    } catch (error) {
+      await shot("failure").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+for (const { name, options } of viewports) {
+  test(`${name}: 약관 문서를 바꾸면 맨 위부터 보인다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    await context.route(`${WORKER_URL}/**`, (route) => route.fulfill({ status: 503, json: {} }));
+    const page = await context.newPage();
+    const pageY = () => page.evaluate(() => window.scrollY);
+
+    // 공개 페이지: 로그인 화면 아래쪽 링크 → 이용약관 → 개인정보처리방침
+    await page.goto(APP_URL);
+    await page.locator(".login-legal-link").first().click();
+    await page.locator(".legal-page-card").waitFor();
+    assert.equal(await pageY(), 0);
+    await page.evaluate(() => window.scrollTo(0, 900));
+    assert.ok((await pageY()) > 500);
+    await page.locator(".legal-doc-tab").nth(1).click();
+    await page.waitForURL("**/privacy");
+    assert.equal(await pageY(), 0);
+
+    // 앱 안의 창
+    await signIn(page, `legal-${name}@example.com`);
+    await acceptTerms(page);
+    await page.locator(".desktop-profile-btn, .mobile-profile-btn").filter({ visible: true }).click();
+    await page.locator(".dialog-box").getByRole("button", { name: "이용약관" }).click();
+    const body = page.locator(".legal-modal-scroll");
+    await body.waitFor();
+    await body.evaluate((el) => el.scrollTo(0, 900));
+    assert.ok((await body.evaluate((el) => el.scrollTop)) > 500);
+    await page.locator(".legal-modal-box .legal-doc-tab").nth(1).click();
+    await page.locator(".legal-modal-box h2", { hasText: "개인정보" }).waitFor();
+    assert.equal(await body.evaluate((el) => el.scrollTop), 0);
+  });
+}
+
 test("계정 확인이 늦어지면 앱을 열지 않고 안내한다", { timeout: 60_000 }, async (t) => {
   const context = await browser.newContext({ locale: "ko-KR", serviceWorkers: "block" });
   t.after(() => context.close());
@@ -347,3 +508,49 @@ test("계정 확인이 늦어지면 앱을 열지 않고 안내한다", { timeou
   assert.equal(await page.locator(".desktop-profile-btn, .consent-card").count(), 0);
   await page.screenshot({ path: `${SHOT_DIR}/consent-slow.png` });
 });
+
+for (const { name, options } of viewports) {
+  test(`${name}: 관리자가 AI 신고를 확인하고 처리한다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    let reports = ["offensive", "inaccurate"].map((reason, i) => ({
+      id: `r${i}`,
+      createdAt: Date.now(),
+      surface: i ? "summary" : "chat",
+      reason,
+      content: "신고된 AI 답변입니다.\n".repeat(i ? 30 : 2),
+      note: i ? "" : "표현이 불쾌합니다.",
+    }));
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "*",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      const { pathname, searchParams } = new URL(request.url());
+      if (pathname === "/admin/ai-reports") {
+        if (request.method() === "DELETE") {
+          reports = reports.filter((report) => report.id !== searchParams.get("id"));
+        }
+        return route.fulfill({ status: 200, headers, json: { total: reports.length, reports } });
+      }
+      if (pathname.startsWith("/admin/")) return route.fulfill({ status: 200, headers, json: {} });
+      return route.fulfill({ status: 503, headers, json: {} });
+    });
+    const page = await context.newPage();
+    await signIn(page, `admin-${name}@example.com`);
+    await acceptTerms(page);
+    await page.locator(".first-save-welcome").waitFor();
+    await page.goto(`${APP_URL}/admin`);
+    await page.getByRole("tab", { name: "AI 신고" }).click();
+    const items = page.locator(".admin-report");
+    await items.nth(1).waitFor();
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-admin-reports.png` });
+    await items.first().getByRole("button", { name: "처리 완료" }).click();
+    await page.getByRole("heading", { name: "AI 신고 (1건)" }).waitFor();
+    assert.equal(await items.count(), 1);
+  });
+}

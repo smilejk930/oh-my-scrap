@@ -6,6 +6,7 @@ import { SpaceProvider } from "./context/SpaceContext";
 import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
+import UsageGuideModal from "./components/UsageGuideModal";
 import ProfileModal from "./components/ProfileModal";
 import AdminPage from "./components/AdminPage";
 import PublicSpacePage from "./components/PublicSpacePage";
@@ -20,6 +21,7 @@ import { SlidersHorizontal, Share2, CopyPlus } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
+import { useScrollTopOnChange } from "./utils/useScrollTopOnChange";
 import { isNativePlatform } from "./utils/externalLink";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
@@ -143,6 +145,7 @@ const MainApp = () => {
   const [viewMode, setViewMode] = useState("list");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [legalRoute, setLegalRoute] = useState(() => getLegalRouteFromPath());
   const [publicShareId, setPublicShareId] = useState(() => getPublicShareIdFromPath());
@@ -431,6 +434,15 @@ const MainApp = () => {
     }
   }, []);
 
+  // 페이지가 바뀌면 이전 페이지의 스크롤 위치를 물려받지 않게 합니다.
+  useScrollTopOnChange(
+    (legalRoute && `legal:${legalRoute}`) ||
+      (publicShareId && `share:${publicShareId}`) ||
+      (!user && "login") ||
+      (consentStatus !== "accepted" && "consent") ||
+      (isAdminRoute ? "admin" : "app")
+  );
+
   // Public Legal Pages (/terms, /privacy) accessible before login
   if (legalRoute) {
     return (
@@ -672,9 +684,18 @@ const MainApp = () => {
             onClose={() => setIsToolsOpen(false)}
             deferredPrompt={deferredPrompt}
             onInstallPwa={handleInstallPwa}
+            onOpenGuide={() => {
+              setIsToolsOpen(false);
+              setIsGuideOpen(true);
+            }}
             onOpenLegal={(docType) => setLegalModalDoc(docType)}
           />
         )}
+      </AnimatePresence>
+
+      {/* Usage Guide Modal */}
+      <AnimatePresence>
+        {isGuideOpen && <UsageGuideModal onClose={() => setIsGuideOpen(false)} />}
       </AnimatePresence>
 
       {/* Profile Edit Modal */}

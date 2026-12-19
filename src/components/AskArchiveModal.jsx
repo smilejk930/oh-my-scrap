@@ -13,6 +13,7 @@ import {
 import { useTranslation } from "../i18n/useTranslation";
 import { hasMarkdownTable } from "../utils/markdown";
 import MarkdownContent from "./MarkdownContent";
+import AiReportButton from "./AiReportButton";
 import ScrapDetailOverlay from "./ScrapDetailOverlay";
 import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
@@ -371,6 +372,8 @@ const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all"
                         ))}
                       </div>
                     )}
+
+                    {isAssistantMarkdown && <AiReportButton surface="ask" content={msg.text} />}
                   </div>
                 </div>
               );

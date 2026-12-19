@@ -61,6 +61,8 @@ const ScrapDetailPane = ({
   currentIndex = -1,
   totalCount = 0,
   onOpenCreateSpace,
+  revealChat = false,
+  onChatRevealed,
 }) => {
   const { preferredLanguage, useAi, syncAiQuotaAfterError } = useAuth();
   const { togglePin, saveUserNote, updateScrap, deleteScrap } = useScraps();
@@ -691,6 +693,8 @@ const ScrapDetailPane = ({
                       key={scrap.id}
                       scrap={scrap}
                       onRequestEditNote={handleRequestEditNoteFromChat}
+                      reveal={revealChat}
+                      onRevealed={onChatRevealed}
                     />
                   </div>
                 </>

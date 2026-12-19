@@ -20,6 +20,7 @@ import { trackEvent } from "../services/telemetry";
 import { parseMarkdownBlocks } from "../utils/markdown";
 import { getPresetMeta } from "../utils/spaceSynthesizePresets";
 import MarkdownContent, { InlineMarkdown } from "./MarkdownContent";
+import AiReportButton from "./AiReportButton";
 import { writeClipboardText } from "../utils/clipboard";
 
 const PresetBadgeIcon = ({ iconKey, size = 13 }) => {
@@ -340,6 +341,14 @@ const SpaceArtifactView = ({
           <Copy size={14} aria-hidden="true" />
           <span>{t("artifact.copyBtn")}</span>
         </button>
+
+        <AiReportButton
+          key={artifactKey}
+          surface="insight"
+          content={`${typeof artifact?.title === "string" ? artifact.title : ""}\n\n${artifact?.content || ""}`}
+          className="artifact-action-btn"
+          iconSize={14}
+        />
 
         {!isSaved && onRegenerate && (
           <button

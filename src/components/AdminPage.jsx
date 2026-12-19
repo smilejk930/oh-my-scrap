@@ -22,9 +22,12 @@ import {
   TrendingUp,
   Download,
   Database,
+  Flag,
 } from "lucide-react";
+import AdminAiReports from "./AdminAiReports";
 import { useAuth } from "../context/AuthContext";
 import { useSignOut } from "../context/useSignOut";
+import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { formatResetTimeLocal } from "../services/gemini";
@@ -188,6 +191,8 @@ const AdminPage = ({ onBack }) => {
   const { language, setLanguage, t } = useTranslation();
 
   const [activeTab, setActiveTab] = useState("policy");
+  useScrollTopOnChange(activeTab);
+  const [reportsRefreshKey, setReportsRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
@@ -338,6 +343,7 @@ const AdminPage = ({ onBack }) => {
   const handleRefreshAll = async () => {
     if (refreshing || loading) return;
     setRefreshing(true);
+    setReportsRefreshKey((prev) => prev + 1);
     setBanner(null);
     try {
       const data = await fetchAdminPolicy();
@@ -799,6 +805,16 @@ const AdminPage = ({ onBack }) => {
                 <BarChart3 size={14} aria-hidden="true" />
                 <span>{t("admin.tabMetrics")}</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "reports"}
+                className={`admin-tab-btn ${activeTab === "reports" ? "active" : ""}`}
+                onClick={() => setActiveTab("reports")}
+              >
+                <Flag size={14} aria-hidden="true" />
+                <span>{t("admin.tabReports")}</span>
+              </button>
             </div>
 
             {banner && (
@@ -823,7 +839,9 @@ const AdminPage = ({ onBack }) => {
               </div>
             )}
 
-            {activeTab === "policy" ? (
+            {activeTab === "reports" ? (
+              <AdminAiReports key={reportsRefreshKey} />
+            ) : activeTab === "policy" ? (
               <form className="admin-policy-form" onSubmit={handleSavePolicy} noValidate>
                 {/* Service Mode Card */}
                 <section className="admin-card">
@@ -2213,6 +2231,54 @@ const AdminPage = ({ onBack }) => {
                               <p className="admin-metrics-window-note">{t("admin.metricsWindow90dNote")}</p>
                             )}
                           </>
+                        );
+                      })()}
+                    </section>
+
+                    {/* Signup -> First Save Conversion */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <h2>
+                          {t("admin.metricsActivationTitle", {
+                            count: (metricsData.activation?.signups ?? 0).toLocaleString(),
+                          })}
+                        </h2>
+                        <p>{t("admin.metricsActivationDesc")}</p>
+                      </div>
+                      {(() => {
+                        const { signups = 0, firstSaves = {} } = metricsData.activation || {};
+                        if (!signups) {
+                          return <p className="admin-field-default">{t("admin.metricsActivationEmpty")}</p>;
+                        }
+                        const { d0 = 0, d1_6: d1to6 = 0, d7_plus: d7plus = 0 } = firstSaves;
+                        const rows = [
+                          { key: "d0", count: d0 },
+                          { key: "d1_6", count: d1to6 },
+                          { key: "d7_plus", count: d7plus },
+                          { key: "none", count: Math.max(0, signups - d0 - d1to6 - d7plus) },
+                        ];
+                        return (
+                          <div className="admin-metrics-dist-list">
+                            {rows.map(({ key, count }) => {
+                              const pct = Math.round((count / signups) * 1000) / 10;
+                              return (
+                                <div key={key} className="admin-metrics-dist-row">
+                                  <span className="admin-metrics-dist-label">
+                                    {t(`admin.metricsFirstSave_${key}`)}
+                                  </span>
+                                  <div className="admin-metrics-dist-track">
+                                    <div
+                                      className="admin-metrics-dist-fill"
+                                      style={{ width: `${Math.min(100, pct)}%` }}
+                                    />
+                                  </div>
+                                  <span className="admin-metrics-dist-val">
+                                    {count} ({pct}%)
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
                         );
                       })()}
                     </section>

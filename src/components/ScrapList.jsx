@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { useScraps } from "../context/ScrapContext";
 import { useSpaces } from "../context/SpaceContext";
 import { useFeedback } from "../context/FeedbackContext";
+import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 import { useTranslation } from "../i18n/useTranslation";
 import {
   buildScrapSearchEntry,
@@ -16,6 +17,8 @@ import { trackEvent } from "../services/telemetry";
 import { MIN_READY_SCRAPS_FOR_SYNTHESIZE } from "../utils/spaceSynthesizePresets";
 import ScrapItem from "./ScrapItem";
 import ScrapDetailPane from "./ScrapDetailPane";
+import FirstAskPrompt from "./FirstAskPrompt";
+import FirstSaveWelcome from "./FirstSaveWelcome";
 import RediscoverBanner from "./RediscoverBanner";
 import AskArchiveModal from "./AskArchiveModal";
 import SpaceRail, { SpaceFilterDropdown } from "./SpaceRail";
@@ -109,6 +112,7 @@ const ScrapList = ({
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [isTagBrowserOpen, setIsTagBrowserOpen] = useState(false);
   const [inPlacePreviewScrapId, setInPlacePreviewScrapId] = useState(null);
+  const [revealChatScrapId, setRevealChatScrapId] = useState(null);
   const [spaceModalState, setSpaceModalState] = useState(null); // null | { space: object | null }
   const [isAutoOrganizeOpen, setIsAutoOrganizeOpen] = useState(false);
   const [synthesizeModalState, setSynthesizeModalState] = useState(null); // null | { tab: "create" | "saved" }
@@ -174,6 +178,8 @@ const ScrapList = ({
   const searchInputRef = useRef(null);
   const splitBodyRef = useRef(null);
   const leftPaneRef = useRef(null);
+  // 모바일은 펼친 카드의 위치를 지켜야 해서 아래의 별도 처리에 맡깁니다.
+  useScrollTopOnChange(`${selectedTag || ""}:${filterDate}:${searchTerm}`, leftPaneRef);
 
   useEffect(() => {
     const handleResize = () => {
@@ -712,6 +718,16 @@ const ScrapList = ({
     [isDesktop, setSelectedScrapId]
   );
 
+  const handleFirstAsk = useCallback(
+    (scrapId) => {
+      setRevealChatScrapId(scrapId);
+      if (isDesktop) setSelectedScrapId(scrapId);
+      else setInPlacePreviewScrapId(scrapId);
+    },
+    [isDesktop, setSelectedScrapId]
+  );
+  const handleChatRevealed = useCallback(() => setRevealChatScrapId(null), []);
+
   // Android 뒤로가기: 펼친 카드나 선택한 상세를 먼저 닫습니다.
   const hasOpenDetail = isDesktop ? Boolean(selectedScrap) : Boolean(mobileExpandedId);
   useEffect(() => {
@@ -1201,7 +1217,7 @@ const ScrapList = ({
 
   const renderEmptyState = () => {
     if (scraps.length === 0) {
-      return <div className="scrap-empty-state">{t("list.empty")}</div>;
+      return <FirstSaveWelcome onAddClick={onAddClick} />;
     }
     if (scopedScraps.length === 0 && activeSpaceFilter !== "all") {
       return (
@@ -1434,6 +1450,8 @@ const ScrapList = ({
                 <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />
               )}
 
+              <FirstAskPrompt scraps={scraps} onAsk={handleFirstAsk} />
+
               {renderSpaceHeaderBanner()}
 
               {renderActiveFilterSummary()}
@@ -1504,6 +1522,8 @@ const ScrapList = ({
                   currentIndex={selectedIndex}
                   totalCount={filteredScraps.length}
                   onOpenCreateSpace={openCreateSpaceModal}
+                  revealChat={revealChatScrapId === selectedScrap.id}
+                  onChatRevealed={handleChatRevealed}
                 />
               </div>
             )}
@@ -1710,6 +1730,8 @@ const ScrapList = ({
             <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />
           )}
 
+          <FirstAskPrompt scraps={scraps} onAsk={handleFirstAsk} />
+
           {renderSpaceHeaderBanner()}
 
           {renderActiveFilterSummary()}
@@ -1844,6 +1866,8 @@ const ScrapList = ({
               handleTagClick(tag);
             }}
             activeTag={selectedTag}
+            revealChat={revealChatScrapId === inPlacePreviewScrap.id}
+            onChatRevealed={handleChatRevealed}
           />
         )}
       </AnimatePresence>

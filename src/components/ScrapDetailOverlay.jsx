@@ -22,6 +22,8 @@ const ScrapDetailOverlay = ({
   onNext,
   currentIndex = -1,
   totalCount = 0,
+  revealChat = false,
+  onChatRevealed,
 }) => {
   const { t } = useTranslation();
 
@@ -100,6 +102,8 @@ const ScrapDetailOverlay = ({
           onNext={onNext}
           currentIndex={currentIndex}
           totalCount={totalCount}
+          revealChat={revealChat}
+          onChatRevealed={onChatRevealed}
         />
       </motion.div>
     </motion.div>,

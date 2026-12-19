@@ -4,6 +4,7 @@ import { extractYoutubeVideoId, openSafeUrl } from "../services/scraper";
 import { useScraps } from "../context/ScrapContext";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
 import { useTranslation } from "../i18n/useTranslation";
+import AiReportButton from "./AiReportButton";
 
 const TYPE_META = {
   recipe: {
@@ -309,7 +310,10 @@ const SmartSummaryView = ({ scrap, compact = false }) => {
         </div>
       )}
       {Boolean(fullSummary.trim()) && (
-        <p className="ai-disclaimer-note summary">{t("legal.aiDisclaimerSummary")}</p>
+        <div className="ai-disclaimer-note summary">
+          <span>{t("legal.aiDisclaimerSummary")}</span>
+          <AiReportButton key={scrap.id} surface="summary" content={fullSummary} />
+        </div>
       )}
     </div>
   );
