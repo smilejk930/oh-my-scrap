@@ -619,6 +619,73 @@ for (const name of Object.keys(AI_ENDPOINTS)) {
   });
 }
 
+// ---------- 스크랩 대화의 근거
+
+const chat = (h, scrap, body = {}) =>
+  h.request("u1", "POST", "/scrap-chat", {
+    message: "Hi",
+    language: "en",
+    scrap: { id: "a", title: "A", fullSummary: "SUMMARY", userNote: "MEMO", ...scrap },
+    ...body,
+  });
+const chatParts = (h) => h.geminiPayloads.at(-1).contents[0].parts;
+const htmlPage = (body, headers = {}) =>
+  new Response(`<title>T</title><body><p>${body}</p></body>`, {
+    headers: { "Content-Type": "text/html; charset=utf-8", ...headers },
+  });
+const pageWith = (response, robots = "") => (url) =>
+  url.pathname === "/robots.txt" ? new Response(robots) : response();
+
+workerTest("scrap chat: answers from the original page, never from the note or summary", {}, async (h) => {
+  h.page = pageWith(() => htmlPage(`${"Body text. ".repeat(2000)}TAIL ${"More. ".repeat(6000)}`));
+  const res = await chat(h, { url: "https://example.com/long" });
+  assert.deepEqual([res.status, res.body.basis], [200, "source"]);
+  const { text } = chatParts(h)[0];
+  assert.ok(text.includes("TAIL") && text.includes("the rest was cut off") && text.length < 31000);
+  assert.ok(!text.includes("SUMMARY") && !text.includes("MEMO"));
+});
+
+for (const [name, scrap, page] of [
+  ["robots.txt", { url: "https://a.example.com/x" }, pageWith(() => htmlPage("B".repeat(900)), "User-agent: *\nDisallow: /")],
+  ["AI opt-out", { url: "https://b.example.com/x" }, pageWith(() => htmlPage("B".repeat(900), { "X-Robots-Tag": "noai" }))],
+  ["thin page", { url: "https://c.example.com/x" }, pageWith(() => htmlPage("Sign in"))],
+  ["private host", { url: "http://127.0.0.1/x" }],
+  ["screenshot", { url: "https://d.example.com/x", sourceType: "image" }],
+  ["old app video", { url: VIDEO_URL }],
+]) {
+  workerTest(`scrap chat: ${name} falls back to the summary`, {}, async (h) => {
+    if (page) h.page = page;
+    const res = await chat(h, scrap);
+    assert.deepEqual([res.status, res.body.basis], [200, "summary"]);
+    const { text } = chatParts(h)[0];
+    assert.ok(text.includes("SUMMARY") && !text.includes("MEMO") && !text.includes("BBBB"));
+    assert.equal(dailyRow(h, "u1").credits_used, 1);
+  });
+}
+
+workerTest("scrap chat: nothing to answer from is rejected without a charge", {}, async (h) => {
+  h.page = pageWith(() => htmlPage("Sign in"));
+  const res = await chat(h, { url: "https://e.example.com/x", fullSummary: "" });
+  assert.deepEqual([res.status, res.body.code], [400, "SCRAP_CONTEXT_EMPTY"]);
+  assert.equal(h.geminiPayloads.length, 0);
+});
+
+for (const [duration, env, basis, credits] of [
+  ["PT2M", {}, "video", 5],
+  ["PT10M", {}, "video", 10],
+  ["PT30M", {}, "summary", 1],
+  ["PT10M", { FREE_DAILY_CREDITS: "9" }, "summary", 1],
+  ["PT2M", { FREE_DAILY_VIDEO_MULTIMODAL_LIMIT: "0" }, "summary", 1],
+]) {
+  workerTest(`scrap chat: ${duration} video ${JSON.stringify(env)} uses ${basis}`, env, async (h) => {
+    h.youtube = () => youtubeItem(duration);
+    const res = await chat(h, { url: VIDEO_URL }, { watchVideo: true });
+    assert.deepEqual([res.status, res.body.basis], [200, basis], JSON.stringify(res.body));
+    assert.equal(chatParts(h)[0].fileData?.fileUri, basis === "video" ? VIDEO_URL : undefined);
+    assert.equal(dailyRow(h, "u1").credits_used, credits);
+  });
+}
+
 for (const [name, response] of [
   ["blocked prompt", () => json({ promptFeedback: { blockReason: "OTHER" } })],
   ["SAFETY finish", () => json({ candidates: [{ finishReason: "SAFETY" }] })],

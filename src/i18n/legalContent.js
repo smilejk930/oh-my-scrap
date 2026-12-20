@@ -111,7 +111,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. Third-Party AI Processing (Google Gemini API)",
           paragraphs: [
             "When you use AI features, the content needed for your request is sent through our Cloudflare Workers proxy (api.ohmyscrap.app) to the Google Gemini API to generate the result. Depending on the feature, this includes webpage text, text passed along when you share a link to the app, screenshot images you add, YouTube URLs or official video metadata/descriptions, titles, URLs, tags, and summaries of saved scraps, Space names and descriptions, and your questions, instructions, and recent conversation.",
-            "Personal notes are also sent in these cases: when you save a screenshot with a note while AI analysis is on, ask your archive a question, chat with AI about a scrap, auto-organize unassigned scraps with AI, or create an AI Insight for a Space. All or part of the notes on the scraps involved may be sent.",
+            "Personal notes are also sent in these cases: when you save a screenshot with a note while AI analysis is on, ask your archive a question, auto-organize unassigned scraps with AI, or create an AI Insight for a Space. All or part of the notes on the scraps involved may be sent.",
             "If you turn AI analysis OFF in the Add Scrap or Re-analyze dialog, that item is saved with basic information only and its content is not sent to Gemini. This switch does not apply to questions, chats, auto-organize, or AI Insights, which send content each time you run them.",
           ],
         },
@@ -120,7 +120,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "Authentication is managed by Firebase Authentication. Your user settings, scraps, Spaces, and AI Insights are stored in Google Cloud Firestore (asia-northeast3 region) with access rules that allow only you to read them through the app. Content you share publicly is the exception.",
             "Public Sharing: When you turn on sharing for a Space, anyone with the link can view it without signing in. The page shows a copy made when you shared or last refreshed it: the Space name and description, and each item's title, link, thumbnail, tags, and summary. It also shows the AI Insights you select, your personal notes if you choose to include them, and your display name unless you turn it off. AI Insights may contain information from your notes. Screenshot scraps are not included. When you stop sharing, the link stops working, but copies other users have already saved to their own archives remain.",
-            "Fetched webpage HTML is processed in memory and discarded after your summary is generated. It is not stored permanently or placed in a shared public edge cache. Save requests, including links, notes, and screenshots, are held on our server only until processing finishes or an interrupted request is cleaned up. We also keep per-site robots.txt policies, short-lived block statuses, per-user daily AI usage counts, and the user list, usage data, and request records described in Section 1.",
+            "Fetched webpage HTML is processed in memory and discarded after your summary or answer is generated. When you chat with AI about a scrap, we fetch its page again to answer. It is not stored permanently or placed in a shared public edge cache. Save requests, including links, notes, and screenshots, are held on our server only until processing finishes or an interrupted request is cleaned up. We also keep per-site robots.txt policies, short-lived block statuses, per-user daily AI usage counts, and the user list, usage data, and request records described in Section 1.",
           ],
         },
         {
@@ -199,7 +199,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. Zero Source Retention & Attribution",
           paragraphs: [
-            "Extracted webpage HTML is processed transiently in server memory solely to create a concise structured summary and is discarded immediately afterward. We do not archive, cache, or redistribute full source HTML.",
+            "Extracted webpage HTML is processed transiently in server memory solely to create a concise structured summary or to answer the user's question about a saved page, and is discarded immediately afterward. We do not archive, cache, or redistribute full source HTML.",
             "Saved items are kept in the requesting user's private account and link directly back to the original publisher page. If the user turns on public sharing, anyone with the link can view the title, link, thumbnail, tags, and summary, but not the source HTML.",
           ],
         },
@@ -323,7 +323,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 제3자 AI 처리(Google Gemini API) 안내",
           paragraphs: [
             "AI 기능을 사용하면 요청에 필요한 내용이 Cloudflare Workers 프록시(api.ohmyscrap.app)를 거쳐 Google Gemini API로 전송되어 결과를 만드는 데 사용됩니다. 기능에 따라 웹페이지 본문, 앱으로 링크를 공유할 때 함께 전달된 글, 직접 추가한 스크린샷 이미지, YouTube URL 또는 공식 영상 메타데이터·설명, 저장한 스크랩의 제목·URL·태그·요약, 공간 이름과 설명, 질문·지시 내용과 최근 대화가 포함됩니다.",
-            "다음 경우에는 개인 메모도 전송됩니다: AI 분석을 켠 채 메모와 함께 스크린샷을 저장할 때, 보관함에 질문할 때, 스크랩에 대해 AI와 대화할 때, 미분류 스크랩을 AI로 자동 정리할 때, 공간의 AI 인사이트를 만들 때. 해당 스크랩에 적은 메모의 전부 또는 일부가 전송될 수 있습니다.",
+            "다음 경우에는 개인 메모도 전송됩니다: AI 분석을 켠 채 메모와 함께 스크린샷을 저장할 때, 보관함에 질문할 때, 미분류 스크랩을 AI로 자동 정리할 때, 공간의 AI 인사이트를 만들 때. 해당 스크랩에 적은 메모의 전부 또는 일부가 전송될 수 있습니다.",
             "스크랩 추가/재분석 창에서 AI 스위치를 OFF로 전환하면 해당 항목은 기본 정보만 저장되고 내용이 Gemini로 전송되지 않습니다. 이 스위치는 질문, 대화, 자동 정리, AI 인사이트에는 적용되지 않으며, 이 기능들은 실행할 때마다 내용을 전송합니다.",
           ],
         },
@@ -332,7 +332,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "인증은 Firebase Authentication으로 처리됩니다. 사용자 설정, 스크랩, 공간, AI 인사이트는 앱에서 본인만 읽을 수 있도록 접근 규칙을 적용한 Cloud Firestore(asia-northeast3 서울 리전)에 저장됩니다. 단, 직접 공개 공유한 내용은 예외입니다.",
             "공개 공유: 공간의 공유를 켜면 링크를 아는 누구나 로그인 없이 볼 수 있습니다. 공유 페이지에는 공유하거나 마지막으로 최신화한 시점의 사본이 표시되며, 공간 이름과 설명, 각 항목의 제목·링크·썸네일·태그·요약이 포함됩니다. 선택한 AI 인사이트와 포함하기로 선택한 개인 메모도 공개되고, 표시 이름은 직접 끄지 않으면 공개됩니다. AI 인사이트에는 메모에서 가져온 내용이 들어 있을 수 있습니다. 스크린샷 스크랩은 포함되지 않습니다. 공유를 중지하면 링크는 더 이상 열리지 않지만, 다른 사용자가 이미 자기 보관함에 복제한 사본은 남습니다.",
-            "수집한 웹페이지 원문 HTML은 메모리에서 처리하고 요약 생성 후 폐기하며, 영구 저장하거나 공용 엣지 캐시에 보관하지 않습니다. 링크, 메모, 스크린샷을 포함한 저장 요청은 처리가 끝나거나 중단된 요청이 정리될 때까지만 서버에 보관합니다. 이 밖에 사이트별 robots.txt 정책, 단기 차단 상태, 사용자별 일일 AI 사용 횟수와 1항에서 설명한 사용자 목록, 이용 기록, 요청 기록을 보관합니다.",
+            "수집한 웹페이지 원문 HTML은 메모리에서 처리하고 요약이나 답변을 생성한 뒤 폐기하며, 영구 저장하거나 공용 엣지 캐시에 보관하지 않습니다. 스크랩에 대해 AI와 대화하면 답변을 위해 해당 웹페이지를 다시 가져옵니다. 링크, 메모, 스크린샷을 포함한 저장 요청은 처리가 끝나거나 중단된 요청이 정리될 때까지만 서버에 보관합니다. 이 밖에 사이트별 robots.txt 정책, 단기 차단 상태, 사용자별 일일 AI 사용 횟수와 1항에서 설명한 사용자 목록, 이용 기록, 요청 기록을 보관합니다.",
           ],
         },
         {
@@ -411,7 +411,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. 원문 미보관·미캐싱·출처 링크 원칙",
           paragraphs: [
-            "추출한 웹페이지 HTML은 서버 메모리에서 간결한 요약을 생성한 직후 즉시 폐기하며, 원문 HTML을 DB나 공용 엣지 캐시에 저장·재배포하지 않습니다.",
+            "추출한 웹페이지 HTML은 서버 메모리에서 간결한 요약을 만들거나 저장한 페이지에 대한 사용자의 질문에 답한 직후 즉시 폐기하며, 원문 HTML을 DB나 공용 엣지 캐시에 저장·재배포하지 않습니다.",
             "저장된 항목은 요청한 사용자의 비공개 보관함에 보관되며, 원문 출처 페이지로의 직접 링크를 유지합니다. 사용자가 공개 공유를 켜면 링크를 아는 누구나 제목, 링크, 썸네일, 태그, 요약을 볼 수 있지만 원문 HTML은 공개되지 않습니다.",
           ],
         },
@@ -535,7 +535,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 第三者 AI 処理 (Google Gemini API) について",
           paragraphs: [
             "AI 機能を利用すると、リクエストに必要な内容が Cloudflare Workers プロキシ (api.ohmyscrap.app) を経由して Google Gemini API に送信され、結果の生成に使われます。機能に応じて、ウェブページ本文、アプリにリンクを共有したときに一緒に渡された文章、追加したスクリーンショット画像、YouTube URL または公式動画メタデータ・説明文、保存済みスクラップのタイトル・URL・タグ・要約、スペースの名前と説明、質問・指示の内容と直近の会話が含まれます。",
-            "次の場合は個人メモも送信されます: AI 分析をオンにしてメモ付きでスクリーンショットを保存するとき、アーカイブに質問するとき、スクラップについて AI と会話するとき、未分類のスクラップを AI で自動整理するとき、スペースの AI インサイトを作成するとき。対象のスクラップに書いたメモの全部または一部が送信される場合があります。",
+            "次の場合は個人メモも送信されます: AI 分析をオンにしてメモ付きでスクリーンショットを保存するとき、アーカイブに質問するとき、未分類のスクラップを AI で自動整理するとき、スペースの AI インサイトを作成するとき。対象のスクラップに書いたメモの全部または一部が送信される場合があります。",
             "スクラップ追加・再分析ダイアログで AI を OFF にすると、その項目は基本情報のみで保存され、内容は Gemini に送信されません。このスイッチは質問、会話、自動整理、AI インサイトには適用されず、これらの機能は実行するたびに内容を送信します。",
           ],
         },
@@ -544,7 +544,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "認証は Firebase Authentication で行います。ユーザー設定、スクラップ、スペース、AI インサイトは、アプリで本人だけが読み取れるアクセスルールを適用した Cloud Firestore (asia-northeast3) に保存されます。ただし、ご自身で公開共有した内容は例外です。",
             "公開共有: スペースの共有をオンにすると、リンクを知っている人は誰でもログインせずに閲覧できます。共有ページには、共有した時点または最後に更新した時点のコピーが表示され、スペースの名前と説明、各項目のタイトル・リンク・サムネイル・タグ・要約が含まれます。選択した AI インサイトと、含めることを選んだ個人メモも公開され、表示名はオフにしない限り公開されます。AI インサイトにはメモの内容が含まれる場合があります。スクリーンショットのスクラップは含まれません。共有を停止するとリンクは開けなくなりますが、他のユーザーがすでに自分のアーカイブに複製したコピーは残ります。",
-            "取得したウェブページ HTML はメモリ上で処理し、要約の生成後に破棄します。永続保存や共有エッジキャッシュへの保管は行いません。リンク、メモ、スクリーンショットを含む保存リクエストは、処理が終わるか、中断されたリクエストが整理されるまでの間だけサーバーに保管します。このほか、サイトごとの robots.txt ポリシー、短期ブロック状態、ユーザーごとの日次 AI 利用回数、および第 1 項で説明したユーザー一覧、利用記録、リクエスト記録を保管します。",
+            "取得したウェブページ HTML はメモリ上で処理し、要約または回答の生成後に破棄します。永続保存や共有エッジキャッシュへの保管は行いません。スクラップについて AI と会話すると、回答のためにそのウェブページを再取得します。リンク、メモ、スクリーンショットを含む保存リクエストは、処理が終わるか、中断されたリクエストが整理されるまでの間だけサーバーに保管します。このほか、サイトごとの robots.txt ポリシー、短期ブロック状態、ユーザーごとの日次 AI 利用回数、および第 1 項で説明したユーザー一覧、利用記録、リクエスト記録を保管します。",
           ],
         },
         {
@@ -623,7 +623,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. 原文非保持・非キャッシュ・出典リンク原則",
           paragraphs: [
-            "取得したウェブページの HTML はサーバーメモリ上で構造化要約を作成した直後に破棄され、DB や共有エッジキャッシュに保存・再配布されることはありません。",
+            "取得したウェブページの HTML はサーバーメモリ上で構造化要約を作成、または保存したページに関するユーザーの質問に回答した直後に破棄され、DB や共有エッジキャッシュに保存・再配布されることはありません。",
             "保存された項目はリクエストしたユーザーの非公開アカウントに保管され、元記事への直接リンクを保持します。ユーザーが公開共有をオンにすると、リンクを知っている人は誰でもタイトル、リンク、サムネイル、タグ、要約を閲覧できますが、元の HTML は公開されません。",
           ],
         },
@@ -747,7 +747,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 第三方 AI 处理说明 (Google Gemini API)",
           paragraphs: [
             "当您使用 AI 功能时，请求所需的内容会通过 Cloudflare Workers 代理 (api.ohmyscrap.app) 发送至 Google Gemini API，用于生成结果。根据功能不同，内容包括网页正文、向应用分享链接时一并传入的文字、您添加的截图图像、YouTube 链接或官方视频元数据与简介、已保存收藏的标题、URL、标签和摘要、空间名称与说明，以及您的提问、指示和最近的对话。",
-            "在以下情况下，个人笔记也会被发送：开启 AI 分析并连同笔记保存截图时、向收藏提问时、就某条收藏与 AI 对话时、用 AI 自动整理未分类收藏时，以及为空间生成 AI 洞察时。相关收藏中的笔记可能会全部或部分发送。",
+            "在以下情况下，个人笔记也会被发送：开启 AI 分析并连同笔记保存截图时、向收藏提问时、用 AI 自动整理未分类收藏时，以及为空间生成 AI 洞察时。相关收藏中的笔记可能会全部或部分发送。",
             "在添加或重新分析弹窗中关闭 AI 开关后，该条目仅保存基本信息，其内容不会发送至 Gemini。此开关不适用于提问、对话、自动整理和 AI 洞察，这些功能每次运行时都会发送内容。",
           ],
         },
@@ -756,7 +756,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "身份认证由 Firebase Authentication 提供。您的设置、收藏、空间和 AI 洞察保存在 Cloud Firestore（asia-northeast3 区域）中，访问规则仅允许您本人通过应用读取。您自行公开分享的内容除外。",
             "公开分享：开启空间分享后，任何知道链接的人无需登录即可查看。分享页面显示的是您分享时或最近一次更新时的副本，包括空间名称与说明，以及每个条目的标题、链接、缩略图、标签和摘要。您选择的 AI 洞察以及您选择包含的个人笔记也会公开；除非您关闭，否则显示名称也会公开。AI 洞察中可能含有来自笔记的内容。截图收藏不包含在内。停止分享后链接将无法打开，但其他用户已复制到自己收藏中的副本仍会保留。",
-            "抓取的网页原文 HTML 在内存中处理，生成摘要后即销毁，不会永久存储或写入公共边缘缓存。包含链接、笔记和截图的保存请求仅在处理完成或中断的请求被清理之前保留在服务器上。此外，我们还会保留站点 robots.txt 策略、短期拦截状态、按用户统计的每日 AI 使用次数，以及第 1 条所述的用户列表、使用记录和请求记录。",
+            "抓取的网页原文 HTML 在内存中处理，生成摘要或回答后即销毁，不会永久存储或写入公共边缘缓存。就某条收藏与 AI 对话时，我们会重新抓取该网页以生成回答。包含链接、笔记和截图的保存请求仅在处理完成或中断的请求被清理之前保留在服务器上。此外，我们还会保留站点 robots.txt 策略、短期拦截状态、按用户统计的每日 AI 使用次数，以及第 1 条所述的用户列表、使用记录和请求记录。",
           ],
         },
         {
@@ -835,7 +835,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "2. 原文不留存、不缓存与来源链接原则",
           paragraphs: [
-            "提取的网页 HTML 仅在服务端内存中用于生成简洁的结构化摘要，随后立即销毁，绝不保存或写入公共边缘缓存，也不对外再分发。",
+            "提取的网页 HTML 仅在服务端内存中用于生成简洁的结构化摘要或回答用户对已保存页面的提问，随后立即销毁，绝不保存或写入公共边缘缓存，也不对外再分发。",
             "收藏条目保存在请求用户的私密账号中，并保留直达原始页面的来源链接。如果用户开启公开分享，任何知道链接的人都可以查看标题、链接、缩略图、标签和摘要，但不会公开原文 HTML。",
           ],
         },

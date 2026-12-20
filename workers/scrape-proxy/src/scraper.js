@@ -27,6 +27,8 @@ const GITHUB_RESERVED_SEGMENTS = new Set([
   "codespaces", "pulls", "issues",
 ]);
 
+const DEFAULT_BODY_CHARS = 15000;
+
 export const KNOWN_SITE_RULES = [
   { host: "search.shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
   { host: "shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
@@ -499,7 +501,7 @@ export const decodeHtmlEntities = (text = "") =>
  * Parses HTML metadata and readable body text using Cloudflare Workers' streaming HTMLRewriter
  * (with a regex fallback for non-Workers test environments).
  */
-export const parseHtmlWithRewriter = async (html, targetUrl) => {
+export const parseHtmlWithRewriter = async (html, targetUrl, maxBodyChars = DEFAULT_BODY_CHARS) => {
   if (typeof globalThis.HTMLRewriter !== "function") {
     const rawTitleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const ogTitleMatch = html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/i);
@@ -530,7 +532,7 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
       description: decodeHtmlEntities((ogDescMatch?.[1] || "").trim()),
       ogImage: sanitizeHttpUrl(decodeHtmlEntities(ogImgMatch?.[1] || ""), targetUrl),
       iconHref: null,
-      bodyText: decodeHtmlEntities(stripped).replace(/\s+/g, " ").trim().slice(0, 15000),
+      bodyText: decodeHtmlEntities(stripped).replace(/\s+/g, " ").trim().slice(0, maxBodyChars),
       aiOptOut: hasAiOptOutMeta(robotsMetaEntries, tdmReservation),
     };
   }
@@ -558,13 +560,13 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
   let captureDepth = 0;
 
   const pushPreferred = (text) => {
-    if (!text || preferredLength >= 15000) return;
+    if (!text || preferredLength >= maxBodyChars) return;
     preferredChunks.push(text);
     preferredLength += text.length;
   };
 
   const pushFallback = (text) => {
-    if (!text || fallbackLength >= 15000) return;
+    if (!text || fallbackLength >= maxBodyChars) return;
     fallbackChunks.push(text);
     fallbackLength += text.length;
   };
@@ -685,7 +687,7 @@ export const parseHtmlWithRewriter = async (html, targetUrl) => {
     .trim();
   const bodyText = (preferredText.length >= 40 ? preferredText : fallbackText || preferredText).slice(
     0,
-    15000
+    maxBodyChars
   );
 
   return {
@@ -896,7 +898,13 @@ export const buildInitialPendingScrap = ({
   };
 };
 
-const scrapeGithubOnServer = async (url, { owner, repo }, language = "en", shareContext = null) => {
+const scrapeGithubOnServer = async (
+  url,
+  { owner, repo },
+  language = "en",
+  shareContext = null,
+  maxReadmeChars = 10000
+) => {
   const apiUrl = `https://api.github.com/repos/${owner}/${repo}`;
   const rawReadmeUrl = `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/README.md`;
 
@@ -919,7 +927,7 @@ const scrapeGithubOnServer = async (url, { owner, repo }, language = "en", share
       });
       if (!res.ok) throw new Error(`GitHub Raw README HTTP ${res.status}`);
       const text = await res.text();
-      return text.substring(0, 10000);
+      return text.substring(0, maxReadmeChars);
     })(),
   ]);
 
@@ -964,6 +972,7 @@ export const scrapeUrlOnServer = async ({
   language = "en",
   shareContext = null,
   blockedDomains = [],
+  maxBodyChars = DEFAULT_BODY_CHARS,
   helpers,
 }) => {
   // 0: 권리자·관리자 도메인 차단 목록 확인 (외부 요청 전 차단)
@@ -1058,7 +1067,13 @@ export const scrapeUrlOnServer = async ({
   // 1B: GitHub repository root / branch tree
   const githubRepo = parseGithubRepoUrl(url);
   if (githubRepo) {
-    const ghResult = await scrapeGithubOnServer(url, githubRepo, language, shareContext);
+    const ghResult = await scrapeGithubOnServer(
+      url,
+      githubRepo,
+      language,
+      shareContext,
+      maxBodyChars > DEFAULT_BODY_CHARS ? maxBodyChars : undefined
+    );
     if (ghResult.skipAi) {
       return buildFallbackScrapOnServer(url, language, shareContext);
     }
@@ -1093,7 +1108,7 @@ export const scrapeUrlOnServer = async ({
       return buildFallbackScrapOnServer(url, language, shareContext);
     }
 
-    const parsed = await parseHtmlWithRewriter(htmlResult.html, url);
+    const parsed = await parseHtmlWithRewriter(htmlResult.html, url, maxBodyChars);
     const rawMetaTitle = parsed.metaTitle || parsed.docTitle || "";
     const shareTitleFallback =
       typeof shareContext?.title === "string" ? shareContext.title.trim() : "";

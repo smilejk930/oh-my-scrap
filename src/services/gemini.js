@@ -297,13 +297,15 @@ export const askMyScraps = async (question, scraps = [], language = "en", option
 };
 
 /**
- * 개별 스크랩 상세 컨텍스트를 기반으로 Cloudflare Worker(/scrap-chat)에 AI 대화를 요청합니다.
+ * 개별 스크랩에 대한 AI 대화를 Cloudflare Worker(/scrap-chat)에 요청합니다.
+ * Worker가 원문(또는 watchVideo일 때 YouTube 영상)을 보고 답하며, 요약은 볼 수 없을 때만 씁니다. 개인 메모는 보내지 않습니다.
  */
 export const chatWithScrap = async ({
   scrap,
   message,
   actionChipId = null,
   history = [],
+  watchVideo = false,
   language = "en",
 } = {}) => {
   const normalizedLang = normalizeLanguage(language);
@@ -315,11 +317,10 @@ export const chatWithScrap = async ({
   const scrapPayload = {
     id: typeof scrap?.id === "string" ? scrap.id : "",
     title: typeof scrap?.title === "string" ? scrap.title.slice(0, 300) : "",
-    url: typeof scrap?.url === "string" ? scrap.url.slice(0, 500) : "",
+    url: typeof scrap?.url === "string" ? scrap.url : "",
+    sourceType: scrap?.sourceType === "image" ? "image" : "url",
     contentType: typeof scrap?.contentType === "string" ? scrap.contentType : "general",
-    tags: Array.isArray(scrap?.tags) ? scrap.tags.slice(0, 10) : [],
     fullSummary: typeof scrap?.fullSummary === "string" ? scrap.fullSummary.slice(0, 10000) : "",
-    userNote: typeof scrap?.userNote === "string" ? scrap.userNote.slice(0, 2000) : "",
   };
 
   const sanitizedHistory = Array.isArray(history)
@@ -355,10 +356,11 @@ export const chatWithScrap = async ({
         message: cleanMessage,
         ...(actionChipId ? { actionChipId } : {}),
         history: sanitizedHistory,
+        ...(watchVideo ? { watchVideo } : {}),
         language: normalizedLang,
       }),
     },
-    ASK_TIMEOUT_MS
+    watchVideo ? VIDEO_ANALYZE_TIMEOUT_MS : ASK_TIMEOUT_MS
   );
 
   if (!response.ok) {
@@ -367,6 +369,9 @@ export const chatWithScrap = async ({
       errBody = await response.json();
     } catch {
       // ignore JSON parse errors
+    }
+    if (errBody?.code === "SCRAP_CONTEXT_EMPTY") {
+      errBody.error = translate(normalizedLang, "chat.sourceUnavailable");
     }
     throw createWorkerError(response.status, errBody, `HTTP ${response.status}`);
   }
@@ -385,6 +390,7 @@ export const chatWithScrap = async ({
     followUpSuggestions: Array.isArray(data.followUpSuggestions)
       ? data.followUpSuggestions
       : [],
+    basis: ["source", "video", "summary"].includes(data.basis) ? data.basis : null,
     quota: data.quota || null,
   };
 };

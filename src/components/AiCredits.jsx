@@ -122,7 +122,7 @@ export const ProNotifyButton = () => {
  * 실행 전에 차감량을 알려주고, 크레딧이 부족하면 다시 채워지는 시각과 Pro 출시 알림을 보여줍니다.
  * task: 서버 `creditCosts`의 작업 이름. 길이를 미리 알 수 없는 영상은 "video"입니다.
  */
-export const CreditNotice = ({ task, costKey = "credits.cost", savesLink = false }) => {
+export const CreditNotice = ({ task, costKey = "credits.cost", videoCostKey, savesLink = false }) => {
   const { aiQuota } = useAuth();
   const { t, language } = useTranslation();
   const pausedText = useAiPausedText();
@@ -138,9 +138,12 @@ export const CreditNotice = ({ task, costKey = "credits.cost", savesLink = false
     return (
       <p className="ai-disclaimer-note">
         {isVideo
-          ? t(savesLink ? "credits.costVideoSave" : "credits.costVideo", {
+          ? t(videoCostKey || (savesLink ? "credits.costVideoSave" : "credits.costVideo"), {
               short: costs.videoShort,
               long: costs.videoLong,
+              ask: costs.ask,
+              limit: aiQuota.limits.videoMultimodal,
+              left: aiQuota.remaining.videoMultimodal,
             })
           : t(costKey, { count: costs[task] })}
       </p>

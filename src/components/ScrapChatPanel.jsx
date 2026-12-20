@@ -21,6 +21,7 @@ import {
   isAiQuotaError,
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
+import { extractYoutubeVideoId } from "../services/scraper";
 import { trackEvent } from "../services/telemetry";
 import { getScrapChatChips } from "../utils/scrapChatPrompts";
 import {
@@ -35,6 +36,11 @@ import AiReportButton from "./AiReportButton";
 import { writeClipboardText } from "../utils/clipboard";
 
 const MAX_USER_NOTE_LENGTH = 5000;
+const CHAT_BASIS_KEYS = {
+  source: "chat.basisSource",
+  video: "chat.basisVideo",
+  summary: "chat.basisSummary",
+};
 let chatMessageSeq = 0;
 
 const createChatMessage = (prefix, payload) => {
@@ -47,7 +53,7 @@ const createChatMessage = (prefix, payload) => {
 };
 
 const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = false, onRevealed }) => {
-  const { preferredLanguage, updateAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { aiQuota, preferredLanguage, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { saveUserNote } = useScraps();
   const { toast } = useFeedback();
   const { t } = useTranslation();
@@ -84,7 +90,13 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
   }, []);
 
   const { isProcessing } = getScrapStatusFlags(scrap);
-  const hasChatContext = Boolean(scrap?.fullSummary?.trim() || scrap?.userNote?.trim());
+  const hasReadableSource = Boolean(scrap?.url) && scrap.sourceType !== "image";
+  const isVideoChat = hasReadableSource && Boolean(extractYoutubeVideoId(scrap.url));
+  // 크레딧이나 하루 영상 한도가 모자라면 Worker가 요약으로 답합니다.
+  const canWatchVideo =
+    aiQuota?.remaining?.videoMultimodal >= 1 &&
+    aiQuota.remaining.credits >= aiQuota.creditCosts?.videoShort;
+  const hasChatContext = Boolean(scrap?.fullSummary?.trim()) || hasReadableSource;
   const isDisabled = isProcessing || !hasChatContext;
 
   const chips = useMemo(() => getScrapChatChips(scrap, t), [scrap, t]);
@@ -145,6 +157,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
           message: clean,
           actionChipId,
           history,
+          watchVideo: isVideoChat,
           language: preferredLanguage,
         });
 
@@ -156,6 +169,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
           role: "assistant",
           text: res.answer,
           noteSnippet: res.noteSnippet,
+          basis: res.basis,
           followUps: Array.isArray(res.followUpSuggestions) ? res.followUpSuggestions : [],
           savedToNote: false,
         });
@@ -184,6 +198,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
       isDisabled,
       scrap,
       messages,
+      isVideoChat,
       isCollapsed,
       appendMessageForScrap,
       scrollToLatest,
@@ -312,6 +327,15 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
             <p className="scrap-chat-disabled-hint">{t("chat.disabledHint")}</p>
           ) : (
             <>
+              {/* 영상은 크레딧을 더 쓰므로 추천 질문을 누르기 전에 보이도록 위에 둡니다. */}
+              {isVideoChat && (
+                <CreditNotice
+                  task="video"
+                  videoCostKey={
+                    canWatchVideo ? "credits.costVideoChat" : "credits.costVideoChatSummary"
+                  }
+                />
+              )}
               <div className={`scrap-chat-chips-row ${compact ? "is-scroll" : ""}`}>
                 {chips.map((chip) => (
                   <button
@@ -353,6 +377,12 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                             />
                           ) : (
                             <p className="scrap-chat-bubble-text">{msg.text}</p>
+                          )}
+
+                          {isAssistantMarkdown && msg.basis && (
+                            <p className="scrap-chat-basis">
+                              {t(CHAT_BASIS_KEYS[msg.basis])}
+                            </p>
                           )}
 
                           {msg.role === "assistant" && !msg.error && (
@@ -421,7 +451,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                     <div className="scrap-chat-msg-row assistant">
                       <div className="scrap-chat-bubble assistant is-loading">
                         <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                        <span>{t("chat.thinking")}</span>
+                        <span>{t(isVideoChat ? "chat.thinkingVideo" : "chat.thinking")}</span>
                       </div>
                     </div>
                   )}
@@ -454,9 +484,9 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                   )}
                 </button>
               </form>
-              <CreditNotice task="ask" />
+              {!isVideoChat && <CreditNotice task="ask" />}
 
-              <p className="scrap-chat-disclaimer">{t("chat.disclaimer")}</p>
+              <p className="scrap-chat-disclaimer">{t(isVideoChat ? "chat.disclaimerVideo" : "chat.disclaimer")}</p>
             </>
           )}
         </>

@@ -8157,6 +8157,7 @@ input:focus {
   background: var(--primary-hover);
 }
 
+.scrap-chat-basis,
 .scrap-chat-disclaimer {
   margin: 0;
   font-size: 11px;

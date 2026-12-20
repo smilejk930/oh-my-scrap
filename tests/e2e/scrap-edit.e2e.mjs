@@ -358,7 +358,7 @@ for (const { name, options } of viewports) {
         return route.fulfill({ status: 202, headers, json: { accepted: 1 } });
       }
       if (pathname === "/scrap-chat") {
-        return route.fulfill({ status: 200, headers, json: { answer: "점검용 AI 답변" } });
+        return route.fulfill({ status: 200, headers, json: { answer: "점검용 AI 답변", basis: "source" } });
       }
       if (pathname === "/ai-reports") {
         reports.push(request.postDataJSON());
@@ -419,6 +419,7 @@ for (const { name, options } of viewports) {
 
       await chat.locator(".scrap-chat-input").fill("질문");
       await chat.locator(".scrap-chat-send-btn").click();
+      await chat.getByText("원문을 읽고 답했어요").waitFor();
       await chat.getByRole("button", { name: "신고", exact: true }).click();
       const reportBox = page.locator(".ai-report-box");
       await reportBox.waitFor();
@@ -632,7 +633,7 @@ for (const { name, options } of viewports) {
 
       quota.aiPaused = true;
       await page.reload();
-      const banner = page.locator(".ai-paused-banner").filter({ visible: true });
+      const banner = page.locator(".ai-paused-banner:not(.privacy-update-banner)").filter({ visible: true });
       await banner.getByText("무료 AI 예산을 모두 사용해").waitFor();
       await page.waitForTimeout(500);
       await shot("4-paused-home");
@@ -648,7 +649,76 @@ for (const { name, options } of viewports) {
       await banner.waitFor({ state: "detached" });
       await page.reload();
       await page.locator(".first-save-welcome").waitFor();
-      assert.equal(await page.locator(".ai-paused-banner").count(), 0);
+      assert.equal(await page.locator(".ai-paused-banner:not(.privacy-update-banner)").count(), 0);
+    } catch (error) {
+      await shot("failure").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+for (const { name, options } of viewports) {
+  test(`${name}: 영상에 질문하기 전에 차감량과 남은 횟수를 알려준다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    const quota = {
+      serviceMode: "free_open",
+      plan: "free",
+      resetAt: "2030-01-01T00:00:00.000Z",
+      creditsResetAt: "2030-01-01T00:00:00.000Z",
+      limits: { credits: 30, monthlyCredits: 100, videoMultimodal: 5, rpm: 10 },
+      usage: { credits: 10, monthlyCredits: 40, videoMultimodal: 1 },
+      remaining: { credits: 20, monthlyCredits: 60, videoMultimodal: 4 },
+      creditCosts: { summary: 1, ask: 1, organize: 1, insight: 3, videoShort: 5, videoLong: 10 },
+      proNotify: false,
+    };
+    const asked = [];
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      const { pathname } = new URL(request.url());
+      if (pathname === "/quota") return route.fulfill({ headers, json: quota });
+      if (pathname === "/scrap-chat") {
+        asked.push(request.postDataJSON());
+        const used = { ...quota, remaining: { ...quota.remaining, videoMultimodal: 0 } };
+        return route.fulfill({ headers, json: { answer: "영상 답변", basis: "video", quota: used } });
+      }
+      return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
+    });
+    const page = await context.newPage();
+    const shot = (step) => page.screenshot({ path: `${SHOT_DIR}/${name}-video-chat-${step}.png` });
+
+    try {
+      const email = `video-${name}@example.com`;
+      await signIn(page, email);
+      await acceptTerms(page);
+      await createScrap(`e2e-video-${name}`, await findUid(email), {
+        url: { stringValue: "https://www.youtube.com/watch?v=abcdefghijk" },
+        contentType: { stringValue: "video" },
+        userNote: { stringValue: "비밀 메모" },
+      });
+      await page.locator(".first-ask-prompt").getByRole("button", { name: "이 글에 질문해보기" }).click();
+      const chat = page
+        .locator(".scrap-right-pane-slot .scrap-chat-panel, .scrap-detail-overlay .scrap-chat-panel")
+        .first();
+      const notice = chat.getByText("오늘 4회 남았습니다");
+      await notice.waitFor();
+      const chips = await chat.locator(".scrap-chat-chips-row").boundingBox();
+      assert.ok((await notice.boundingBox()).y < chips.y, "안내가 추천 질문보다 먼저 보여야 함");
+      await page.waitForTimeout(500);
+      await shot("1-notice");
+
+      await chat.locator(".scrap-chat-chip").first().click();
+      await chat.getByText("영상을 보고 답했어요").waitFor();
+      await chat.getByText("요약만 보고 1크레딧으로 답합니다").waitFor();
+      assert.equal(asked[0].watchVideo, true);
+      assert.ok(!JSON.stringify(asked[0]).includes("비밀 메모"), "메모를 보내지 않아야 함");
+      await shot("2-limit");
     } catch (error) {
       await shot("failure").catch(() => {});
       throw error;

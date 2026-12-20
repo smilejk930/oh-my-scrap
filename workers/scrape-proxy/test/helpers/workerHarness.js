@@ -375,6 +375,7 @@ export const createHarness = (envOverrides = {}) => {
       return result instanceof Response ? result : json(result);
     }
     if (url.pathname === "/oembed") return harness.oembed();
+    if (harness.page) return harness.page(url);
     throw new Error(`Unexpected external request: ${url.hostname}${url.pathname}`);
   };
 

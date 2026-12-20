@@ -38,7 +38,7 @@ Oh My Scrap is an **AI-powered personal archiving tool** designed to help you ca
 - **Official Long-Video Pipeline**: Videos over **20 minutes** summarize from official YouTube Data API v3 descriptions when available, or fall back cleanly to metadata-only bookmarking.
 
 ### 5. Deep Scrap AI Chat
-- **In-Context Q&A**: Ask follow-up questions directly inside any scrap's detail pane, grounded strictly in its summary and personal notes.
+- **In-Context Q&A**: Ask follow-up questions directly inside any scrap's detail pane, answered from the original page itself (or the summary when the page can't be read).
 - **Personalized & Domain Action Chips**: Trigger AI-suggested prompts or domain-tailored 1-click action chips (e.g., recipe scaling and substitutions, architecture takeaways, product comparisons).
 - **1-Click Save to Note**: Append compact AI insights directly into your personal note.
 
