@@ -173,6 +173,8 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
       ["링크만 붙여넣으세요", ".add-scrap-dialog-box .dialog-url-row"],
       ["저장한 링크는 여기에 모여요", "#scrap-item-tour-sample"],
       ["카드를 누르면 요약이 열려요", "#scrap-item-tour-sample .smart-summary-root"],
+      ["내 생각도 남겨 두세요", "#scrap-item-tour-sample .user-note-box"],
+      ["이 글이 더 궁금하면 물어보세요", "#scrap-item-tour-sample .scrap-chat-panel"],
       ["주제별로 나눠 보세요", ".mobile-space-drawer.is-open .mobile-drawer-section-head"],
       ["기억 안 나면 물어보세요", ".mobile-space-drawer.is-open .mobile-drawer-ask-btn"],
       ["답과 출처를 함께 보여줘요", ".ask-bubble.assistant .ask-sources-block"],
@@ -238,9 +240,11 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
       steps[1],
       steps[2],
       [steps[3][0], ".detail-pane-card .smart-summary-root"],
-      [steps[4][0], '[data-tour="spaces"]'],
-      [steps[5][0], ".desktop-ask-ai-btn"],
-      steps[6],
+      [steps[4][0], ".detail-pane-card .user-note-box"],
+      [steps[5][0], ".detail-pane-card .scrap-chat-panel"],
+      [steps[6][0], '[data-tour="spaces"]'],
+      [steps[7][0], ".desktop-ask-ai-btn"],
+      steps[8],
     ];
     for (const [width, height, sizeSteps] of [
       [320, 568, steps],

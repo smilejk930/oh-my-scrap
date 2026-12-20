@@ -16,6 +16,18 @@ export const TOUR_STEPS = [
     target: `#scrap-item-${TOUR_SCRAP_ID} .smart-summary-root, .detail-pane-card .smart-summary-root`,
     scroll: true,
   },
+  {
+    id: "note",
+    scene: "detail",
+    target: `#scrap-item-${TOUR_SCRAP_ID} .user-note-box, .detail-pane-card .user-note-box`,
+    scroll: true,
+  },
+  {
+    id: "chat",
+    scene: "detail",
+    target: `#scrap-item-${TOUR_SCRAP_ID} .scrap-chat-panel, .detail-pane-card .scrap-chat-panel`,
+    scroll: true,
+  },
   { id: "spaces", scene: "menu", target: '[data-tour="spaces"]' },
   { id: "ask", scene: "menu", target: '[data-tour="ask"]' },
   { id: "answer", scene: "ask", target: ".ask-messages .ask-bubble.assistant" },
