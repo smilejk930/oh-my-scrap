@@ -62,6 +62,7 @@ export const signIdToken = async (uid, claims = {}) => {
       exp: nowSec + 3600,
       email: `${uid}@example.com`,
       email_verified: true,
+      firebase: { identities: { "google.com": [`google-${uid}`] } },
       ...claims,
     }
   );
@@ -307,6 +308,8 @@ export const createHarness = (envOverrides = {}) => {
   const harness = {
     env,
     docs: new Map(),
+    /** uid => ID 토큰에 덧씌울 클레임 */
+    claims: () => ({}),
     /** uid => users 문서의 termsVersion. null이면 문서 없음, Response면 그대로 반환 */
     termsVersion: () => REQUIRED_TERMS_VERSION,
     consentLookups: 0,
@@ -396,7 +399,7 @@ export const createHarness = (envOverrides = {}) => {
         method,
         headers: {
           Origin: ORIGIN,
-          Authorization: `Bearer ${await signIdToken(uid)}`,
+          Authorization: `Bearer ${await signIdToken(uid, harness.claims(uid))}`,
           "CF-Connecting-IP": "203.0.113.7",
           ...headers,
         },
