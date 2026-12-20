@@ -89,7 +89,8 @@ const AppTutorial = ({ onClose }) => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="tutorial-title"
-      initial={{ opacity: 0 }}
+      // 페이드인하면 뒤의 홈 화면이 잠깐 비치므로 처음부터 불투명하게 표시합니다.
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
     >

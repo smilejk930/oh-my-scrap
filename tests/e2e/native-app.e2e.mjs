@@ -197,6 +197,23 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
       (await navigator.serviceWorker.getRegistrations()).length
     );
     assert.equal(workers, 0);
+
+    // 첫 사용 때는 홈 화면이 먼저 비치지 않고 바로 튜토리얼이 보입니다.
+    await page.evaluate(() => localStorage.removeItem("oms_app_tutorial_seen"));
+    await page.addInitScript(() => {
+      window.__homeFlashFrames = 0;
+      const check = () => {
+        const overlay = document.querySelector(".tutorial-overlay");
+        const covered = overlay && Number(getComputedStyle(overlay).opacity) === 1;
+        if (document.querySelector(".app-layout") && !covered) window.__homeFlashFrames += 1;
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    });
+    await page.reload();
+    await heading("보던 앱에서 바로 저장");
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__homeFlashFrames), 0, "튜토리얼 전에 홈 화면이 보임");
   } catch (error) {
     await page.screenshot({ path: `${SHOT_DIR}/native-failure.png` }).catch(() => {});
     throw error;
