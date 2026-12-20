@@ -621,6 +621,13 @@ for (const name of Object.keys(AI_ENDPOINTS)) {
 
 // ---------- 스크랩 대화의 근거
 
+workerTest("scrap chat: an older app that promises 20 minutes is not charged for a longer video", {}, async (h) => {
+  h.youtube = () => youtubeItem("PT30M");
+  const res = await chat(h, { url: VIDEO_URL }, { watchVideo: true });
+  assert.deepEqual([res.status, res.body.basis], [200, "summary"]);
+  assert.equal(dailyRow(h, "u1").credits_used, 1);
+});
+
 const chat = (h, scrap, body = {}) =>
   h.request("u1", "POST", "/scrap-chat", {
     message: "Hi",
@@ -670,17 +677,20 @@ workerTest("scrap chat: nothing to answer from is rejected without a charge", {}
   assert.equal(h.geminiPayloads.length, 0);
 });
 
-for (const [duration, env, basis, credits] of [
+for (const [duration, env, basis, credits, reason] of [
   ["PT2M", {}, "video", 5],
   ["PT10M", {}, "video", 10],
-  ["PT30M", {}, "summary", 1],
-  ["PT10M", { FREE_DAILY_CREDITS: "9" }, "summary", 1],
-  ["PT2M", { FREE_DAILY_VIDEO_MULTIMODAL_LIMIT: "0" }, "summary", 1],
+  ["PT50M", {}, "video", 10],
+  ["PT50M1S", {}, "summary", 1, "video_unavailable"],
+  ["P0D", {}, "summary", 1, "video_unavailable"],
+  ["PT10M", { FREE_DAILY_CREDITS: "9" }, "summary", 1, "video_limit"],
+  ["PT2M", { FREE_DAILY_VIDEO_MULTIMODAL_LIMIT: "0" }, "summary", 1, "video_limit"],
 ]) {
   workerTest(`scrap chat: ${duration} video ${JSON.stringify(env)} uses ${basis}`, env, async (h) => {
     h.youtube = () => youtubeItem(duration);
-    const res = await chat(h, { url: VIDEO_URL }, { watchVideo: true });
-    assert.deepEqual([res.status, res.body.basis], [200, basis], JSON.stringify(res.body));
+    const res = await chat(h, { url: VIDEO_URL }, { watchVideo: true, longVideo: true });
+    assert.deepEqual([res.status, res.body.basis, res.body.basisReason], [200, basis, reason]);
+    assert.equal(chatParts(h)[0].videoMetadata?.fps, duration === "PT50M" ? 0.1 : undefined);
     assert.equal(chatParts(h)[0].fileData?.fileUri, basis === "video" ? VIDEO_URL : undefined);
     assert.equal(dailyRow(h, "u1").credits_used, credits);
   });

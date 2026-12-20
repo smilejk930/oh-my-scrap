@@ -356,7 +356,7 @@ export const chatWithScrap = async ({
         message: cleanMessage,
         ...(actionChipId ? { actionChipId } : {}),
         history: sanitizedHistory,
-        ...(watchVideo ? { watchVideo } : {}),
+        ...(watchVideo ? { watchVideo, longVideo: true } : {}),
         language: normalizedLang,
       }),
     },
@@ -391,6 +391,7 @@ export const chatWithScrap = async ({
       ? data.followUpSuggestions
       : [],
     basis: ["source", "video", "summary"].includes(data.basis) ? data.basis : null,
+    basisReason: typeof data.basisReason === "string" ? data.basisReason : null,
     quota: data.quota || null,
   };
 };

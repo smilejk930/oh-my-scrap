@@ -41,6 +41,10 @@ const CHAT_BASIS_KEYS = {
   video: "chat.basisVideo",
   summary: "chat.basisSummary",
 };
+const CHAT_BASIS_REASON_KEYS = {
+  video_unavailable: "chat.basisVideoUnavailable",
+  video_limit: "chat.basisVideoLimit",
+};
 let chatMessageSeq = 0;
 
 const createChatMessage = (prefix, payload) => {
@@ -170,6 +174,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
           text: res.answer,
           noteSnippet: res.noteSnippet,
           basis: res.basis,
+          basisReason: res.basisReason,
           followUps: Array.isArray(res.followUpSuggestions) ? res.followUpSuggestions : [],
           savedToNote: false,
         });
@@ -381,7 +386,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
 
                           {isAssistantMarkdown && msg.basis && (
                             <p className="scrap-chat-basis">
-                              {t(CHAT_BASIS_KEYS[msg.basis])}
+                              {t(CHAT_BASIS_REASON_KEYS[msg.basisReason] || CHAT_BASIS_KEYS[msg.basis])}
                             </p>
                           )}
 

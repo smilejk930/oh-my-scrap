@@ -893,6 +893,9 @@ const DIRECTORY_TOUCH_TTL_MS = 5 * 60 * 1000;
 const CHAT_SOURCE_MAX_CHARS = 30000;
 const CHAT_SOURCE_MIN_CHARS = 300;
 const CHAT_SOURCE_TIMEOUT_MS = 15000;
+// 20분이 넘는 영상은 10초에 한 장면만 보고 음성 위주로 답합니다. 50분이 20분 저해상도 분석과 비슷한 토큰을 씁니다.
+const CHAT_LONG_VIDEO_MAX_SECONDS = 3000;
+const CHAT_LONG_VIDEO_FPS = 0.1;
 const ACTION_CHIP_ID_REGEX = /^[a-z0-9_]{1,40}$/;
 
 const normalizeThinkingLevel = (rawValue, fallback = DEFAULT_THINKING_LEVEL) => {
@@ -4030,12 +4033,18 @@ const loadScrapChatSource = async ({ url, env, origin, policy }) => {
   }
 };
 
-/** 질문에 답할 때 볼 수 있는 YouTube 영상이면 주소와 해상도를 반환합니다. 길이 판정은 요약과 같습니다. */
-const resolveScrapChatVideo = async (videoId, env) => {
+/**
+ * 질문에 답할 때 볼 수 있는 YouTube 영상이면 주소와 해상도를 반환합니다. 20분까지의 판정은 요약과 같습니다.
+ * allowLong: 50분까지의 차감량을 안내하는 화면에서 온 요청인지 여부.
+ */
+const resolveScrapChatVideo = async (videoId, env, allowLong) => {
   const lookup = await fetchYoutubeMetadataInternal(videoId, env);
   const plan = resolveYoutubeAnalysisPlan(lookup.ok ? lookup : null);
-  if (plan.mode !== "video") return null;
-  return { url: `https://www.youtube.com/watch?v=${videoId}`, lowRes: plan.lowResVideo };
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+  if (plan.mode === "video") return { url, lowRes: plan.lowResVideo, fps: null };
+  return allowLong && plan.seconds !== null && plan.seconds <= CHAT_LONG_VIDEO_MAX_SECONDS
+    ? { url, lowRes: true, fps: CHAT_LONG_VIDEO_FPS }
+    : null;
 };
 
 /**
@@ -4153,7 +4162,9 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
   });
   // 영상은 크레딧을 더 쓰므로, 차감량을 미리 안내하는 화면이 요청했을 때만 봅니다(이전 앱은 요약으로 답합니다).
   const videoId = body?.watchVideo === true ? extractYoutubeVideoId(sourceUrl) : null;
-  let video = videoId ? await resolveScrapChatVideo(videoId, env) : null;
+  let video = videoId ? await resolveScrapChatVideo(videoId, env, body.longVideo === true) : null;
+  // 영상 대신 요약으로 답한 이유. 화면에서 사용자에게 알려줍니다.
+  let basisReason = videoId && !video ? "video_unavailable" : null;
   if (!source && !video && !fullSummary) return contextUnavailable();
 
   let quotaResult;
@@ -4162,6 +4173,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
     quotaResult = await consume(video ? (video.lowRes ? "videoLong" : "videoShort") : "ask");
     if (video && !quotaResult.allowed && quotaResult.code === "DAILY_LIMIT_EXCEEDED" && fullSummary) {
       video = null;
+      basisReason = "video_limit";
       quotaResult = await consume("ask");
     }
   } catch (err) {
@@ -4266,7 +4278,12 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
   `;
 
   const userParts = [
-    ...(video ? [{ fileData: { fileUri: video.url } }] : []),
+    ...(video ? [
+          {
+            fileData: { fileUri: video.url },
+            ...(video.fps ? { videoMetadata: { fps: video.fps } } : {}),
+          },
+        ] : []),
     {
       text: `<scrap_context>\n${contextLines}\n</scrap_context>${historyBlock}\n\n<user_message>\n${cleanMessage}\n</user_message>`,
     },
@@ -4337,7 +4354,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
       { isAdmin }
     );
     return jsonResponse(
-      { ...result, basis, ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
+      { ...result, basis, ...(basisReason ? { basisReason } : {}), ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
       200,
       responseHeaders
     );
