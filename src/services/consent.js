@@ -22,8 +22,8 @@ export const getConsentStatus = ({ settings, confirmed }) => {
  * `translations.js`의 `privacyUpdate.body`에 바뀐 내용을 적습니다.
  */
 export const PRIVACY_UPDATE = {
-  id: "2026-12-20-app-check",
-  publishedAt: Date.parse("2026-12-20T14:30:00Z"),
+  id: "2026-12-21-chat-history",
+  publishedAt: Date.parse("2026-12-21T00:00:00Z"),
 };
 
 /** 바뀌기 전 방침에 동의했고 아직 공지를 닫지 않은 사용자에게만 보여줍니다. */

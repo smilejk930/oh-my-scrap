@@ -1,6 +1,6 @@
 import { normalizeLanguage } from "./translations.js";
 
-export const LEGAL_EFFECTIVE_DATE = "2026-12-20";
+export const LEGAL_EFFECTIVE_DATE = "2026-12-21";
 
 const LEGAL_DOCUMENTS = {
   en: {
@@ -99,6 +99,7 @@ const LEGAL_DOCUMENTS = {
             "Profile & Preferences: Display name, optional uploaded profile image (compressed and stored as a Data URL), interface language, and AI preference toggle.",
             "Agreement Record: The version of the Terms and Privacy Policy you agreed to, when you agreed, and your confirmation that you are 18 or older. We do not collect your date of birth.",
             "Archive Data: URLs you save, extracted titles/thumbnails, reduced-size images of screenshots you add, AI summaries, tags, personal notes, pin/read states, recipe checklist progress, Spaces, and saved AI Insights.",
+            "AI Conversations: Your questions to AI about individual scraps, the answers, and when they were created.",
             "Usage Data: We record the use of features such as opening the app, saving, searching, AI features, and sharing. Per-user records contain the date, feature, plan, and number of uses, and are stored under a value converted (hashed) from your UID. They do not include your search terms, saved content, or URLs.",
             "Pro Launch Notice: If you ask to be notified when Pro launches, we keep the time of your request with your email address in the user list and use it only to send one launch email. We delete the request when you cancel it, delete your account, or after the email has been sent.",
             "AI Result Reports: When you report an AI result, we collect the reported result, the reason, and any note you add. We use them to review the problem and improve AI features. They are stored under a value converted (hashed) from your UID and deleted when the review is finished, when you delete your account, or after 90 days at the latest.",
@@ -118,7 +119,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. Data Storage & Infrastructure",
           paragraphs: [
-            "Authentication is managed by Firebase Authentication. Your user settings, scraps, Spaces, and AI Insights are stored in Google Cloud Firestore (asia-northeast3 region) with access rules that allow only you to read them through the app. Content you share publicly is the exception.",
+            "Authentication is managed by Firebase Authentication. Your user settings, scraps, Spaces, and AI Insights are stored in Google Cloud Firestore (asia-northeast3 region) with access rules that allow only you to read them through the app. Content you share publicly is the exception. AI Conversations are stored on our Cloudflare server, only you can read them through the app, and they are never included in public shares or used to answer questions about your whole archive.",
             "Public Sharing: When you turn on sharing for a Space, anyone with the link can view it without signing in. The page shows a copy made when you shared or last refreshed it: the Space name and description, and each item's title, link, thumbnail, tags, and summary. It also shows the AI Insights you select, your personal notes if you choose to include them, and your display name unless you turn it off. AI Insights may contain information from your notes. Screenshot scraps are not included. When you stop sharing, the link stops working, but copies other users have already saved to their own archives remain.",
             "Fetched webpage HTML is processed in memory and discarded after your summary or answer is generated. When you chat with AI about a scrap, we fetch its page again to answer. It is not stored permanently or placed in a shared public edge cache. Save requests, including links, notes, and screenshots, are held on our server only until processing finishes or an interrupted request is cleaned up. We also keep per-site robots.txt policies, short-lived block statuses, per-user daily AI usage counts, and the user list, usage data, and request records described in Section 1.",
           ],
@@ -126,10 +127,10 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "4. Data Retention & In-App Deletion",
           paragraphs: [
-            "We keep your saved data, profile, and user list entry while your account is active. You can delete individual scraps at any time.",
+            "We keep your saved data, profile, and user list entry while your account is active. You can delete individual scraps at any time. AI Conversations are kept until you delete them, and deleting a scrap also deletes its conversation.",
             "Per-user daily usage data is kept for 90 days. Records of your first and most recent use, kept to measure return visits, are removed after 400 days without activity. Totals that contain no user identifier are kept without a time limit. Daily AI usage counts older than 7 days are removed the next time you use AI. IP-based request records older than one minute are removed when the next request arrives from the same IP address, so they may remain longer if there is no further request.",
             "Access logs are deleted after up to 7 days at Cloudflare and after a few months at Firebase Hosting.",
-            "When you run Profile → Delete Account and verify your identity, we delete your scraps, Spaces, AI Insights, public share links, user list entry, per-user usage data, profile, and sign-in account. If our server records cannot be removed, account deletion stops and you can try again in the app. Scraps and other data already deleted by then cannot be restored.",
+            "When you run Profile → Delete Account and verify your identity, we delete your scraps, Spaces, AI Insights, AI Conversations, public share links, user list entry, per-user usage data, profile, and sign-in account. If our server records cannot be removed, account deletion stops and you can try again in the app. Scraps and other data already deleted by then cannot be restored.",
             "The following remain after account deletion: (1) that day's and that month's AI usage and cost records and per-minute request records, kept to prevent limits from being reset by deleting an account (daily and per-minute records are deleted automatically shortly after the next midnight UTC, and monthly records at the start of the next month). To carry this usage over if you sign up again with the same Google account, we keep the daily and monthly usage and cost together with a one-way hash of your Google account ID, and delete them on the same schedule; (2) totals that contain no user identifier, including the number of deleted accounts by account age range, plan, and the optional reason you select; (3) IP-based request records that are not linked to an account; (4) copies of your public shares that other users have already saved; and (5) access logs whose retention period has not ended.",
             "How We Delete Data: When the retention period ends or you delete data, we delete the records from our database. Copies remaining in our service providers' backups are erased on their own deletion schedules. We do not keep paper records.",
           ],
@@ -142,7 +143,7 @@ const LEGAL_DOCUMENTS = {
             "Google (Firebase Hosting): processes the access logs described in Section 1 while delivering the app. This may take place in the United States and other countries where Google has facilities.",
             "Google (Firebase App Check): to confirm that requests come from our official website or app, reCAPTCHA Enterprise on the web and Play Integrity on Android process information such as your IP address, browser or device information, and app information after you sign in. This may take place in the United States and other countries where Google has facilities, and reCAPTCHA may use cookies. Our server keeps counts of the results without user identifiers. If your check fails, we also keep one record of the latest failure (time, web or app, cause, and app version) to help with support requests and prevent abuse, and delete it when a later check succeeds or you delete your account. The site is protected by reCAPTCHA, and the Google Privacy Policy (https://policies.google.com/privacy) and Terms of Service (https://policies.google.com/terms) apply.",
             "Google (Gemini API, paid service): the content described in Section 2, sent each time you use an AI feature and processed in the United States and other countries where Google operates data centers. Under the paid service, Google does not use the content sent or the responses to improve its products, and retains prompts, context, and output for 55 days to detect and prevent policy violations and for safety and security.",
-            "Cloudflare (Workers): requests, AI usage counts, the user list, and usage data described in Section 1. Workers run on Cloudflare's global network, so requests may be processed in the United States and other countries, such as at a data center near where the request arrives, and are kept for the periods in Section 4.",
+            "Cloudflare (Workers): requests, AI Conversations, AI usage counts, the user list, and usage data described in Section 1. Workers run on Cloudflare's global network, so requests may be processed in the United States and other countries, such as at a data center near where the request arrives, and are kept for the periods in Section 4.",
             "Recipients and contacts: Google LLC (https://support.google.com/policies?p=privpol_privts) and Cloudflare, Inc. (privacyquestions@cloudflare.com). The legal basis for overseas transfer is Article 28-8(1)3 of Korea's Personal Information Protection Act (processing and storage needed to perform a contract).",
             "If you do not want your content sent to Gemini, do not use the AI features. Sign-in, storage, and server processing are essential, so if you do not want them, you can stop using the service and delete your account.",
           ],
@@ -311,6 +312,7 @@ const LEGAL_DOCUMENTS = {
             "프로필 및 설정 정보: 사용자가 설정한 표시 이름, 프로필 사진(브라우저에서 정사각형으로 압축된 Data URL), 앱 언어 설정 및 AI 사용 여부 설정.",
             "동의 기록: 동의한 이용약관·개인정보처리방침의 버전, 동의한 시각, 만 18세 이상이라는 확인 여부. 생년월일은 수집하지 않습니다.",
             "보관함 데이터: 저장한 URL, 추출된 제목·썸네일, 직접 추가한 스크린샷의 축소 이미지, AI 요약 내용, 태그, 개인 메모, 핀/읽음 상태, 레시피 체크리스트 기록, 공간 및 저장한 AI 인사이트.",
+            "AI 대화: 개별 스크랩에 대해 AI에게 한 질문과 답변, 작성 시각.",
             "이용 기록: 앱 열기, 저장, 검색, AI 기능, 공유 등 기능을 이용한 기록을 남깁니다. 사용자별 기록에는 날짜, 이용한 기능, 플랜, 이용 횟수가 포함되며, UID를 변환(해시)한 값으로 구분해 보관합니다. 검색어, 저장한 내용, URL은 포함하지 않습니다.",
             "Pro 출시 알림: 출시 알림을 신청하면 신청 시각을 이메일 주소와 함께 사용자 목록에 보관하고, 출시 안내 이메일을 한 번 보내는 데에만 이용합니다. 신청을 취소하거나 계정을 삭제하면, 또는 안내를 보낸 뒤에 신청 기록을 삭제합니다.",
             "AI 결과 신고: AI 결과를 신고하면 신고한 결과, 사유, 직접 작성한 내용을 수집해 문제 확인과 AI 기능 개선에 이용합니다. UID를 변환(해시)한 값으로 구분해 보관하며, 확인을 마치거나 계정을 삭제하면 삭제하고 늦어도 90일 뒤에는 삭제합니다.",
@@ -330,7 +332,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. 보관 위치 및 보안 인프라",
           paragraphs: [
-            "인증은 Firebase Authentication으로 처리됩니다. 사용자 설정, 스크랩, 공간, AI 인사이트는 앱에서 본인만 읽을 수 있도록 접근 규칙을 적용한 Cloud Firestore(asia-northeast3 서울 리전)에 저장됩니다. 단, 직접 공개 공유한 내용은 예외입니다.",
+            "인증은 Firebase Authentication으로 처리됩니다. 사용자 설정, 스크랩, 공간, AI 인사이트는 앱에서 본인만 읽을 수 있도록 접근 규칙을 적용한 Cloud Firestore(asia-northeast3 서울 리전)에 저장됩니다. 단, 직접 공개 공유한 내용은 예외입니다. AI 대화는 Cloudflare 서버에 저장되며 앱에서 본인만 볼 수 있고, 공개 공유에 포함되거나 보관함 전체에 대한 질문의 답변에 쓰이지 않습니다.",
             "공개 공유: 공간의 공유를 켜면 링크를 아는 누구나 로그인 없이 볼 수 있습니다. 공유 페이지에는 공유하거나 마지막으로 최신화한 시점의 사본이 표시되며, 공간 이름과 설명, 각 항목의 제목·링크·썸네일·태그·요약이 포함됩니다. 선택한 AI 인사이트와 포함하기로 선택한 개인 메모도 공개되고, 표시 이름은 직접 끄지 않으면 공개됩니다. AI 인사이트에는 메모에서 가져온 내용이 들어 있을 수 있습니다. 스크린샷 스크랩은 포함되지 않습니다. 공유를 중지하면 링크는 더 이상 열리지 않지만, 다른 사용자가 이미 자기 보관함에 복제한 사본은 남습니다.",
             "수집한 웹페이지 원문 HTML은 메모리에서 처리하고 요약이나 답변을 생성한 뒤 폐기하며, 영구 저장하거나 공용 엣지 캐시에 보관하지 않습니다. 스크랩에 대해 AI와 대화하면 답변을 위해 해당 웹페이지를 다시 가져옵니다. 링크, 메모, 스크린샷을 포함한 저장 요청은 처리가 끝나거나 중단된 요청이 정리될 때까지만 서버에 보관합니다. 이 밖에 사이트별 robots.txt 정책, 단기 차단 상태, 사용자별 일일 AI 사용 횟수와 1항에서 설명한 사용자 목록, 이용 기록, 요청 기록을 보관합니다.",
           ],
@@ -338,10 +340,10 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "4. 보유 기간 및 삭제(인앱 탈퇴)",
           paragraphs: [
-            "저장한 데이터, 프로필, 사용자 목록 정보는 계정이 유지되는 동안 보관합니다. 개별 스크랩은 언제든 삭제할 수 있습니다.",
+            "저장한 데이터, 프로필, 사용자 목록 정보는 계정이 유지되는 동안 보관합니다. 개별 스크랩은 언제든 삭제할 수 있습니다. AI 대화는 직접 지울 때까지 보관하며, 스크랩을 삭제하면 그 대화도 함께 삭제합니다.",
             "사용자별 일일 이용 기록은 90일 동안 보관합니다. 재방문을 측정하기 위한 첫 이용일과 최근 이용일 등의 기록은 400일 동안 이용이 없으면 삭제합니다. 사용자 식별자가 없는 집계는 기간 제한 없이 보관합니다. 7일이 지난 일일 AI 사용 횟수는 다음에 AI를 사용할 때 삭제됩니다. 1분이 지난 IP 기반 요청 기록은 같은 IP 주소에서 다음 요청이 올 때 삭제되므로, 추가 요청이 없으면 더 오래 남을 수 있습니다.",
             "접속 기록은 Cloudflare에 최대 7일, Firebase Hosting에 몇 달간 보관된 뒤 삭제됩니다.",
-            "앱 내 '프로필 수정 → 계정 삭제'를 실행하고 본인 확인을 마치면 스크랩, 공간, AI 인사이트, 공개 공유 링크, 사용자 목록 정보, 사용자별 이용 기록, 프로필과 로그인 계정을 삭제합니다. 서버 기록을 지우지 못하면 계정 삭제가 중단되며, 앱에서 다시 시도할 수 있습니다. 그때까지 이미 삭제된 스크랩 등의 데이터는 복구할 수 없습니다.",
+            "앱 내 '프로필 수정 → 계정 삭제'를 실행하고 본인 확인을 마치면 스크랩, 공간, AI 인사이트, AI 대화, 공개 공유 링크, 사용자 목록 정보, 사용자별 이용 기록, 프로필과 로그인 계정을 삭제합니다. 서버 기록을 지우지 못하면 계정 삭제가 중단되며, 앱에서 다시 시도할 수 있습니다. 그때까지 이미 삭제된 스크랩 등의 데이터는 복구할 수 없습니다.",
             "계정을 삭제해도 다음 정보는 남습니다: (1) 계정 삭제로 한도를 초기화하는 것을 막기 위한 당일·당월 AI 사용량과 비용 기록, 분당 요청 기록(당일 기록과 분당 기록은 다음 UTC 자정 직후, 당월 기록은 다음 달 초에 자동 삭제). 같은 Google 계정으로 다시 가입하면 사용량을 이어받도록 당일·당월 사용량과 비용을 Google 계정 ID의 일방향 해시와 함께 보관하며, 같은 시점에 삭제합니다. (2) 사용자 식별자가 없는 집계(가입 기간 구간, 플랜, 선택한 탈퇴 사유별 탈퇴 수 포함), (3) 계정과 연결되지 않은 IP 기반 요청 기록, (4) 다른 사용자가 이미 복제한 공개 공유의 사본, (5) 보관 기간이 지나지 않은 접속 기록.",
             "파기 절차와 방법: 보관 기간이 끝나거나 이용자가 삭제하면 데이터베이스에서 해당 기록을 삭제합니다. 처리를 맡은 회사의 백업에 남은 사본은 그 회사의 삭제 일정에 따라 지워집니다. 종이 문서로는 보관하지 않습니다.",
           ],
@@ -354,7 +356,7 @@ const LEGAL_DOCUMENTS = {
             "Google(Firebase Hosting): 앱 화면을 전송하면서 1항의 접속 기록을 처리합니다. 미국 등 Google 시설이 있는 국가에서 처리될 수 있습니다.",
             "Google(Firebase App Check): 공식 웹사이트나 앱에서 보낸 요청인지 확인하기 위해, 로그인한 뒤 웹에서는 reCAPTCHA Enterprise가, Android 앱에서는 Play Integrity가 IP 주소, 브라우저·기기 정보, 앱 정보 등을 처리합니다. 미국 등 Google 시설이 있는 국가에서 처리될 수 있으며, reCAPTCHA는 쿠키를 사용할 수 있습니다. 저희 서버에는 확인 결과의 횟수를 사용자 식별자 없이 저장합니다. 확인에 실패하면 문의 대응과 부정 이용 방지를 위해 사용자별로 마지막 실패 1건(시각, 웹·앱 구분, 원인, 앱 버전)도 보관하며, 이후 정상 확인되거나 계정을 삭제하면 지웁니다. 이 사이트는 reCAPTCHA로 보호되며 Google 개인정보처리방침(https://policies.google.com/privacy)과 서비스 약관(https://policies.google.com/terms)이 적용됩니다.",
             "Google(Gemini API, 유료 서비스): 2항에서 설명한 내용을 AI 기능을 이용할 때마다 전송하며, 미국 등 Google 데이터센터가 있는 국가에서 처리합니다. 유료 서비스에서는 전송한 내용과 응답을 Google 제품 개선에 사용하지 않으며, 정책 위반 탐지·방지와 안전·보안을 위해 프롬프트·맥락·출력을 55일간 보관합니다.",
-            "Cloudflare(Workers): 요청 내용과 1항에서 설명한 AI 사용 횟수, 사용자 목록, 이용 기록을 처리합니다. Workers는 Cloudflare의 전 세계 네트워크에서 실행되므로 요청이 들어온 위치에 가까운 데이터센터 등 미국을 포함한 여러 국가에서 처리될 수 있으며, 4항의 기간 동안 보관합니다.",
+            "Cloudflare(Workers): 요청 내용과 1항에서 설명한 AI 대화, AI 사용 횟수, 사용자 목록, 이용 기록을 처리합니다. Workers는 Cloudflare의 전 세계 네트워크에서 실행되므로 요청이 들어온 위치에 가까운 데이터센터 등 미국을 포함한 여러 국가에서 처리될 수 있으며, 4항의 기간 동안 보관합니다.",
             "이전받는 회사와 연락처: Google LLC(https://support.google.com/policies?p=privpol_privts), Cloudflare, Inc.(privacyquestions@cloudflare.com). 국외 이전의 근거는 개인정보 보호법 제28조의8 제1항 제3호(계약 이행에 필요한 처리위탁·보관)입니다.",
             "내용이 Gemini로 전송되기를 원하지 않으면 AI 기능을 사용하지 않으면 됩니다. 로그인, 저장, 서버 처리는 서비스에 꼭 필요하므로 원하지 않으면 이용을 중단하고 계정을 삭제할 수 있습니다.",
           ],
@@ -523,6 +525,7 @@ const LEGAL_DOCUMENTS = {
             "プロフィール・設定情報: 表示名、任意のプロフィール画像（圧縮後の Data URL）、言語設定、AI 分析のオン/オフ設定。",
             "同意の記録：同意した利用規約・プライバシーポリシーのバージョン、同意日時、18歳以上であることの確認。生年月日は収集しません。",
             "アーカイブデータ: 保存した URL、タイトル・サムネイル、追加したスクリーンショットの縮小画像、AI 要約、タグ、個人メモ、ピン留め・既読状態、レシピチェックリスト、スペース、保存した AI インサイト。",
+            "AI との会話: 個々のスクラップについて AI にした質問と回答、作成日時。",
             "利用記録: アプリの起動、保存、検索、AI 機能、共有などの機能の利用を記録します。ユーザーごとの記録には日付、利用した機能、プラン、利用回数が含まれ、UID を変換（ハッシュ化）した値で区別して保管します。検索語、保存した内容、URL は含みません。",
             "Pro 提供開始のお知らせ: お知らせを申請すると、申請時刻をメールアドレスとともにユーザー一覧に保管し、提供開始のメールを1回送る目的にのみ利用します。申請を取り消したとき、アカウントを削除したとき、またはメールの送信後に申請記録を削除します。",
             "AI 結果の報告: AI の結果を報告すると、報告された結果、理由、入力した内容を収集し、問題の確認と AI 機能の改善に利用します。UID を変換（ハッシュ化）した値で区別して保管し、確認が終わったとき、アカウントを削除したとき、または遅くとも 90 日後に削除します。",
@@ -542,7 +545,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. 保管場所とセキュリティ",
           paragraphs: [
-            "認証は Firebase Authentication で行います。ユーザー設定、スクラップ、スペース、AI インサイトは、アプリで本人だけが読み取れるアクセスルールを適用した Cloud Firestore (asia-northeast3) に保存されます。ただし、ご自身で公開共有した内容は例外です。",
+            "認証は Firebase Authentication で行います。ユーザー設定、スクラップ、スペース、AI インサイトは、アプリで本人だけが読み取れるアクセスルールを適用した Cloud Firestore (asia-northeast3) に保存されます。ただし、ご自身で公開共有した内容は例外です。AI との会話は Cloudflare のサーバーに保存され、アプリで本人だけが閲覧できます。公開共有に含まれたり、アーカイブ全体への質問の回答に使われたりすることはありません。",
             "公開共有: スペースの共有をオンにすると、リンクを知っている人は誰でもログインせずに閲覧できます。共有ページには、共有した時点または最後に更新した時点のコピーが表示され、スペースの名前と説明、各項目のタイトル・リンク・サムネイル・タグ・要約が含まれます。選択した AI インサイトと、含めることを選んだ個人メモも公開され、表示名はオフにしない限り公開されます。AI インサイトにはメモの内容が含まれる場合があります。スクリーンショットのスクラップは含まれません。共有を停止するとリンクは開けなくなりますが、他のユーザーがすでに自分のアーカイブに複製したコピーは残ります。",
             "取得したウェブページ HTML はメモリ上で処理し、要約または回答の生成後に破棄します。永続保存や共有エッジキャッシュへの保管は行いません。スクラップについて AI と会話すると、回答のためにそのウェブページを再取得します。リンク、メモ、スクリーンショットを含む保存リクエストは、処理が終わるか、中断されたリクエストが整理されるまでの間だけサーバーに保管します。このほか、サイトごとの robots.txt ポリシー、短期ブロック状態、ユーザーごとの日次 AI 利用回数、および第 1 項で説明したユーザー一覧、利用記録、リクエスト記録を保管します。",
           ],
@@ -550,10 +553,10 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "4. 保持期間とアカウント削除",
           paragraphs: [
-            "保存データ、プロフィール、ユーザー一覧の情報は、アカウントが有効な間保管します。個々のスクラップはいつでも削除できます。",
+            "保存データ、プロフィール、ユーザー一覧の情報は、アカウントが有効な間保管します。個々のスクラップはいつでも削除できます。AI との会話は削除するまで保管し、スクラップを削除するとその会話も削除します。",
             "ユーザーごとの日次利用記録は 90 日間保管します。再訪を測定するための初回利用日や直近の利用日などの記録は、400 日間利用がなければ削除します。ユーザー識別子を含まない集計は期限を設けずに保管します。7 日を過ぎた日次 AI 利用回数は、次に AI を利用したときに削除されます。1 分を過ぎた IP ベースのリクエスト記録は、同じ IP アドレスから次のリクエストが届いたときに削除されるため、その後のリクエストがなければより長く残る場合があります。",
             "アクセス記録は、Cloudflare で最大 7 日間、Firebase Hosting で数か月間保管された後に削除されます。",
-            "プロフィール画面の「アカウント削除」を実行して本人確認を終えると、スクラップ、スペース、AI インサイト、公開共有リンク、ユーザー一覧の情報、ユーザーごとの利用記録、プロフィール、ログインアカウントを削除します。サーバーの記録を削除できない場合はアカウント削除が中断され、アプリから再試行できます。それまでに削除されたスクラップなどのデータは復元できません。",
+            "プロフィール画面の「アカウント削除」を実行して本人確認を終えると、スクラップ、スペース、AI インサイト、AI との会話、公開共有リンク、ユーザー一覧の情報、ユーザーごとの利用記録、プロフィール、ログインアカウントを削除します。サーバーの記録を削除できない場合はアカウント削除が中断され、アプリから再試行できます。それまでに削除されたスクラップなどのデータは復元できません。",
             "アカウントを削除しても、次の情報は残ります: (1) アカウント削除による上限のリセットを防ぐための当日・当月の AI 利用量と費用の記録、分単位のリクエスト記録（当日と分単位の記録は次の UTC 午前 0 時の直後、当月の記録は翌月初めに自動削除）。同じ Google アカウントで再登録した場合に利用量を引き継ぐため、当日・当月の利用量と費用を Google アカウント ID の一方向ハッシュとともに保管し、同じ時期に削除します。(2) ユーザー識別子を含まない集計（利用期間の区分、プラン、選択した削除理由ごとの削除件数を含む）、(3) アカウントに紐づかない IP ベースのリクエスト記録、(4) 他のユーザーがすでに複製した公開共有のコピー、(5) 保管期間が過ぎていないアクセス記録。",
             "削除の手順と方法: 保管期間が終わるか、ユーザーが削除すると、データベースから該当する記録を削除します。委託先のバックアップに残るコピーは、委託先の削除スケジュールに従って消去されます。紙の書類では保管しません。",
           ],
@@ -566,7 +569,7 @@ const LEGAL_DOCUMENTS = {
             "Google（Firebase Hosting）：アプリの画面を配信する際に、第 1 項のアクセス記録を処理します。米国など Google の施設がある国で処理される場合があります。",
             "Google（Firebase App Check）：公式ウェブサイトまたはアプリからのリクエストであることを確認するため、ログイン後に、ウェブでは reCAPTCHA Enterprise が、Android アプリでは Play Integrity が、IP アドレス、ブラウザ・端末情報、アプリ情報などを処理します。米国など Google の施設がある国で処理される場合があり、reCAPTCHA は Cookie を使用する場合があります。当サービスのサーバーには、確認結果の件数をユーザー識別子なしで保存します。確認に失敗した場合は、お問い合わせ対応と不正利用防止のため、ユーザーごとに直近の失敗 1 件（日時、ウェブ・アプリの区分、原因、アプリのバージョン）も保管し、その後正常に確認されるかアカウントを削除すると消去します。このサイトは reCAPTCHA によって保護されており、Google のプライバシーポリシー（https://policies.google.com/privacy）と利用規約（https://policies.google.com/terms）が適用されます。",
             "Google（Gemini API、有料サービス）：第 2 項に記載の内容を AI 機能の利用ごとに送信し、米国など Google のデータセンターがある国で処理します。有料サービスでは、送信した内容と応答を Google の製品改善に使用せず、ポリシー違反の検出・防止と安全・セキュリティのため、プロンプト・文脈・出力を 55 日間保管します。",
-            "Cloudflare（Workers）：リクエストの内容と、第 1 項に記載の AI 利用回数、ユーザー一覧、利用記録を処理します。Workers は Cloudflare のグローバルネットワーク上で実行されるため、リクエストが届いた場所に近いデータセンターなど、米国を含む複数の国で処理される場合があり、第 4 項の期間保管します。",
+            "Cloudflare（Workers）：リクエストの内容と、第 1 項に記載の AI との会話、AI 利用回数、ユーザー一覧、利用記録を処理します。Workers は Cloudflare のグローバルネットワーク上で実行されるため、リクエストが届いた場所に近いデータセンターなど、米国を含む複数の国で処理される場合があり、第 4 項の期間保管します。",
             "移転先の会社と連絡先：Google LLC（https://support.google.com/policies?p=privpol_privts）、Cloudflare, Inc.（privacyquestions@cloudflare.com）。国外移転の根拠は、韓国の個人情報保護法第 28 条の 8 第 1 項第 3 号（契約の履行に必要な処理委託・保管）です。",
             "内容を Gemini に送信したくない場合は、AI 機能を使用しないでください。ログイン、保存、サーバー処理はサービスに不可欠なため、希望されない場合は利用を中止し、アカウントを削除できます。",
           ],
@@ -735,6 +738,7 @@ const LEGAL_DOCUMENTS = {
             "个人资料与偏好：显示名称、可选上传的头像（裁剪压缩后的 Data URL）、界面语言及 AI 开关设置。",
             "同意记录：您同意的服务条款和隐私政策版本、同意时间，以及已年满 18 周岁的确认。我们不收集出生日期。",
             "收藏数据：您保存的 URL、抓取的标题与缩略图、您添加的截图的缩小图像、AI 摘要、标签、个人笔记、置顶/已读状态、食谱清单勾选状态、空间以及保存的 AI 洞察。",
+            "AI 对话：您就单条收藏向 AI 提出的问题、回答及创建时间。",
             "使用记录：我们会记录打开应用、保存、搜索、AI 功能、分享等功能的使用情况。按用户保存的记录包含日期、所用功能、方案和使用次数，并以 UID 转换（哈希）后的值加以区分。其中不包含搜索词、收藏内容或 URL。",
             "Pro 推出通知：您申请推出通知后，我们会将申请时间与您的邮箱地址一同保存在用户列表中，仅用于发送一封推出通知邮件。您取消申请、删除账号，或邮件发送完成后，我们会删除该申请记录。",
             "AI 结果举报：您举报 AI 结果时，我们会收集被举报的结果、原因和您填写的内容，用于核查问题和改进 AI 功能。这些信息以 UID 转换（哈希）后的值加以区分，并在核查完成或您删除账号时删除，最迟在 90 天后删除。",
@@ -754,7 +758,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. 数据存储与安全",
           paragraphs: [
-            "身份认证由 Firebase Authentication 提供。您的设置、收藏、空间和 AI 洞察保存在 Cloud Firestore（asia-northeast3 区域）中，访问规则仅允许您本人通过应用读取。您自行公开分享的内容除外。",
+            "身份认证由 Firebase Authentication 提供。您的设置、收藏、空间和 AI 洞察保存在 Cloud Firestore（asia-northeast3 区域）中，访问规则仅允许您本人通过应用读取。您自行公开分享的内容除外。AI 对话保存在 Cloudflare 服务器上，仅您本人可通过应用查看，不会包含在公开分享中，也不会用于回答针对全部收藏的提问。",
             "公开分享：开启空间分享后，任何知道链接的人无需登录即可查看。分享页面显示的是您分享时或最近一次更新时的副本，包括空间名称与说明，以及每个条目的标题、链接、缩略图、标签和摘要。您选择的 AI 洞察以及您选择包含的个人笔记也会公开；除非您关闭，否则显示名称也会公开。AI 洞察中可能含有来自笔记的内容。截图收藏不包含在内。停止分享后链接将无法打开，但其他用户已复制到自己收藏中的副本仍会保留。",
             "抓取的网页原文 HTML 在内存中处理，生成摘要或回答后即销毁，不会永久存储或写入公共边缘缓存。就某条收藏与 AI 对话时，我们会重新抓取该网页以生成回答。包含链接、笔记和截图的保存请求仅在处理完成或中断的请求被清理之前保留在服务器上。此外，我们还会保留站点 robots.txt 策略、短期拦截状态、按用户统计的每日 AI 使用次数，以及第 1 条所述的用户列表、使用记录和请求记录。",
           ],
@@ -762,10 +766,10 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "4. 数据保留与账号删除",
           paragraphs: [
-            "在您的账号有效期间，我们会保留您的收藏数据、个人资料和用户列表信息。您可随时删除单条收藏。",
+            "在您的账号有效期间，我们会保留您的收藏数据、个人资料和用户列表信息。您可随时删除单条收藏。AI 对话会保留至您删除为止，删除收藏时也会一并删除其对话。",
             "按用户统计的每日使用记录保留 90 天。用于衡量回访情况的首次和最近使用日期等记录，在连续 400 天未使用后删除。不含用户标识的汇总数据不设保留期限。超过 7 天的每日 AI 使用次数会在您下次使用 AI 时删除。超过 1 分钟的基于 IP 的请求记录会在同一 IP 地址的下一次请求到达时删除，因此如果没有后续请求，可能会保留更长时间。",
             "访问日志在 Cloudflare 最多保留 7 天，在 Firebase Hosting 保留数月，之后删除。",
-            "在“编辑个人资料 → 删除账号”中完成身份验证后，我们会删除您的收藏、空间、AI 洞察、公开分享链接、用户列表信息、按用户保存的使用记录、个人资料和登录账号。如果无法清除服务器记录，账号删除将中止，您可以在应用中重试。此前已删除的收藏等数据无法恢复。",
+            "在“编辑个人资料 → 删除账号”中完成身份验证后，我们会删除您的收藏、空间、AI 洞察、AI 对话、公开分享链接、用户列表信息、按用户保存的使用记录、个人资料和登录账号。如果无法清除服务器记录，账号删除将中止，您可以在应用中重试。此前已删除的收藏等数据无法恢复。",
             "删除账号后，以下信息仍会保留：(1) 为防止通过删除账号重置限额而保留的当日及当月 AI 用量与费用记录、每分钟请求记录（当日和每分钟记录在下一个 UTC 零点后不久自动删除，当月记录在次月初自动删除）。为便于您使用同一 Google 账号重新注册时延续用量，我们会将当日及当月用量与费用连同 Google 账号 ID 的单向哈希一并保留，并按相同时间删除；(2) 不含用户标识的汇总数据（包括按使用时长区间、方案和所选注销原因统计的注销数量）；(3) 未与账号关联的基于 IP 的请求记录；(4) 其他用户已复制的公开分享副本；(5) 保留期限尚未届满的访问日志。",
             "删除流程与方法：保留期限届满或您删除数据时，我们会从数据库中删除相应记录。受托公司备份中留存的副本会按其删除计划清除。我们不以纸质文件保存信息。",
           ],
@@ -778,7 +782,7 @@ const LEGAL_DOCUMENTS = {
             "Google（Firebase Hosting）：在传送应用页面时处理第 1 条所述的访问日志，可能在美国等 Google 设施所在国家或地区处理。",
             "Google（Firebase App Check）：为确认请求来自官方网站或应用，在您登录后，网页端的 reCAPTCHA Enterprise 和 Android 应用的 Play Integrity 会处理 IP 地址、浏览器或设备信息以及应用信息等。相关处理可能在美国等 Google 设施所在国家或地区进行，reCAPTCHA 可能使用 Cookie。我们的服务器保存不含用户标识的确认结果次数。如果检查失败，为处理咨询和防止滥用，我们还会为每位用户保留最近一次失败记录（时间、网页或应用、原因、应用版本），并在之后检查成功或您删除账号时删除。本网站受 reCAPTCHA 保护，并适用 Google 隐私权政策（https://policies.google.com/privacy）和服务条款（https://policies.google.com/terms）。",
             "Google（Gemini API，付费服务）：每次使用 AI 功能时发送第 2 条所述内容，并在美国等 Google 数据中心所在国家或地区处理。在付费服务下，Google 不会将发送的内容和响应内容用于改进其产品，并会为检测和防止违反政策以及保障安全而将提示、上下文和输出保留 55 天。",
-            "Cloudflare（Workers）：处理请求内容，以及第 1 条所述的 AI 使用次数、用户列表和使用记录。Workers 运行在 Cloudflare 的全球网络上，因此请求可能在包括美国在内的多个国家或地区处理，例如在请求到达地点附近的数据中心，并按第 4 条的期限保留。",
+            "Cloudflare（Workers）：处理请求内容，以及第 1 条所述的 AI 对话、AI 使用次数、用户列表和使用记录。Workers 运行在 Cloudflare 的全球网络上，因此请求可能在包括美国在内的多个国家或地区处理，例如在请求到达地点附近的数据中心，并按第 4 条的期限保留。",
             "接收方及联系方式：Google LLC（https://support.google.com/policies?p=privpol_privts）、Cloudflare, Inc.（privacyquestions@cloudflare.com）。向境外传输的依据是韩国《个人信息保护法》第 28 条之 8 第 1 款第 3 项（履行合同所需的委托处理和保存）。",
             "如不希望内容发送至 Gemini，请不要使用 AI 功能。登录、存储和服务器处理是服务所必需的，如不希望进行这些处理，您可以停止使用并注销账号。",
           ],

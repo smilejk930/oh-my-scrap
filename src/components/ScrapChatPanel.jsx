@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   RotateCcw,
+  Trash2,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
@@ -22,13 +23,21 @@ import {
   formatAiQuotaErrorMessage,
 } from "../services/gemini";
 import { extractYoutubeVideoId } from "../services/scraper";
+import {
+  clearScrapChatHistory,
+  deleteScrapChatTurn,
+  fetchScrapChatTurns,
+} from "../services/chatHistory";
 import { trackEvent } from "../services/telemetry";
 import { getScrapChatChips } from "../utils/scrapChatPrompts";
 import {
-  getScrapChatMessages,
-  setScrapChatMessages,
   clearScrapChatSession,
+  getScrapChatSession,
+  mergeLatestTurns,
+  turnsToMessages,
+  updateScrapChatSession,
 } from "../utils/scrapChatSession";
+import { TOUR_SCRAP_ID } from "../utils/appTour";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
 import { hasMarkdownTable } from "../utils/markdown";
 import MarkdownContent from "./MarkdownContent";
@@ -45,24 +54,46 @@ const CHAT_BASIS_REASON_KEYS = {
   video_unavailable: "chat.basisVideoUnavailable",
   video_limit: "chat.basisVideoLimit",
 };
-let chatMessageSeq = 0;
+// 앱이 잠시 멈추거나 연결이 끊긴 동안 서버가 끝낸 답변을 찾아보는 간격
+const RECOVERY_DELAYS_MS = [1500, 5000, 10000];
 
-const createChatMessage = (prefix, payload) => {
-  chatMessageSeq += 1;
-  return {
-    id: `${prefix}-${Date.now()}-${chatMessageSeq}`,
-    createdAt: Date.now(),
-    ...payload,
-  };
+const createChatMessage = (suffix, payload) => ({
+  id: `${payload.turnId}-${suffix}`,
+  createdAt: Date.now(),
+  ...payload,
+});
+
+const getNoteSnippet = (msg) => {
+  const snippet = typeof msg?.noteSnippet === "string" ? msg.noteSnippet.trim() : "";
+  const answer = typeof msg?.text === "string" ? msg.text.trim() : "";
+  return hasMarkdownTable(answer) && !hasMarkdownTable(snippet) ? answer : snippet || answer;
+};
+
+/** 응답을 받지 못했지만 서버에는 저장됐을 수 있는 답변을 찾습니다. 없으면 null입니다. */
+const recoverTurn = async (scrapId, turnId) => {
+  for (const delay of RECOVERY_DELAYS_MS) {
+    if (navigator.onLine === false) return null;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const page = await fetchScrapChatTurns(scrapId).catch(() => null);
+    const turn = page?.turns.find((item) => item.id === turnId);
+    if (turn) return turn;
+  }
+  return null;
 };
 
 const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = false, onRevealed }) => {
   const { aiQuota, preferredLanguage, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { saveUserNote } = useScraps();
-  const { toast } = useFeedback();
-  const { t } = useTranslation();
+  const { toast, confirm } = useFeedback();
+  const { t, language } = useTranslation();
 
-  const [messages, setMessages] = useState(() => getScrapChatMessages(scrap?.id));
+  const scrapId = scrap?.id;
+  const [{ messages, nextBefore }, setSession] = useState(() => getScrapChatSession(scrapId));
+  // "latest" | "earlier" | null
+  const [loadError, setLoadError] = useState(null);
+  const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const messagesRef = useRef(null);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -106,15 +137,65 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
   const chips = useMemo(() => getScrapChatChips(scrap, t), [scrap, t]);
   const hasDynamicChips = Boolean(chips[0]?.isDynamic);
 
-  const appendMessageForScrap = useCallback((targetScrapId, newMsg) => {
-    if (!targetScrapId) return;
-    const current = getScrapChatMessages(targetScrapId);
-    const next = [...current, newMsg];
-    setScrapChatMessages(targetScrapId, next);
-    if (isMountedRef.current) {
-      setMessages(next);
-    }
+  /** change: 현재 대화 사본을 받아 바꿀 값을 반환합니다. 화면이 닫힌 뒤에도 사본은 갱신합니다. */
+  const updateSession = useCallback((targetScrapId, change) => {
+    const next = updateScrapChatSession(targetScrapId, change(getScrapChatSession(targetScrapId)));
+    if (isMountedRef.current) setSession(next);
   }, []);
+
+  const appendMessageForScrap = useCallback(
+    (targetScrapId, newMsg) => {
+      updateSession(targetScrapId, (session) => ({ messages: [...session.messages, newMsg] }));
+    },
+    [updateSession]
+  );
+
+  const loadLatest = useCallback(async () => {
+    if (!scrapId || scrapId === TOUR_SCRAP_ID) return;
+    const requestedAt = Date.now();
+    try {
+      const page = await fetchScrapChatTurns(scrapId);
+      updateSession(scrapId, (session) => ({
+        messages: mergeLatestTurns(session.messages, page.turns, requestedAt),
+        nextBefore: page.nextBefore,
+      }));
+      if (!isMountedRef.current) return;
+      setLoadError(null);
+      // 페이지는 움직이지 않고 대화 상자 안에서만 최근 대화로 이동합니다.
+      requestAnimationFrame(() => {
+        if (messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+      });
+    } catch {
+      if (isMountedRef.current) setLoadError("latest");
+    }
+  }, [scrapId, updateSession]);
+
+  useEffect(() => {
+    void Promise.resolve().then(loadLatest);
+  }, [loadLatest]);
+
+  const loadEarlier = async () => {
+    if (!nextBefore || isLoadingEarlier) return;
+    setIsLoadingEarlier(true);
+    const box = messagesRef.current;
+    const distanceFromBottom = box ? box.scrollHeight - box.scrollTop : 0;
+    try {
+      const page = await fetchScrapChatTurns(scrapId, nextBefore);
+      updateSession(scrapId, (session) => ({
+        messages: [...turnsToMessages(page.turns), ...session.messages],
+        nextBefore: page.nextBefore,
+      }));
+      setLoadError(null);
+      // 보고 있던 대화가 밀려나지 않게 합니다.
+      requestAnimationFrame(() => {
+        if (box) box.scrollTop = box.scrollHeight - distanceFromBottom;
+      });
+    } catch {
+      setLoadError("earlier");
+    } finally {
+      setIsLoadingEarlier(false);
+    }
+  };
 
   const scrollToLatest = useCallback(() => {
     requestAnimationFrame(() => {
@@ -128,6 +209,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
       if (!clean || isLoading || isDisabled || !scrap?.id) return;
 
       const targetScrapId = scrap.id;
+      const turnId = crypto.randomUUID();
       const history = messages
         .filter(
           (m) =>
@@ -146,7 +228,8 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
         setIsCollapsed(false);
       }
 
-      const userMsg = createChatMessage("u", {
+      const userMsg = createChatMessage("q", {
+        turnId,
         role: "user",
         text: clean,
       });
@@ -162,6 +245,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
           actionChipId,
           history,
           watchVideo: isVideoChat,
+          turnId,
           language: preferredLanguage,
         });
 
@@ -170,23 +254,40 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
         }
 
         const assistantMsg = createChatMessage("a", {
+          turnId,
+          saved: res.saved,
           role: "assistant",
           text: res.answer,
           noteSnippet: res.noteSnippet,
           basis: res.basis,
           basisReason: res.basisReason,
           followUps: Array.isArray(res.followUpSuggestions) ? res.followUpSuggestions : [],
-          savedToNote: false,
         });
 
-        appendMessageForScrap(targetScrapId, assistantMsg);
+        updateSession(targetScrapId, (session) => ({
+          messages: [
+            ...session.messages.map((m) => (m.turnId === turnId ? { ...m, saved: res.saved } : m)),
+            assistantMsg,
+          ],
+        }));
       } catch (error) {
         syncAiQuotaAfterError(error);
+        const recovered = error?.status ? null : await recoverTurn(targetScrapId, turnId);
+        if (recovered) {
+          updateSession(targetScrapId, (session) => ({
+            messages: [
+              ...session.messages.filter((m) => m.turnId !== turnId),
+              ...turnsToMessages([recovered]),
+            ],
+          }));
+          return;
+        }
         const errorText = isAiQuotaError(error)
           ? formatAiQuotaErrorMessage(error, preferredLanguage)
           : error?.message || t("chat.sendError");
 
         const errorMsg = createChatMessage("e", {
+          turnId,
           role: "assistant",
           error: errorText,
         });
@@ -206,6 +307,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
       isVideoChat,
       isCollapsed,
       appendMessageForScrap,
+      updateSession,
       scrollToLatest,
       preferredLanguage,
       updateAiQuota,
@@ -215,14 +317,9 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
   );
 
   const handleSaveToNote = async (msg) => {
-    if (!msg || msg.savedToNote || savingMessageId || !scrap?.id) return;
+    if (!msg || savingMessageId || !scrap?.id) return;
     const targetScrapId = scrap.id;
-    const rawSnippet = typeof msg.noteSnippet === "string" ? msg.noteSnippet.trim() : "";
-    const rawAnswer = typeof msg.text === "string" ? msg.text.trim() : "";
-    const snippet =
-      hasMarkdownTable(rawAnswer) && !hasMarkdownTable(rawSnippet)
-        ? rawAnswer
-        : rawSnippet || rawAnswer;
+    const snippet = getNoteSnippet(msg);
     if (!snippet) return;
 
     const existing = (scrap.userNote || "").trim();
@@ -237,13 +334,6 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
     setSavingMessageId(msg.id);
     try {
       await saveUserNote(targetScrapId, merged);
-      const next = getScrapChatMessages(targetScrapId).map((m) =>
-        m.id === msg.id ? { ...m, savedToNote: true } : m
-      );
-      setScrapChatMessages(targetScrapId, next);
-      if (isMountedRef.current) {
-        setMessages(next);
-      }
       toast.success(t("chat.savedToNoteToast"));
       trackEvent("chat_saved_to_note", { subKey: scrap.contentType || "general" });
     } catch (error) {
@@ -267,10 +357,44 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
     }
   };
 
-  const handleClearSession = () => {
-    clearScrapChatSession(scrap?.id);
-    setMessages([]);
+  const runDelete = async (confirmKey, request, applyLocally) => {
+    const ok = await confirm({
+      title: t(confirmKey),
+      message: t("chat.deleteWarning"),
+      confirmLabel: t("common.delete"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setIsDeleting(true);
+    try {
+      await request();
+      applyLocally();
+    } catch {
+      toast.error(t("chat.deleteError"));
+    } finally {
+      if (isMountedRef.current) setIsDeleting(false);
+    }
   };
+
+  const handleClearSession = () =>
+    runDelete(
+      "chat.clearConfirm",
+      () => clearScrapChatHistory(scrapId),
+      () => {
+        clearScrapChatSession(scrapId);
+        setSession(getScrapChatSession(scrapId));
+      }
+    );
+
+  const handleDeleteTurn = (msg) =>
+    runDelete(
+      "chat.deleteTurnConfirm",
+      () => deleteScrapChatTurn(scrapId, msg.turnId),
+      () =>
+        updateSession(scrapId, (session) => ({
+          messages: session.messages.filter((m) => m.turnId !== msg.turnId),
+        }))
+    );
 
   const handleFormSubmit = (e) => {
     e.preventDefault();
@@ -303,8 +427,8 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
             <button
               type="button"
               className="scrap-chat-icon-btn"
-              onClick={handleClearSession}
-              disabled={isLoading}
+              onClick={() => void handleClearSession()}
+              disabled={isLoading || isDeleting}
               title={t("chat.clearHistory")}
               aria-label={t("chat.clearHistory")}
             >
@@ -358,10 +482,37 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                 ))}
               </div>
 
+              {loadError === "latest" && (
+                <div className="scrap-chat-load-row">
+                  <span>{t("chat.loadError")}</span>
+                  <button type="button" className="scrap-chat-copy-btn" onClick={() => void loadLatest()}>
+                    {t("chat.loadRetry")}
+                  </button>
+                </div>
+              )}
+
               {(messages.length > 0 || isLoading) && (
-                <div className="scrap-chat-messages">
+                <div className="scrap-chat-messages" ref={messagesRef}>
+                  {nextBefore && (
+                    <div className="scrap-chat-load-row">
+                      {loadError === "earlier" && <span>{t("chat.loadError")}</span>}
+                      <button
+                        type="button"
+                        className="scrap-chat-copy-btn"
+                        onClick={() => void loadEarlier()}
+                        disabled={isLoadingEarlier}
+                      >
+                        {isLoadingEarlier && (
+                          <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                        )}
+                        <span>{t("chat.loadEarlier")}</span>
+                      </button>
+                    </div>
+                  )}
                   {messages.map((msg) => {
                     const isAssistantMarkdown = msg.role === "assistant" && !msg.error;
+                    const isInNote =
+                      isAssistantMarkdown && (scrap.userNote || "").includes(getNoteSnippet(msg));
                     const msgHasTable = isAssistantMarkdown && hasMarkdownTable(msg.text);
                     return (
                       <div key={msg.id} className={`scrap-chat-msg-row ${msg.role}`}>
@@ -384,9 +535,19 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                             <p className="scrap-chat-bubble-text">{msg.text}</p>
                           )}
 
-                          {isAssistantMarkdown && msg.basis && (
+                          {isAssistantMarkdown && (
                             <p className="scrap-chat-basis">
-                              {t(CHAT_BASIS_REASON_KEYS[msg.basisReason] || CHAT_BASIS_KEYS[msg.basis])}
+                              {[
+                                msg.basis &&
+                                  t(
+                                    CHAT_BASIS_REASON_KEYS[msg.basisReason] ||
+                                      CHAT_BASIS_KEYS[msg.basis]
+                                  ),
+                                new Date(msg.createdAt).toLocaleDateString(language),
+                                !msg.saved && t("chat.notSaved"),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </p>
                           )}
 
@@ -394,19 +555,19 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                             <div className="scrap-chat-bubble-actions">
                               <button
                                 type="button"
-                                className={`scrap-chat-save-btn ${msg.savedToNote ? "is-saved" : ""}`}
+                                className={`scrap-chat-save-btn ${isInNote ? "is-saved" : ""}`}
                                 onClick={() => void handleSaveToNote(msg)}
-                                disabled={msg.savedToNote || savingMessageId === msg.id}
+                                disabled={isInNote || savingMessageId === msg.id}
                               >
                                 {savingMessageId === msg.id ? (
                                   <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-                                ) : msg.savedToNote ? (
+                                ) : isInNote ? (
                                   <Check size={12} aria-hidden="true" />
                                 ) : (
                                   <BookmarkPlus size={12} aria-hidden="true" />
                                 )}
                                 <span>
-                                  {msg.savedToNote
+                                  {isInNote
                                     ? t("chat.savedToNoteBtn")
                                     : t("chat.saveToNoteBtn")}
                                 </span>
@@ -426,6 +587,16 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                                 content={msg.text}
                                 className="scrap-chat-copy-btn"
                               />
+
+                              <button
+                                type="button"
+                                className="scrap-chat-copy-btn"
+                                onClick={() => void handleDeleteTurn(msg)}
+                                disabled={isLoading || isDeleting}
+                              >
+                                <Trash2 size={11} aria-hidden="true" />
+                                <span>{t("common.delete")}</span>
+                              </button>
                             </div>
                           )}
 
@@ -491,7 +662,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
               </form>
               {!isVideoChat && <CreditNotice task="ask" />}
 
-              <p className="scrap-chat-disclaimer">{t(isVideoChat ? "chat.disclaimerVideo" : "chat.disclaimer")}</p>
+              <p className="scrap-chat-disclaimer">{t(isVideoChat ? "chat.disclaimerVideo" : "chat.disclaimer")} {t("chat.savedHint")}</p>
             </>
           )}
         </>

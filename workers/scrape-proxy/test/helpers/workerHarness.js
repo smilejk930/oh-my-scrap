@@ -303,6 +303,7 @@ export const createHarness = (envOverrides = {}) => {
   };
   env.QUOTA_GUARD = new FakeNamespace(workerModule.QuotaGuard, () => env);
   env.SCRAP_INGEST = new FakeNamespace(workerModule.ScrapIngest, () => env);
+  env.CHAT_HISTORY = new FakeNamespace(workerModule.ChatHistory, () => env);
   if (env.GEMINI_RELAY) env.GEMINI_RELAY = new FakeNamespace(workerModule.GeminiRelay, () => env);
 
   const harness = {

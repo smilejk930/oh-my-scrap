@@ -28,6 +28,14 @@ import {
   parseRobotsTxt,
   validateBlockedDomainsInput,
 } from "./compliance.js";
+import {
+  ChatHistory,
+  getChatHistoryStub,
+  isChatScrapId,
+  isChatTurnId,
+  requestChatHistory,
+  saveChatTurn,
+} from "./chatHistory.js";
 import { checkTermsConsent, forgetConsent } from "./consent.js";
 import {
   addAiReport,
@@ -789,6 +797,8 @@ const fetchYoutubeMetadataInternal = async (videoId, env) => {
 /**
  * Gemini API 미지원 엣지 PoP(예: HKG 등) 우회용 미국 리전 SQLite Durable Object 릴레이
  */
+export { ChatHistory };
+
 export class GeminiRelay extends DurableObject {
   async fetch(request) {
     if (request.method !== "POST") {
@@ -2526,6 +2536,10 @@ const wipeUserQuota = async (env, { uid, googleId }) => {
     runStep("scrap_ingest", () => ({
       stub: env.SCRAP_INGEST.get(env.SCRAP_INGEST.idFromName(`ingest:${uid}`)),
       url: "https://scrap-ingest.internal/wipe",
+    })),
+    runStep("chat_history", () => ({
+      stub: getChatHistoryStub(env, uid),
+      url: "https://chat-history.internal/wipe",
     })),
   ]);
   return results.every(Boolean);
@@ -4353,8 +4367,20 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
       ],
       { isAdmin }
     );
+    // 기록이 남는다고 안내하는 화면(turnId를 보내는 버전)의 대화만 저장합니다.
+    const turnId = isChatTurnId(body.turnId) && isChatScrapId(rawScrap.id) ? body.turnId : null;
+    const saved = turnId
+      ? await saveChatTurn(env, authResult?.uid, {
+          id: turnId,
+          scrapId: rawScrap.id,
+          question: cleanMessage,
+          ...result,
+          basis,
+          basisReason,
+        })
+      : null;
     return jsonResponse(
-      { ...result, basis, ...(basisReason ? { basisReason } : {}), ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
+      { ...result, basis, ...(saved !== null ? { saved } : {}), ...(basisReason ? { basisReason } : {}), ...(quotaResult.quota ? { quota: quotaResult.quota } : {}) },
       200,
       responseHeaders
     );
@@ -7271,7 +7297,27 @@ export default {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      return handleScrapChat(request, env, corsHeaders, authResult, ctx, receivedAt);
+      const work = handleScrapChat(request, env, corsHeaders, authResult, ctx, receivedAt);
+      // 답변을 기다리던 앱이 종료돼도 생성과 저장을 마저 합니다(연결이 끊긴 뒤 최대 30초).
+      ctx.waitUntil(work.catch(() => {}));
+      return work;
+    }
+
+    if (reqUrl.pathname === "/scrap-chat/history") {
+      if (request.method !== "GET" && request.method !== "DELETE") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+      }
+      try {
+        const { status, body } = await requestChatHistory(
+          env,
+          authResult.uid,
+          request.method,
+          reqUrl.searchParams
+        );
+        return jsonResponse(body, status, corsHeaders);
+      } catch {
+        return jsonResponse({ error: "Chat history is unavailable. Please try again." }, 503, corsHeaders);
+      }
     }
 
     if (reqUrl.pathname === "/pro-notify") {

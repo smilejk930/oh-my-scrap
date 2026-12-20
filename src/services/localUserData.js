@@ -15,7 +15,13 @@ const TAB_HAS_USER_KEY = "oms_tab_has_user";
 export const SCRAP_SYNC_STORAGE_PREFIX = "oms_scrap_sync_v1:";
 export const APP_OPENED_STORAGE_PREFIX = "oms_last_app_opened_day:";
 
-const USER_LOCAL_PREFIXES = [SCRAP_SYNC_STORAGE_PREFIX, APP_OPENED_STORAGE_PREFIX];
+export const CHAT_DELETE_STORAGE_PREFIX = "oms_chat_delete_pending:";
+
+const USER_LOCAL_PREFIXES = [
+  SCRAP_SYNC_STORAGE_PREFIX,
+  APP_OPENED_STORAGE_PREFIX,
+  CHAT_DELETE_STORAGE_PREFIX,
+];
 // Firestore SDK는 탭 간 동기화에 `firestore_mutations_*_<uid>` 같은 키를 씁니다.
 const SDK_LOCAL_PREFIX = "firestore_";
 const USER_SESSION_KEYS = [

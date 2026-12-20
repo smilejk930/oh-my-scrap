@@ -40,6 +40,7 @@ Oh My Scrap is an **AI-powered personal archiving tool** designed to help you ca
 ### 5. Deep Scrap AI Chat
 - **In-Context Q&A**: Ask follow-up questions directly inside any scrap's detail pane, answered from the original page itself (or the summary when the page can't be read).
 - **Personalized & Domain Action Chips**: Trigger AI-suggested prompts or domain-tailored 1-click action chips (e.g., recipe scaling and substitutions, architecture takeaways, product comparisons).
+- **Saved Conversations**: Questions and answers are kept with each scrap across devices until you delete them.
 - **1-Click Save to Note**: Append compact AI insights directly into your personal note.
 
 ### 6. Topic Spaces & AI Auto-Classification

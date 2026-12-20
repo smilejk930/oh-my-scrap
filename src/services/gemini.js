@@ -306,6 +306,7 @@ export const chatWithScrap = async ({
   actionChipId = null,
   history = [],
   watchVideo = false,
+  turnId,
   language = "en",
 } = {}) => {
   const normalizedLang = normalizeLanguage(language);
@@ -357,6 +358,7 @@ export const chatWithScrap = async ({
         ...(actionChipId ? { actionChipId } : {}),
         history: sanitizedHistory,
         ...(watchVideo ? { watchVideo, longVideo: true } : {}),
+        turnId,
         language: normalizedLang,
       }),
     },
@@ -391,9 +393,21 @@ export const chatWithScrap = async ({
       ? data.followUpSuggestions
       : [],
     basis: ["source", "video", "summary"].includes(data.basis) ? data.basis : null,
+    saved: data.saved === true,
     basisReason: typeof data.basisReason === "string" ? data.basisReason : null,
     quota: data.quota || null,
   };
+};
+
+/** 저장된 스크랩 대화를 조회하거나 삭제합니다 (GET·DELETE /scrap-chat/history). */
+export const requestChatHistory = async (method, params) => {
+  const response = await fetchWithTimeout(
+    `${getProxyBaseUrl()}/scrap-chat/history?${new URLSearchParams(params)}`,
+    { method, headers: await getAuthHeaders() },
+    INGEST_TIMEOUT_MS
+  );
+  if (!response.ok) throw createWorkerError(response.status, null, `HTTP ${response.status}`);
+  return response.json();
 };
 
 /**

@@ -8157,6 +8157,16 @@ input:focus {
   background: var(--primary-hover);
 }
 
+.scrap-chat-load-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .scrap-chat-basis,
 .scrap-chat-disclaimer {
   margin: 0;
