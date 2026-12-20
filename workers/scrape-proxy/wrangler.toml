@@ -17,6 +17,11 @@ head_sampling_rate = 1
 ALLOWED_ORIGINS = "https://ohmyscrap.app,https://app.ohmyscrap.app,http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173"
 # Firebase 프로젝트 ID (ID 토큰의 aud/iss 검증에 사용)
 FIREBASE_PROJECT_ID = "oh-my-scrap"
+# 이 값보다 낮은 versionCode의 Android 앱에는 업데이트 안내만 표시합니다. 0이면 끕니다.
+# 새 버전을 사용자가 설치할 수 있게 된 뒤에만 올리세요. 먼저 올리면 업데이트할 앱이 없는 채로 막힙니다.
+MIN_ANDROID_VERSION_CODE = "0"
+# 업데이트 버튼이 여는 주소. Play에 등록되기 전에 최소 버전을 올린다면 테스터용 설치 주소로 바꿔야 합니다.
+ANDROID_UPDATE_URL = "https://play.google.com/store/apps/details?id=app.ohmyscrap"
 # robots.txt 정책 캐시 유지 시간(초, 기본 1시간)
 ROBOTS_CACHE_TTL_SECONDS = "3600"
 # 쉼표(,)로 구분된 수집 차단(Opt-Out) 도메인 목록 (예: "example.com,news.example.co.kr")

@@ -6,6 +6,7 @@ import { SpaceProvider } from "./context/SpaceContext";
 import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
+import AppTutorial from "./components/AppTutorial";
 import UsageGuideModal from "./components/UsageGuideModal";
 import ProfileModal from "./components/ProfileModal";
 import AdminPage from "./components/AdminPage";
@@ -13,6 +14,7 @@ import PublicSpacePage from "./components/PublicSpacePage";
 import CloneSpaceModal from "./components/CloneSpaceModal";
 import LoginOnboardingPreview from "./components/LoginOnboardingPreview";
 import ConsentGate, { ConsentChecking } from "./components/ConsentGate";
+import UpdateGate from "./components/UpdateGate";
 import { LegalPage, LegalModal } from "./components/LegalModal";
 import UserAvatar from "./components/UserAvatar";
 import { extractSharePayload } from "./services/scraper";
@@ -25,10 +27,21 @@ import { useScrollTopOnChange } from "./utils/useScrollTopOnChange";
 import { isNativePlatform } from "./utils/externalLink";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
+const TUTORIAL_SEEN_KEY = "oms_app_tutorial_seen";
 const SHARE_META_STORAGE_KEY = "oms_pending_share_meta";
 const SHARE_IMAGE_FLAG_KEY = "oms_pending_share_image";
 const SHARE_CACHE_NAME = "oms-share-target-v1";
 const SHARED_IMAGE_CACHE_PATH = "/__oms_shared_image__";
+
+// 앱에서만 첫 사용 튜토리얼을 자동으로 보여줍니다. 웹은 로그인 전 화면에서 같은 내용을 안내합니다.
+const shouldShowTutorial = () => {
+  if (!isNativePlatform()) return false;
+  try {
+    return window.localStorage.getItem(TUTORIAL_SEEN_KEY) === null;
+  } catch {
+    return false;
+  }
+};
 
 const getLegalRouteFromPath = () => {
   if (typeof window === "undefined") return null;
@@ -146,6 +159,7 @@ const MainApp = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [isFirstTutorial, setIsFirstTutorial] = useState(shouldShowTutorial);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [legalRoute, setLegalRoute] = useState(() => getLegalRouteFromPath());
   const [publicShareId, setPublicShareId] = useState(() => getPublicShareIdFromPath());
@@ -156,6 +170,7 @@ const MainApp = () => {
   const [selectedScrapId, setSelectedScrapId] = useState(null);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const mainContentRef = useRef(null);
+  const [requiredUpdateUrl, setRequiredUpdateUrl] = useState("");
 
   const [shareInit] = useState(() => getInitialPendingShare());
   const [pendingShareUrl, setPendingShareUrl] = useState(shareInit.url);
@@ -397,6 +412,22 @@ const MainApp = () => {
     };
   }, []);
 
+  // 앱: 서버가 지원을 끝낸 버전이면 업데이트 안내를 표시합니다.
+  useEffect(() => {
+    if (!isNativePlatform()) return undefined;
+    let cancelled = false;
+    let unsubscribe = () => {};
+    import("./native/appUpdate")
+      .then(({ subscribeRequiredUpdate }) => {
+        if (!cancelled) unsubscribe = subscribeRequiredUpdate(setRequiredUpdateUrl);
+      })
+      .catch((error) => console.error("Failed to initialize the version check:", error));
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
   const handleInstallPwa = useCallback(async () => {
     if (!deferredPrompt) return;
     deferredPrompt.prompt();
@@ -422,6 +453,16 @@ const MainApp = () => {
     clearPendingShare();
   }, [clearPendingShare]);
 
+  const handleCloseTutorial = useCallback(() => {
+    setIsGuideOpen(false);
+    setIsFirstTutorial(false);
+    try {
+      window.localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
+
   const handleScrollToTop = useCallback(() => {
     const prefersReducedMotion =
       typeof window !== "undefined" &&
@@ -436,12 +477,24 @@ const MainApp = () => {
 
   // 페이지가 바뀌면 이전 페이지의 스크롤 위치를 물려받지 않게 합니다.
   useScrollTopOnChange(
-    (legalRoute && `legal:${legalRoute}`) ||
+    (requiredUpdateUrl && "update") ||
+      (legalRoute && `legal:${legalRoute}`) ||
       (publicShareId && `share:${publicShareId}`) ||
       (!user && "login") ||
       (consentStatus !== "accepted" && "consent") ||
       (isAdminRoute ? "admin" : "app")
   );
+
+  if (requiredUpdateUrl) {
+    return (
+      <UpdateGate
+        onUpdate={async () => {
+          const { openUpdatePage } = await import("./native/appUpdate");
+          openUpdatePage(requiredUpdateUrl);
+        }}
+      />
+    );
+  }
 
   // Public Legal Pages (/terms, /privacy) accessible before login
   if (legalRoute) {
@@ -695,7 +748,17 @@ const MainApp = () => {
 
       {/* Usage Guide Modal */}
       <AnimatePresence>
-        {isGuideOpen && <UsageGuideModal onClose={() => setIsGuideOpen(false)} />}
+        {isGuideOpen && !isNativePlatform() && (
+          <UsageGuideModal onClose={() => setIsGuideOpen(false)} />
+        )}
+      </AnimatePresence>
+
+      {/* App Tutorial: 공유·복제로 들어온 작업이 있으면 끝난 뒤에 보여줍니다. */}
+      <AnimatePresence>
+        {isNativePlatform() &&
+          (isGuideOpen || isFirstTutorial) &&
+          !effectiveDialogOpen &&
+          !pendingCloneShareId && <AppTutorial onClose={handleCloseTutorial} />}
       </AnimatePresence>
 
       {/* Profile Edit Modal */}

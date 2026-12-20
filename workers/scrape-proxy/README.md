@@ -39,7 +39,7 @@
    - Cloudflare 챌린지(`Just a moment...`)·봇 차단 페이지·`403`/`418`/`429`/`451` 업스트림 차단 응답이 감지되면 `502 Bad Gateway`를 반환하고, 동일 URL의 반복 봇 차단이 IP 평판을 악화시키지 않도록 `NEGATIVE_CACHE_TTL_SECONDS`(기본 600초, `60..3600`초 범위) 동안 원문 없는 센티널 엔트리(`X-Proxy-Negative: 1`)로 네거티브 캐싱합니다(캐시 히트 시 `X-Proxy-Cache: NEGATIVE-HIT`과 `502` JSON 반환).
 
 ## 엔드포인트 (`[src/index.js:default.fetch]`)
-- `GET /health`: 공개 상태 확인 (`{"status":"ok","service":"oh-my-scrap-proxy"}`)
+- `GET /health`: 공개 상태 확인과 앱 최소 버전 (`{"status":"ok","service":"oh-my-scrap-proxy","app":{"android":{"minVersionCode":0,"updateUrl":"..."}}}`). 값은 `[wrangler.toml:MIN_ANDROID_VERSION_CODE]`·`[wrangler.toml:ANDROID_UPDATE_URL]`에서 정하며, 최소 버전은 새 앱을 설치할 수 있게 된 뒤에만 올립니다.
 - `GET /?url=<encoded_target_url>` / `GET /youtube-transcript` / `GET /youtube-duration`: (인증 필요) 폐기된 엔드포인트로 `410 Gone` (`ENDPOINT_RETIRED`) 반환
 - `GET /quota`: (인증 필요) 현재 사용자의 AI 플랜·크레딧·영상 한도·작업별 차감량·초기화 시각(`resetAt`은 하루, `creditsResetAt`은 크레딧이 다시 늘어나는 시각)·Pro 알림 신청 여부·관리자 여부(`{ serviceMode, plan, dayKey, resetAt, creditsResetAt, limits, usage, remaining, creditCosts, proNotify, isAdmin }`) 반환
 - `PUT /pro-notify`: (인증 필요) `{ enabled }`로 Pro 출시 알림을 신청하거나 취소하고 `{ quota }`를 반환합니다. 신청 시각은 사용자 목록(`user_directory.pro_notify_at`)과 사용자 DO(`user_meta.pro_notify_at`)에 저장하며 탈퇴하면 함께 지웁니다. 새로 신청하면 `pro_notify_requested`를 기록하고, `GET /admin/metrics`의 `proInterest`가 한도에 도달한 사용자 중 신청한 비율을 계산합니다

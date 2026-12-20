@@ -16,7 +16,8 @@ URL 스크랩의 비동기 즉시 저장(중복 감지·공유 컨텍스트 보�
 - `[OnboardingScenes.jsx:OnboardingScenes]` — 저장 → 정리 → 질문 세 장면입니다. 로그인 전 화면과 사용법 창이 함께 사용하며, `[OnboardingSampleCard.jsx]`(5개 도메인 요약 예시·체크리스트 체험)와 `[OnboardingAskSample.jsx]`(출처가 붙은 답변 예시)로 구성됩니다.
 - `[FirstSaveWelcome.jsx:FirstSaveWelcome]` — 저장한 스크랩이 없을 때의 첫 화면(`{ onAddClick }`)입니다. 링크 붙여넣기와 예시 체험을 제공합니다.
 - `[FirstAskPrompt.jsx:FirstAskPrompt]` — 첫 스크랩의 요약이 끝나면 질문을 한 번 제안합니다(`{ scraps, onAsk }`).
-- `[UsageGuideModal.jsx:UsageGuideModal]` — 도구 메뉴의 "사용법"에서 세 장면을 다시 보여주는 모달입니다.
+- `[AppTutorial.jsx:AppTutorial]` — 앱 전용 튜토리얼(`{ onClose }`)입니다. 공유로 저장 → 정리 → 질문을 한 단계씩 보여줍니다. 로그인·동의 후 처음 한 번 자동으로 나오고, 도구 메뉴의 "사용법"에서 다시 볼 수 있습니다. `Escape`(뒤로가기)는 이전 단계로 가고 첫 단계에서는 닫습니다.
+- `[UsageGuideModal.jsx:UsageGuideModal]` — 웹의 도구 메뉴 "사용법"에서 세 장면을 다시 보여주는 모달입니다.
 - `[AiReportButton.jsx:AiReportButton]` — 요약·스크랩 대화·보관함 질문·공간 인사이트의 AI 결과를 운영자에게 신고하는 버튼과 창(`{ surface, content, className, iconSize }`)입니다. 동의를 마친 로그인 사용자에게만 보이며, 결과가 바뀌는 자리에서는 `key`를 지정해야 "신고됨" 상태가 초기화됩니다. AI 결과를 보여주는 화면을 새로 만들면 함께 넣습니다(Google Play AI 생성 콘텐츠 정책).
 - `[AdminAiReports.jsx:AdminAiReports]` — 관리자 콘솔의 "AI 신고" 탭입니다. 최근 100건을 보여주고 "처리 완료"를 누르면 서버에서 삭제합니다.
 - `[AskArchiveModal.jsx:AskArchiveModal]` — 보관함 전체 또는 특정 공간에 자연어 질문을 던지고 `[MarkdownContent.jsx]` 기반 마크다운·표 답변, 출처 스크랩 카드, 후속 질문, 일일 잔여 쿼터 배지, AI 면책 문구를 표시하는 AI Q&A 모달(`{ onClose, initialQuestion, initialSpaceId }`)입니다. 출처 스크랩 클릭 시 모달을 닫지 않고 `[ScrapDetailOverlay.jsx]`로 상세 보기를 열어 AI 대화·토큰 소비 결과를 보존합니다.
@@ -27,6 +28,7 @@ URL 스크랩의 비동기 즉시 저장(중복 감지·공유 컨텍스트 보�
 - `[AiCredits.jsx:AiPausedBanner]` / `[AiCredits.jsx:AiPausedNote]` — `aiQuota.aiPaused`일 때 AI가 멈춘 이유와 재개 시각을 알리는 홈 공지와 프로필 안내입니다. 공지를 닫으면 `localStorage`(`oms_ai_paused_dismissed`)에 재개 시각을 저장해 그달에는 다시 띄우지 않습니다.
 - `[AiCredits.jsx:CreditPill]` / `[AiCredits.jsx:CreditNotice]` / `[AiCredits.jsx:ProNotifyButton]` — 남은 크레딧 배지, 실행 전 차감량 안내(`{ task, costKey, savesLink }`, 길이를 모르는 영상은 `task="video"`), Pro 출시 알림 신청·취소 버튼입니다. 크레딧이 부족하면 안내가 충전 시각과 알림 신청으로 바뀝니다.
 - `[ConsentGate.jsx:ConsentGate]` — 현재 약관에 동의하지 않은 로그인 사용자에게 앱 대신 표시하는 화면(`{ pendingAction }`: `"share"` | `"clone"` | `""`)입니다. 만 18세 이상, 이용약관, 개인정보처리방침을 모두 선택해야 진행됩니다. 신규 사용자에게는 가입 화면으로 표시되며 "가입 취소"를 누르면 로그인하면서 만들어진 계정도 삭제합니다. 기존 사용자는 로그아웃하거나 `ProfileModal`(`initialShowDelete`)로 탈퇴할 수 있습니다.
+- `[UpdateGate.jsx:UpdateGate]` — 지원이 끝난 버전의 앱에서 앱 대신 표시하는 업데이트 안내 화면(`{ onUpdate }`)입니다.
 - `[ConsentGate.jsx:ConsentChecking]` — 동의 여부를 서버에서 확인하는 동안 표시하며, 5초가 지나면 다시 시도와 로그아웃을 제공합니다.
 - `[AdminPage.jsx:AdminPage]` — `/admin` 경로 전용 관리자 콘솔 페이지(`{ onBack }`)로 `ADMIN_EMAILS` 검증 실패 시 `403` 접근 제한 안내를 표시하고, 정책·한도 탭, 사용자 플랜 탭, 그리고 활성화 지표(Metrics) 탭(`fetchAdminMetrics`, `7/14/30/90/365/all` 6개 기간·`metricsReqIdRef` race 가드, RFC 4180 CSV/JSON 내보내기, 3종 건강 경보 배너, KPI 에러율·90일 부제, SVG 일/주 AI·에러 추이 및 WAU/MAU 차트, 주별/월별 `Any`/`Core` 코호트 리텐션 히트맵 및 주별 `W1`/`W4`/`W12` 가중 평균 칩, 기능 표 에러율 열, 작업별 완료 1건당 AI 토큰 사용량 표, 4테이블 `storageStats` 푸터)을 제공합니다.
 - `[LegalModal.jsx:LegalPage]` / `[LegalModal.jsx:LegalModal]` — 로그인 전 공개 경로(`/terms`, `/privacy`, `/bot`)용 독립 페이지(`LegalPage`)와 앱 내부 모달(`LegalModal`)로 4개 국어 이용약관·개인정보처리방침(Google Gemini AI 데이터 전송 및 원문 비보관 고지 포함)·수집 봇 정책(`OhMyScrapBot` `robots.txt` 예시 포함)을 렌더링합니다.

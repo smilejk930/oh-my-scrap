@@ -1295,3 +1295,25 @@ workerTest("AI reports: saved for admins only, handled, limited and wiped with t
   h.env.QUOTA_GUARD.record("metrics:global").db.exec("UPDATE ai_reports SET created_at = created_at - 91 * 86400000");
   assert.equal((await h.request("boss", "GET", "/admin/ai-reports")).body.total, 0);
 });
+
+// ---------- 앱 최소 버전
+
+workerTest("health: minimum app version is off by default", {}, async (h) => {
+  const { status, body } = await h.request("u1", "GET", "/health");
+  assert.equal(status, 200);
+  assert.equal(body.status, "ok");
+  assert.equal(body.app.android.minVersionCode, 0);
+  assert.match(body.app.android.updateUrl, /^https:\/\/play\.google\.com\//);
+});
+
+workerTest(
+  "health: minimum app version comes from the environment",
+  { MIN_ANDROID_VERSION_CODE: "8", ANDROID_UPDATE_URL: "https://example.com/app" },
+  async (h) => {
+    const { body } = await h.request("u1", "GET", "/health");
+    assert.deepEqual(body.app.android, {
+      minVersionCode: 8,
+      updateUrl: "https://example.com/app",
+    });
+  }
+);

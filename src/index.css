@@ -368,6 +368,10 @@ input:focus {
   max-width: 420px;
 }
 
+.update-card .login-tagline:lang(ko) {
+  word-break: keep-all;
+}
+
 .consent-title {
   font-size: 22px;
   font-weight: 600;
@@ -7286,6 +7290,146 @@ input:focus {
   margin: 2px 0 10px;
   font-size: 13.5px;
   line-height: 1.5;
+}
+
+/* App tutorial (first run in the native app) */
+.dialog-overlay.tutorial-overlay {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: calc(12px + var(--safe-top)) calc(20px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(20px + var(--safe-left));
+  gap: 16px;
+  background: var(--bg-color);
+  backdrop-filter: none;
+}
+
+.tutorial-top,
+.tutorial-body,
+.tutorial-actions {
+  width: 100%;
+  max-width: 480px;
+}
+
+.tutorial-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 13px;
+}
+
+.tutorial-count {
+  color: var(--text-secondary);
+}
+
+.tutorial-skip {
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tutorial-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.tutorial-body .onboarding-heading {
+  margin-bottom: 6px;
+  outline: none;
+}
+
+.tutorial-desc {
+  margin: 0 0 22px;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.tutorial-desc:lang(ko),
+.tutorial-share p:lang(ko) {
+  word-break: keep-all;
+}
+
+.tutorial-share {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-primary);
+}
+
+.tutorial-share p {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.tutorial-share-icon {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+}
+
+.onboarding-save-row .tutorial-share-icon svg {
+  color: var(--on-primary);
+}
+
+.tutorial-share-apps {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.tutorial-share-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  color: var(--text-subtle);
+}
+
+.tutorial-share-app.is-target {
+  height: auto;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tutorial-share-app img {
+  width: 48px;
+  height: 48px;
+  padding: 6px;
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.tutorial-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.tutorial-actions .btn {
+  min-height: 48px;
+}
+
+.tutorial-next {
+  flex: 1;
 }
 
 .onboarding-sample {

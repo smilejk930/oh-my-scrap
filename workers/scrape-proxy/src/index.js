@@ -6810,6 +6810,7 @@ const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
   return jsonResponse({ scrapId, status: "pending", queued: true }, 202, corsHeaders);
 };
 
+const DEFAULT_ANDROID_UPDATE_URL = "https://play.google.com/store/apps/details?id=app.ohmyscrap";
 const CONSENT_EXEMPT_PATHS = new Set(["/account/quota", "/account/deleted"]);
 
 export default {
@@ -6827,7 +6828,20 @@ export default {
 
     // 2. 공개 헬스체크 엔드포인트
     if (reqUrl.pathname === "/health" && request.method === "GET") {
-      return jsonResponse({ status: "ok", service: "oh-my-scrap-proxy" }, 200, corsHeaders);
+      return jsonResponse(
+        {
+          status: "ok",
+          service: "oh-my-scrap-proxy",
+          app: {
+            android: {
+              minVersionCode: Math.max(0, Number.parseInt(env.MIN_ANDROID_VERSION_CODE, 10) || 0),
+              updateUrl: env.ANDROID_UPDATE_URL || DEFAULT_ANDROID_UPDATE_URL,
+            },
+          },
+        },
+        200,
+        corsHeaders
+      );
     }
 
     // 3. 엄격한 Origin 검증 (Origin 누락 포함 비허용 출처 차단)
