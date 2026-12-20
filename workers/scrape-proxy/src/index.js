@@ -39,6 +39,14 @@ import {
   wipeUserAiReports,
 } from "./aiReports.js";
 import {
+  ensureWithdrawnUsageSchema,
+  hashGoogleAccount,
+  pruneWithdrawnUsage,
+  readWithdrawnUsage,
+  saveWithdrawnUsage,
+  WITHDRAWN_USAGE_INSTANCE,
+} from "./withdrawnUsage.js";
+import {
   APP_CHECK_HEADER,
   APP_CHECK_STATUS_HEADER,
   APP_CHECK_SUPPORT_CODES,
@@ -294,6 +302,7 @@ const verifyFirebaseIdToken = async (request, env) => {
   return {
     ok: true,
     uid: payload.sub,
+    googleId: String(payload?.firebase?.identities?.["google.com"]?.[0] || ""),
     email: userEmail || null,
     emailVerified,
   };
@@ -912,6 +921,8 @@ let policyCache = {
 };
 
 const directoryTouchCache = new Map();
+/** 탈퇴 전 사용량을 이미 확인한 사용자. 요청마다 DO를 다시 부르지 않기 위한 것이며 정본은 `user_meta.usage_restored`입니다. */
+const usageRestoredUids = new Set();
 
 const parsePositiveInt = (val, fallback, min = 0, max = 100000) => {
   const num = Number(val);
@@ -1295,6 +1306,14 @@ export class QuotaGuard extends DurableObject {
       transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
     });
     ensureAiReportsSchema(this.sql);
+    ensureWithdrawnUsageSchema(this.sql);
+    const hasUsageRestored = this.sql
+      .exec("PRAGMA table_info(user_meta)")
+      .toArray()
+      .some((col) => col.name === "usage_restored");
+    if (!hasUsageRestored) {
+      this.sql.exec("ALTER TABLE user_meta ADD COLUMN usage_restored INTEGER NOT NULL DEFAULT 0");
+    }
     ensureAppCheckSchema(this.sql);
   }
 
@@ -1416,6 +1435,7 @@ export class QuotaGuard extends DurableObject {
     this.sql.exec("DELETE FROM daily_usage WHERE day_key < ?", dayKey);
     this.sql.exec("DELETE FROM monthly_usage WHERE month_key < ?", monthKey);
     this.sql.exec("DELETE FROM rate_hits WHERE ts_ms < ?", now - 60000);
+    pruneWithdrawnUsage(this.sql, { dayKey, monthKey });
   }
 
   async scheduleUsageCleanup(now) {
@@ -1424,19 +1444,95 @@ export class QuotaGuard extends DurableObject {
     );
   }
 
-  // /wipe를 받은 사용자 인스턴스에서만 예약됩니다(전역 정책·지표·IP 인스턴스는 알람을 쓰지 않음).
+  // /wipe를 받은 사용자 인스턴스와 `withdrawn:global`에서만 예약됩니다(전역 정책·지표·IP 인스턴스는 알람을 쓰지 않음).
   async alarm() {
     const now = Date.now();
     this.deletePastUsage(now);
     const remaining = this.sql
       .exec(
         `SELECT (SELECT COUNT(*) FROM daily_usage) + (SELECT COUNT(*) FROM monthly_usage)
-              + (SELECT COUNT(*) FROM rate_hits) AS cnt`
+              + (SELECT COUNT(*) FROM rate_hits) + (SELECT COUNT(*) FROM withdrawn_usage) AS cnt`
       )
       .toArray();
     if (Number(remaining[0]?.cnt) > 0) {
       await this.scheduleUsageCleanup(now);
     }
+  }
+
+  async callWithdrawnUsage(method, body) {
+    const res = await getQuotaStub(this.env, WITHDRAWN_USAGE_INSTANCE).fetch(
+      "https://quota-guard.internal/withdrawn-usage",
+      {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(2000),
+      }
+    );
+    if (!res.ok) throw new Error(`Withdrawn usage failed: HTTP ${res.status}`);
+    return res.json();
+  }
+
+  /** 다시 가입할 때 이어받을 수 있도록 탈퇴하는 사용자의 당일·당월 사용량을 따로 남깁니다. */
+  async keepUsageForRejoin(accountHash, now) {
+    const { dayKey, monthKey } = getUtcDayInfo(now);
+    const periods = {};
+    const day = this.sql
+      .exec(
+        `SELECT credits_used AS credits, video_multimodal_count AS videos, refund_count AS refunds
+         FROM daily_usage WHERE day_key = ?`,
+        dayKey
+      )
+      .toArray()[0];
+    if (day) periods[dayKey] = day;
+    const month = this.readMonthlyUsage(monthKey);
+    if (month.credits > 0 || month.costMicros > 0) periods[monthKey] = month;
+    if (Object.keys(periods).length > 0) {
+      await this.callWithdrawnUsage("PUT", { accountHash, periods });
+    }
+  }
+
+  /** 같은 Google 계정이 탈퇴 전에 쓴 양을 한 번만 이어받습니다. 큰 값을 쓰므로 겹쳐 실행돼도 두 번 더해지지 않습니다. */
+  async restoreUsage(accountHash, now) {
+    const isRestored = this.sql
+      .exec("SELECT usage_restored FROM user_meta WHERE id = 1")
+      .toArray()[0]?.usage_restored;
+    if (Number(isRestored) > 0) return;
+
+    const { periods } = await this.callWithdrawnUsage("POST", { accountHash });
+    const { dayKey, monthKey } = getUtcDayInfo(now);
+    const day = periods[dayKey];
+    const month = periods[monthKey];
+    if (day) {
+      this.sql.exec(
+        `INSERT INTO daily_usage (day_key, credits_used, video_multimodal_count, refund_count, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(day_key) DO UPDATE SET
+           credits_used = MAX(credits_used, excluded.credits_used),
+           video_multimodal_count = MAX(video_multimodal_count, excluded.video_multimodal_count),
+           refund_count = MAX(refund_count, excluded.refund_count)`,
+        dayKey,
+        day.credits,
+        day.videos,
+        day.refunds,
+        now
+      );
+    }
+    if (month) {
+      this.sql.exec(
+        `INSERT INTO monthly_usage (month_key, credits_used, cost_micros) VALUES (?, ?, ?)
+         ON CONFLICT(month_key) DO UPDATE SET
+           credits_used = MAX(credits_used, excluded.credits_used),
+           cost_micros = MAX(cost_micros, excluded.cost_micros)`,
+        monthKey,
+        month.credits,
+        month.costMicros
+      );
+    }
+    this.sql.exec(
+      `INSERT INTO user_meta (id, usage_restored) VALUES (1, 1)
+       ON CONFLICT(id) DO UPDATE SET usage_restored = 1`
+    );
   }
 
   readPlan() {
@@ -2043,7 +2139,32 @@ export class QuotaGuard extends DurableObject {
       return jsonResponse({ ok: true }, 200);
     }
 
+    if (reqUrl.pathname === "/withdrawn-usage") {
+      const body = await request.json();
+      const dayInfo = getUtcDayInfo(now);
+      if (request.method === "PUT") {
+        if (!saveWithdrawnUsage(this.sql, body, dayInfo)) {
+          return jsonResponse({ error: "Invalid account hash" }, 400);
+        }
+        await this.scheduleUsageCleanup(now);
+        return jsonResponse({ ok: true }, 200);
+      }
+      return jsonResponse(
+        { periods: readWithdrawnUsage(this.sql, body.accountHash, dayInfo) },
+        200
+      );
+    }
+
+    if (reqUrl.pathname === "/restore-usage" && request.method === "POST") {
+      const { accountHash } = await request.json();
+      await this.restoreUsage(accountHash, now);
+      return jsonResponse({ ok: true }, 200);
+    }
+
     if (reqUrl.pathname === "/wipe" && request.method === "DELETE") {
+      // 먼저 옮겨 둡니다. 실패하면 탈퇴가 중단되고 다시 시도할 수 있습니다.
+      const accountHash = reqUrl.searchParams.get("accountHash");
+      if (accountHash) await this.keepUsageForRejoin(accountHash, now);
       // 플랜 행이 없으면 가장 낮은 등급인 free로 읽히므로 삭제해도 제한이 풀리지 않습니다.
       this.sql.exec("DELETE FROM user_meta");
       wipeAppCheckStatus(this.sql);
@@ -2156,6 +2277,30 @@ const checkIpRateLimit = async (request, env, policy, { bucketPrefix = "ip" } = 
     return await res.json();
   } catch {
     return { allowed: true };
+  }
+};
+
+/**
+ * 탈퇴했다가 같은 Google 계정으로 다시 가입한 사용자의 사용량을 이어받습니다.
+ * 실패해도 요청은 막지 않으며(링크 저장은 계속되어야 함) 다음 요청에서 다시 시도합니다.
+ */
+const restoreWithdrawnUsage = async (env, { uid, googleId }) => {
+  if (!env?.QUOTA_GUARD || !googleId || usageRestoredUids.has(uid)) return;
+  try {
+    const res = await getQuotaStub(env, `user:${uid}`).fetch(
+      "https://quota-guard.internal/restore-usage",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountHash: await hashGoogleAccount(googleId, env) }),
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (usageRestoredUids.size >= 500) usageRestoredUids.clear();
+    usageRestoredUids.add(uid);
+  } catch (err) {
+    logWorkerEvent("warn", "usage_restore_error", { message: err?.name || "Error" });
   }
 };
 
@@ -2327,7 +2472,7 @@ const resetUserDailyUsage = async (env, uid, policy) => {
  * 탈퇴 사용자의 서버 데이터를 정리합니다. 단계들은 서로 독립적이고 반복 호출해도 안전하며,
  * 일부가 실패해도 나머지를 모두 시도한 뒤 전체 성공 여부를 반환합니다.
  */
-const wipeUserQuota = async (env, uid) => {
+const wipeUserQuota = async (env, { uid, googleId }) => {
   directoryTouchCache.delete(uid);
   forgetConsent(uid);
   forgetAppCheckReports(uid);
@@ -2357,9 +2502,9 @@ const wipeUserQuota = async (env, uid) => {
   };
 
   const results = await Promise.all([
-    runStep("quota", () => ({
+    runStep("quota", async () => ({
       stub: getQuotaStub(env, `user:${uid}`),
-      url: "https://quota-guard.internal/wipe",
+      url: `https://quota-guard.internal/wipe?accountHash=${await hashGoogleAccount(googleId, env)}`,
     })),
     runStep("directory", () => ({
       stub: getQuotaStub(env, "policy:global"),
@@ -6952,6 +7097,9 @@ export default {
       if (rejected) return rejected;
     }
 
+    // 5.8. 크레딧을 읽거나 쓰기 전에 탈퇴 전 사용량을 이어받습니다.
+    if (!APP_CHECK_EXEMPT_PATHS.has(reqUrl.pathname)) await restoreWithdrawnUsage(env, authResult);
+
     if (reqUrl.pathname === "/quota") {
       if (request.method !== "GET") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
@@ -6979,7 +7127,7 @@ export default {
       if (request.method !== "DELETE") {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
-      if (!(await wipeUserQuota(env, authResult.uid))) {
+      if (!(await wipeUserQuota(env, authResult))) {
         return jsonResponse(
           {
             error: "Account data cleanup is incomplete. Please try again.",

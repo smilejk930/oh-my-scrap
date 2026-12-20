@@ -101,8 +101,107 @@ workerTest("quota: cleanup alarm deletes only past days and reschedules while re
   assert.equal(guard.record("user:u1").alarmAt, null);
 
   for (const [name, record] of guard.records) {
-    if (name !== "user:u1") assert.equal(record.alarmAt, null, `${name} must not use alarms`);
+    if (name !== "user:u1" && name !== "withdrawn:global") assert.equal(record.alarmAt, null, `${name} must not use alarms`);
   }
+});
+
+// ---------- 1.5. 탈퇴 후 재가입
+
+/** 모든 UID를 같은 Google 계정으로 만듭니다. 실제로도 재가입하면 UID만 바뀝니다. */
+const shareGoogleAccount = (h) => {
+  h.claims = () => ({ firebase: { identities: { "google.com": ["1234567890"] } } });
+};
+const remaining = async (h, uid) => (await h.request(uid, "GET", "/quota")).body.remaining.credits;
+
+workerTest(
+  "rejoin: same Google account keeps daily and monthly usage until each period ends",
+  { FREE_DAILY_CREDITS: "2", FREE_MONTHLY_CREDITS: "3" },
+  async (h) => {
+    shareGoogleAccount(h);
+    await analyze(h, "rejoin1a");
+    await analyze(h, "rejoin1a");
+    assert.equal((await h.request("rejoin1a", "DELETE", "/account/quota")).status, 200);
+
+    assert.equal(await remaining(h, "rejoin1b"), 0);
+    assert.equal((await analyze(h, "rejoin1b")).body.quotaType, "credits");
+    // 한 번도 쓰지 않고 다시 탈퇴해도 기록이 초기화되지 않습니다.
+    await h.request("rejoin1b", "DELETE", "/account/quota");
+    await h.request("rejoin1c", "DELETE", "/account/quota");
+
+    mock.timers.setTime(NOON + DAY);
+    assert.equal((await analyze(h, "rejoin1d")).status, 200);
+    assert.equal((await analyze(h, "rejoin1d")).body.quotaType, "monthly_credits");
+
+    mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+    assert.equal(await remaining(h, "rejoin1d"), 2);
+  }
+);
+
+workerTest("rejoin: the monthly cost cap carries over", { FREE_MONTHLY_COST_CENTS: "15" }, async (h) => {
+  shareGoogleAccount(h);
+  h.gemini = () =>
+    geminiJson(
+      { title: "t", tags: ["a"], fullSummary: "s" },
+      { usageMetadata: { promptTokenCount: 100_000, candidatesTokenCount: 0 } }
+    );
+  await analyze(h, "rejoin2a");
+  await h.request("rejoin2a", "DELETE", "/account/quota");
+  assert.equal((await analyze(h, "rejoin2b")).body.quotaType, "monthly_cost");
+});
+
+workerTest("rejoin: another Google account starts fresh, and usage is restored only once", { ADMIN_EMAILS: "rejoinboss@example.com" }, async (h) => {
+  await analyze(h, "rejoin3a");
+  await h.request("rejoin3a", "DELETE", "/account/quota");
+  assert.equal(await remaining(h, "rejoin3other"), 30);
+
+  h.claims = (uid) =>
+    uid === "rejoin3b" ? { firebase: { identities: { "google.com": ["google-rejoin3a"] } } } : {};
+  assert.equal(await remaining(h, "rejoin3b"), 29);
+  // 관리자가 초기화한 사용량은 다시 채워지지 않습니다.
+  await h.request("rejoinboss", "POST", "/admin/users/rejoin3b/reset-usage");
+  await h.env.QUOTA_GUARD.get("user:rejoin3b").fetch("https://quota-guard.internal/restore-usage", {
+    method: "POST",
+    body: JSON.stringify({ accountHash: "0".repeat(32) }),
+  });
+  assert.equal(await remaining(h, "rejoin3b"), 30);
+});
+
+workerTest("rejoin: kept usage has no raw IDs and is deleted by alarm", {}, async (h) => {
+  const guard = h.env.QUOTA_GUARD;
+  const rows = () => guard.rows("withdrawn:global", "SELECT * FROM withdrawn_usage ORDER BY period_key");
+  await h.request("rejoin4unused", "DELETE", "/account/quota");
+  assert.deepEqual(rows(), []);
+
+  await analyze(h, "rejoin4");
+  await h.request("rejoin4", "DELETE", "/account/quota");
+  assert.deepEqual(rows().map((r) => r.period_key), ["2026-11", "2026-11-10"]);
+  assert.ok(rows().every((r) => /^[0-9a-f]{32}$/.test(r.account_hash)));
+
+  mock.timers.setTime(guard.record("withdrawn:global").alarmAt);
+  await guard.runAlarm("withdrawn:global");
+  assert.deepEqual(rows().map((r) => r.period_key), ["2026-11"]);
+
+  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  await guard.runAlarm("withdrawn:global");
+  assert.deepEqual(rows(), []);
+  assert.equal(guard.record("withdrawn:global").alarmAt, null);
+});
+
+workerTest("rejoin: storage failure stops withdrawal but not other requests, then retries", {}, async (h) => {
+  shareGoogleAccount(h);
+  await analyze(h, "rejoin5a");
+  const fail = (name) => {
+    if (name === "withdrawn:global") throw new Error("down");
+  };
+  h.env.QUOTA_GUARD.intercept = fail;
+  assert.equal((await h.request("rejoin5a", "DELETE", "/account/quota")).status, 503);
+  h.env.QUOTA_GUARD.intercept = null;
+  assert.equal((await h.request("rejoin5a", "DELETE", "/account/quota")).status, 200);
+
+  h.env.QUOTA_GUARD.intercept = fail;
+  assert.equal(await remaining(h, "rejoin5b"), 30);
+  h.env.QUOTA_GUARD.intercept = null;
+  assert.equal(await remaining(h, "rejoin5b"), 29);
 });
 
 // ---------- 2. 탈퇴 정리 실패 노출
