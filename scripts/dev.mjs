@@ -586,7 +586,7 @@ async function main() {
   }
 
   const workerArgs = workerDep
-    ? [workerDep.binPath, 'dev', '--port', String(options.workerPort)]
+    ? [workerDep.binPath, 'dev', '--var', 'APP_CHECK_MODE:off', '--port', String(options.workerPort)]
     : []
   const workerEnv = {
     ...process.env,

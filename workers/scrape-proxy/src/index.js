@@ -6936,10 +6936,14 @@ const reportAppCheck = async (env, uid, entry) => {
 };
 
 /** 공식 웹·앱에서 온 요청인지 확인해 기록하고, `enforce`일 때만 거절 응답을 반환합니다. */
-const checkAppCheck = async (request, env, ctx, { uid, pathname, allowedOrigin, corsHeaders }) => {
+const checkAppCheck = async (request, env, ctx, { authResult, pathname, allowedOrigin, corsHeaders }) => {
   const mode = getAppCheckMode(env);
   if (mode === "off") return null;
+  const { uid } = authResult;
   const client = allowedOrigin === NATIVE_APP_ORIGIN ? "app" : "web";
+  // 관리자는 localhost와 테스트 앱에서도 써야 하므로 기록만 합니다.
+  const recordOnly =
+    mode === "monitor" || APP_CHECK_RECORD_ONLY_PATHS.has(pathname) || isAdminUser(authResult, env);
 
   const verify = async () => {
     const result = await verifyAppCheckToken(request.headers.get(APP_CHECK_HEADER), env);
@@ -6960,7 +6964,7 @@ const checkAppCheck = async (request, env, ctx, { uid, pathname, allowedOrigin, 
     }
   };
 
-  if (mode === "monitor" || APP_CHECK_RECORD_ONLY_PATHS.has(pathname)) {
+  if (recordOnly) {
     // 거절하지 않으므로 응답을 늦추지 않습니다.
     ctx.waitUntil(verify().then(({ entry }) => reportIfChanged(entry)));
     return null;
@@ -7089,7 +7093,7 @@ export default {
     // 5.7. 공식 웹·앱에서 온 요청인지 확인. 사용자별 기록이 남으므로 약관 동의를 확인한 뒤에 실행합니다.
     if (!APP_CHECK_EXEMPT_PATHS.has(reqUrl.pathname)) {
       const rejected = await checkAppCheck(request, env, ctx, {
-        uid: authResult.uid,
+        authResult,
         pathname: reqUrl.pathname,
         allowedOrigin,
         corsHeaders,

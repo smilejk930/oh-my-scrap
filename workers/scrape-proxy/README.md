@@ -84,7 +84,7 @@
 - `ALLOWED_ORIGINS`: 쉼표(`,`)로 구분된 허용 Origin 화이트리스트
 - `FIREBASE_PROJECT_ID`: Firebase Auth ID 토큰의 `aud`/`iss` 검증에 사용하는 프로젝트 ID (기본 `"oh-my-scrap"`)
 - `FIREBASE_PROJECT_NUMBER`: App Check 토큰의 `aud`/`iss` 검증에 사용하는 프로젝트 번호
-- `APP_CHECK_MODE`: `off` | `monitor`(집계만, 현재 값) | `enforce`(거절). 변수가 없으면 `off`, 알 수 없는 값은 `monitor`로 동작합니다.
+- `APP_CHECK_MODE`: `off` | `monitor`(집계만, 현재 값) | `enforce`(거절). 변수가 없으면 `off`, 알 수 없는 값은 `monitor`로 동작합니다. 로컬 서버(`npm run dev`, 루트의 `npm run dev:all`)는 항상 `off`로 실행합니다. `enforce`에서도 관리자(`ADMIN_EMAILS`)는 기록만 하고 거절하지 않습니다.
 - `ROBOTS_CACHE_TTL_SECONDS`: `robots.txt` 정책 Edge Cache 유지 시간(초, 기본 `3600`, `300..21600`)
 - `BLOCKED_DOMAINS`: 쉼표(`,`)로 구분된 기본 수집 차단(Opt-Out) 도메인 목록 (`QuotaGuard` `policy:global` 오버라이드 기본값)
 - `NEGATIVE_CACHE_TTL_SECONDS`: 봇 차단(`403`/`418`/`429`/`451`·인터스티셜) 단기 네거티브 캐시 유지 시간(초, 기본 `600`)

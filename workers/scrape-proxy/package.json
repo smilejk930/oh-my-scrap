@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --var APP_CHECK_MODE:off",
     "deploy": "wrangler deploy",
     "tail": "wrangler tail",
     "test": "node --test test/*.test.js"

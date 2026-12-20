@@ -1545,3 +1545,10 @@ workerTest("app check: nothing is recorded before the user agrees to the terms",
   const { body } = await h.request("boss", "GET", "/admin/users/new-user");
   assert.equal(body.appCheck.lastFailure, null);
 });
+
+workerTest("app check: enforce never blocks admins but still records the failure", { APP_CHECK_MODE: "enforce", ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  assert.equal((await analyzeWith(h, {}, "boss")).status, 200);
+  assert.equal((await analyzeWith(h, {}, "not-boss")).status, 403);
+  const { body } = await h.request("boss", "GET", "/admin/users/boss");
+  assert.equal(body.appCheck.lastFailure.supportCode, "AC-4");
+});
