@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 테스터용 빌드만 공유 목록과 홈 화면에서 구분되게 합니다. 좁은 화면에서 잘려도 보이도록 Test를 앞에 둡니다. -->
+<resources>
+    <string name="app_name">Test OhMyScrap</string>
+    <string name="title_activity_main">Test OhMyScrap</string>
+</resources>

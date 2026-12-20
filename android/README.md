@@ -37,4 +37,5 @@ npm run android:bundle   # android/app/build/outputs/bundle/release/app-release.
 - `ShareIntentPlugin.java`는 `ACTION_SEND`(텍스트·이미지 1장, 15MB 이하)를 받아 `src/native/shareIntent.js`로 전달합니다. `content://` 주소만 받고 이 앱의 파일 주소는 거부합니다.
 - `allowBackup="false"`로 로그인 정보가 Google 백업에 복사되지 않게 합니다.
 - Google 로그인 SDK는 `variables.gradle`의 `rgcfaIncludeGoogle = true`로 포함됩니다.
+- 테스터용(debug) 빌드는 `app/src/debug/res`에서 이름을 `Test OhMyScrap`, 아이콘 배경을 노란색으로 바꿔 웹앱(PWA)과 구분합니다. Google Play용(release) 빌드는 `OhMyScrap` 그대로입니다. 패키지 이름은 같으므로 두 빌드를 한 휴대폰에 함께 설치할 수는 없습니다.
 - `targetSdkVersion`을 올릴 때는 뒤로가기와 화면 여백을 실기기에서 다시 확인합니다.
