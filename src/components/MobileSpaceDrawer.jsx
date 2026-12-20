@@ -150,7 +150,7 @@ const MobileSpaceDrawer = ({
 
         <div className="mobile-drawer-divider" />
 
-        <div className="mobile-drawer-section-head">
+        <div className="mobile-drawer-section-head" data-tour="spaces">
           <span className="mobile-drawer-section-title">{t("space.railTitle")}</span>
 
           <div className="mobile-drawer-section-actions">
@@ -250,6 +250,7 @@ const MobileSpaceDrawer = ({
           <button
             type="button"
             className="mobile-drawer-ask-btn"
+            data-tour="ask"
             onClick={onOpenAskAi}
             title={t("list.askAiTitle")}
           >

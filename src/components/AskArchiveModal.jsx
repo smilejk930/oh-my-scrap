@@ -24,7 +24,12 @@ const nextAskMsgId = (prefix) => {
   return `${prefix}-${askMsgSeq}`;
 };
 
-const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all" }) => {
+const AskArchiveModal = ({
+  onClose,
+  initialQuestion = "",
+  initialSpaceId = "all",
+  initialMessages = [],
+}) => {
   const { scraps } = useScraps();
   const { spaces, spaceMap } = useSpaces();
   const { preferredLanguage, refreshAiQuota, updateAiQuota, syncAiQuotaAfterError } = useAuth();
@@ -37,7 +42,7 @@ const AskArchiveModal = ({ onClose, initialQuestion = "", initialSpaceId = "all"
     return "all";
   });
   const [input, setInput] = useState(initialQuestion);
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(initialMessages);
   const [loading, setLoading] = useState(false);
   const [previewState, setPreviewState] = useState(null);
   const messagesEndRef = useRef(null);

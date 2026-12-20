@@ -16,7 +16,7 @@ URL 스크랩의 비동기 즉시 저장(중복 감지·공유 컨텍스트 보�
 - `[OnboardingScenes.jsx:OnboardingScenes]` — 저장 → 정리 → 질문 세 장면입니다. 로그인 전 화면과 사용법 창이 함께 사용하며, `[OnboardingSampleCard.jsx]`(5개 도메인 요약 예시·체크리스트 체험)와 `[OnboardingAskSample.jsx]`(출처가 붙은 답변 예시)로 구성됩니다.
 - `[FirstSaveWelcome.jsx:FirstSaveWelcome]` — 저장한 스크랩이 없을 때의 첫 화면(`{ onAddClick }`)입니다. 링크 붙여넣기와 예시 체험을 제공합니다.
 - `[FirstAskPrompt.jsx:FirstAskPrompt]` — 첫 스크랩의 요약이 끝나면 질문을 한 번 제안합니다(`{ scraps, onAsk }`).
-- `[AppTutorial.jsx:AppTutorial]` — 앱 전용 튜토리얼(`{ onClose }`)입니다. 공유로 저장 → 정리 → 질문을 한 단계씩 보여줍니다. 로그인·동의 후 처음 한 번 자동으로 나오고, 도구 메뉴의 "사용법"에서 다시 볼 수 있습니다. `Escape`(뒤로가기)는 이전 단계로 가고 첫 단계에서는 닫습니다.
+- `[AppTour.jsx:AppTour]` — 앱 전용 튜토리얼(`{ step, onStepChange, onClose }`)입니다. 실제 화면에서 대상만 밝게 비추고 말풍선으로 설명합니다. 단계·화면·대상은 `[utils/appTour.js:TOUR_STEPS]`에 있으며 대상은 `data-tour` 속성이나 선택자로 찾습니다. 로그인·동의 후 처음 한 번 자동으로 나오고, 도구 메뉴의 "사용법"에서 다시 볼 수 있습니다. 비춘 곳이나 "다음"을 누르면 넘어가고, `Escape`(뒤로가기)는 이전 단계로 가며 첫 단계에서는 닫습니다. 진행 중에는 아래 화면이 눌리지 않습니다.
 - `[UsageGuideModal.jsx:UsageGuideModal]` — 웹의 도구 메뉴 "사용법"에서 세 장면을 다시 보여주는 모달입니다.
 - `[AiReportButton.jsx:AiReportButton]` — 요약·스크랩 대화·보관함 질문·공간 인사이트의 AI 결과를 운영자에게 신고하는 버튼과 창(`{ surface, content, className, iconSize }`)입니다. 동의를 마친 로그인 사용자에게만 보이며, 결과가 바뀌는 자리에서는 `key`를 지정해야 "신고됨" 상태가 초기화됩니다. AI 결과를 보여주는 화면을 새로 만들면 함께 넣습니다(Google Play AI 생성 콘텐츠 정책).
 - `[AdminAiReports.jsx:AdminAiReports]` — 관리자 콘솔의 "AI 신고" 탭입니다. 최근 100건을 보여주고 "처리 완료"를 누르면 서버에서 삭제합니다.

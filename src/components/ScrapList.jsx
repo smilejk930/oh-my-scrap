@@ -87,7 +87,7 @@ const MenuBarsIcon = () => (
 );
 
 const ScrapList = ({
-  viewMode,
+  viewMode: preferredViewMode,
   setViewMode,
   onAddClick,
   selectedScrapId,
@@ -97,7 +97,11 @@ const ScrapList = ({
   onOpenTools,
   onOpenProfile,
   onScrollToTop,
+  tour = null,
 }) => {
+  // 앱 튜토리얼 중에는 사용자의 상태를 바꾸지 않고, 단계에 맞는 화면과 예시만 덧씌웁니다.
+  const tourScene = tour?.scene;
+  const viewMode = tour ? "list" : preferredViewMode;
   const { user } = useAuth();
   const { scraps, loading } = useScraps();
   const { spaceMap, activeSpaceFilter, setActiveSpaceFilter } = useSpaces();
@@ -109,7 +113,8 @@ const ScrapList = ({
   const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'pinned'
   const [isAskOpen, setIsAskOpen] = useState(false);
   const [askInitialQuestion, setAskInitialQuestion] = useState("");
-  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isDrawerRequested, setIsMobileDrawerOpen] = useState(false);
+  const isMobileDrawerOpen = tour ? tourScene === "menu" : isDrawerRequested;
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [isTagBrowserOpen, setIsTagBrowserOpen] = useState(false);
   const [inPlacePreviewScrapId, setInPlacePreviewScrapId] = useState(null);
@@ -263,12 +268,12 @@ const ScrapList = ({
     };
   }, [isDesktop, loading]);
 
-  const selectedScrap = useMemo(
-    () => scraps.find((s) => s.id === selectedScrapId) || null,
-    [scraps, selectedScrapId]
-  );
+  const selectedScrap = useMemo(() => {
+    if (tour) return tour.scene === "detail" ? tour.scrap : null;
+    return scraps.find((s) => s.id === selectedScrapId) || null;
+  }, [tour, scraps, selectedScrapId]);
 
-  const effectiveDetailExpanded = Boolean(isDesktop && selectedScrap && isDetailExpanded);
+  const effectiveDetailExpanded = Boolean(isDesktop && !tour && selectedScrap && isDetailExpanded);
 
   const maxAllowedListWidth =
     splitContainerWidth > 0
@@ -440,6 +445,11 @@ const ScrapList = ({
 
     return matched.map((item) => item.scrap);
   }, [indexedScraps, parsedSearchQuery, selectedTag, statusFilter, filterDate]);
+
+  const displayedScraps = useMemo(
+    () => (tour ? [tour.scrap, ...filteredScraps] : filteredScraps),
+    [tour, filteredScraps]
+  );
 
   const filteredScrapsRef = useRef(filteredScraps);
 
@@ -1339,6 +1349,7 @@ const ScrapList = ({
                 <button
                   type="button"
                   className="desktop-ask-ai-btn"
+                  data-tour="ask"
                   onClick={() => {
                     setAskInitialQuestion(searchTerm);
                     setIsAskOpen(true);
@@ -1378,6 +1389,7 @@ const ScrapList = ({
                     type="button"
                     onClick={onAddClick}
                     className="desktop-add-btn"
+                    data-tour="add"
                     title={t("nav.addScrap")}
                   >
                     <Plus size={15} />
@@ -1459,7 +1471,7 @@ const ScrapList = ({
 
               {renderActiveFilterSummary()}
 
-              {filteredScraps.length === 0 ? (
+              {displayedScraps.length === 0 ? (
                 renderEmptyState()
               ) : (
                 <div
@@ -1469,7 +1481,7 @@ const ScrapList = ({
                       : `scrap-grid ${selectedScrap ? "split-active" : ""}`
                   }
                 >
-                  {filteredScraps.map((scrap) => (
+                  {displayedScraps.map((scrap) => (
                     <ScrapItem
                       key={scrap.id}
                       scrap={scrap}
@@ -1548,11 +1560,12 @@ const ScrapList = ({
         </AnimatePresence>
 
         <AnimatePresence>
-          {isAskOpen && (
+          {(isAskOpen || tourScene === "ask") && (
             <AskArchiveModal
               onClose={() => setIsAskOpen(false)}
-              initialQuestion={askInitialQuestion}
+              initialQuestion={tour ? "" : askInitialQuestion}
               initialSpaceId={activeSpaceFilter}
+              initialMessages={tour?.messages}
             />
           )}
         </AnimatePresence>
@@ -1741,7 +1754,7 @@ const ScrapList = ({
 
           {renderActiveFilterSummary()}
 
-          {filteredScraps.length === 0 ? (
+          {displayedScraps.length === 0 ? (
             renderEmptyState()
           ) : (
             <div className="scrap-container" style={{ display: "block" }}>
@@ -1756,7 +1769,7 @@ const ScrapList = ({
                 }}
               >
                 <div className={viewMode === "list" ? "scrap-list" : "scrap-grid"}>
-                  {filteredScraps.map((scrap) => (
+                  {displayedScraps.map((scrap) => (
                     <ScrapItem
                       key={scrap.id}
                       scrap={scrap}
@@ -1768,7 +1781,11 @@ const ScrapList = ({
                       onTagClick={handleTagClick}
                       activeTag={selectedTag}
                       parsedSearchQuery={parsedSearchQuery}
-                      isMobileExpanded={mobileExpandedId === scrap.id}
+                      isMobileExpanded={
+                        tour
+                          ? tourScene === "detail" && scrap.id === tour.scrap.id
+                          : mobileExpandedId === scrap.id
+                      }
                       onToggleMobileExpand={handleToggleMobileExpand}
                       onOpenCreateSpace={openCreateSpaceModal}
                     />
@@ -1824,6 +1841,7 @@ const ScrapList = ({
               whileTap={{ scale: 0.92 }}
               onClick={onAddClick}
               className="mobile-add-btn"
+              data-tour="add"
             >
               <Plus size={16} />
               <span>{t("nav.add")}</span>
@@ -1878,11 +1896,12 @@ const ScrapList = ({
       </AnimatePresence>
 
       <AnimatePresence>
-        {isAskOpen && (
+        {(isAskOpen || tourScene === "ask") && (
           <AskArchiveModal
             onClose={() => setIsAskOpen(false)}
-            initialQuestion={askInitialQuestion}
+            initialQuestion={tour ? "" : askInitialQuestion}
             initialSpaceId={activeSpaceFilter}
+            initialMessages={tour?.messages}
           />
         )}
       </AnimatePresence>

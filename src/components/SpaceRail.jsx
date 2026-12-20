@@ -85,7 +85,7 @@ const SpaceRail = ({
         </button>
       </div>
 
-      <div className="space-rail-nav">
+      <div className="space-rail-nav" data-tour={collapsed ? "spaces" : undefined}>
         <div className="space-rail-primary">
           <button
             type="button"
@@ -160,7 +160,7 @@ const SpaceRail = ({
         <div className="space-rail-divider" />
 
         {!collapsed && (
-          <div className="space-rail-section-head">
+          <div className="space-rail-section-head" data-tour="spaces">
             <span className="space-rail-title">{t("space.railTitle")}</span>
 
             <div className="space-rail-section-actions">
@@ -355,7 +355,7 @@ export const SpaceFilterDropdown = ({
           : counts.total;
 
   return (
-    <div ref={wrapRef} className="space-filter-dropdown-wrap">
+    <div ref={wrapRef} className="space-filter-dropdown-wrap" data-tour="spaces">
       <button
         type="button"
         className={`space-filter-dropdown-btn ${

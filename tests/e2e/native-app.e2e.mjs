@@ -141,35 +141,69 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
     );
     assert.equal(signIn.options.skipNativeAuth, true);
 
-    // 공유를 마치면 첫 사용 튜토리얼이 나옵니다. 뒤로가기는 이전 단계로 갑니다.
+    // 공유를 마치면 첫 사용 튜토리얼이 실제 화면 위에 나옵니다. 뒤로가기는 이전 단계로 갑니다.
     await back();
-    const tutorial = page.locator(".tutorial-overlay");
-    await tutorial.waitFor();
-    const heading = (name) => tutorial.getByRole("heading", { name, exact: true }).waitFor();
-    const next = tutorial.locator(".tutorial-next");
-    await heading("보던 앱에서 바로 저장");
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: `${SHOT_DIR}/native-3-tutorial-1.png` });
-    await next.click();
-    await heading("긴 내용은 짧게");
-    await page.screenshot({ path: `${SHOT_DIR}/native-3-tutorial-2.png` });
-    await back();
-    await heading("보던 앱에서 바로 저장");
-    await next.click();
-    await next.click();
-    await heading("기억 안 나면 물어보기");
-    await page.screenshot({ path: `${SHOT_DIR}/native-3-tutorial-3.png` });
-    await next.click();
+    const tour = page.locator(".app-tour");
+    const next = tour.locator(".app-tour-next");
+    // 말풍선이 비춘 영역을 가리거나 화면 밖으로 나가지 않는지도 확인합니다.
+    const tourStep = async (name, target) => {
+      await tour.getByRole("heading", { name, exact: true }).waitFor();
+      const boxes = await page.evaluate((selector) => {
+        const box = (el) => el?.getBoundingClientRect().toJSON();
+        return {
+          hole: box(document.querySelector(".app-tour-hole")),
+          bubble: box(document.querySelector(".app-tour-bubble")),
+          target: box([...document.querySelectorAll(selector)].find((el) => el.offsetHeight > 0)),
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+        };
+      }, target);
+      const { hole, bubble, target: el, vw, vh } = boxes;
+      assert.ok(el, `${name}: 대상이 화면에 없음`);
+      assert.ok(hole.top <= el.top && hole.left <= el.left && hole.right >= Math.min(el.right, vw - 4), `${name}: 대상을 비추지 않음 ${JSON.stringify(boxes)}`);
+      if (target.includes(".ask-")) {
+        const messages = await page.locator(".ask-messages").boundingBox();
+        assert.ok(hole.top >= messages.y - 7, `${name}: 답변 밖까지 비춤`);
+      }
+      assert.ok(bubble.top >= hole.bottom || bubble.bottom <= hole.top, `${name}: 말풍선이 대상을 가림`);
+      assert.ok(bubble.top >= 0 && bubble.bottom <= vh && bubble.left >= 0 && bubble.right <= vw, `${name}: 말풍선이 화면 밖`);
+    };
+    const steps = [
+      ["저장은 여기서", ".mobile-add-btn"],
+      ["링크만 붙여넣으세요", ".add-scrap-dialog-box .dialog-url-row"],
+      ["저장한 링크는 여기에 모여요", "#scrap-item-tour-sample"],
+      ["카드를 누르면 요약이 열려요", "#scrap-item-tour-sample .smart-summary-root"],
+      ["주제별로 나눠 보세요", ".mobile-space-drawer.is-open .mobile-drawer-section-head"],
+      ["기억 안 나면 물어보세요", ".mobile-space-drawer.is-open .mobile-drawer-ask-btn"],
+      ["답과 출처를 함께 보여줘요", ".ask-bubble.assistant .ask-sources-block"],
+    ];
+    for (const [index, [name, target]] of steps.entries()) {
+      await tourStep(name, target);
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `${SHOT_DIR}/native-3-tutorial-${index + 1}.png` });
+      if (index === 1) {
+        await back();
+        await tourStep(...steps[0]);
+        await dialog.waitFor({ state: "detached" });
+        // 비춘 버튼을 직접 눌러도 다음으로 넘어갑니다.
+        const box = await page.locator(".mobile-add-btn").boundingBox();
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        await tourStep(...steps[1]);
+      }
+      await next.click();
+    }
+    await tour.waitFor({ state: "detached" });
     await dialog.waitFor({ state: "detached" });
+    assert.equal(await page.locator("#scrap-item-tour-sample").count(), 0, "예시 카드가 남음");
     assert.equal(await minimized(), 0);
 
     // 도구 메뉴의 사용법에서 다시 볼 수 있습니다.
     await page.locator(".mobile-drawer-trigger-btn").first().click();
     await page.getByRole("button", { name: /도구/ }).filter({ visible: true }).first().click();
     await dialog.getByRole("button", { name: "보기", exact: true }).click();
-    await heading("보던 앱에서 바로 저장");
-    await tutorial.getByRole("button", { name: "건너뛰기" }).click();
-    await tutorial.waitFor({ state: "detached" });
+    await tourStep(...steps[0]);
+    await tour.getByRole("button", { name: "건너뛰기" }).click();
+    await tour.waitFor({ state: "detached" });
 
     // 겹친 모달은 위쪽부터 하나씩 닫힙니다.
     await page.locator(".mobile-profile-btn").click();
@@ -192,28 +226,38 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
     await page.reload();
     await page.locator(".mobile-profile-btn").waitFor();
     await page.waitForTimeout(500);
-    assert.equal(await tutorial.count(), 0, "이미 본 튜토리얼이 다시 나옴");
+    assert.equal(await tour.count(), 0, "이미 본 튜토리얼이 다시 나옴");
     const workers = await page.evaluate(async () =>
       (await navigator.serviceWorker.getRegistrations()).length
     );
     assert.equal(workers, 0);
 
-    // 첫 사용 때는 홈 화면이 먼저 비치지 않고 바로 튜토리얼이 보입니다.
-    await page.evaluate(() => localStorage.removeItem("oms_app_tutorial_seen"));
-    await page.addInitScript(() => {
-      window.__homeFlashFrames = 0;
-      const check = () => {
-        const overlay = document.querySelector(".tutorial-overlay");
-        const covered = overlay && Number(getComputedStyle(overlay).opacity) === 1;
-        if (document.querySelector(".app-layout") && !covered) window.__homeFlashFrames += 1;
-        requestAnimationFrame(check);
-      };
-      requestAnimationFrame(check);
-    });
-    await page.reload();
-    await heading("보던 앱에서 바로 저장");
-    await page.waitForTimeout(500);
-    assert.equal(await page.evaluate(() => window.__homeFlashFrames), 0, "튜토리얼 전에 홈 화면이 보임");
+    // 작은 휴대폰과 태블릿의 넓은 화면에서도 모든 단계가 실제 요소를 비춥니다.
+    const wideSteps = [
+      [steps[0][0], ".desktop-add-btn"],
+      steps[1],
+      steps[2],
+      [steps[3][0], ".detail-pane-card .smart-summary-root"],
+      [steps[4][0], '[data-tour="spaces"]'],
+      [steps[5][0], ".desktop-ask-ai-btn"],
+      steps[6],
+    ];
+    for (const [width, height, sizeSteps] of [
+      [320, 568, steps],
+      [800, 1200, wideSteps],
+      [1280, 800, wideSteps],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => localStorage.removeItem("oms_app_tutorial_seen"));
+      await page.reload();
+      for (const [index, [name, target]] of sizeSteps.entries()) {
+        await tourStep(name, target);
+        await page.waitForTimeout(250);
+        await page.screenshot({ path: `${SHOT_DIR}/native-4-tutorial-${width}-${index + 1}.png` });
+        await next.click();
+      }
+      await tour.waitFor({ state: "detached" });
+    }
   } catch (error) {
     await page.screenshot({ path: `${SHOT_DIR}/native-failure.png` }).catch(() => {});
     throw error;

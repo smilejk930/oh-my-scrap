@@ -37,6 +37,7 @@ import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import ScrapChatPanel from "./ScrapChatPanel";
 import MarkdownContent from "./MarkdownContent";
 import SpaceAssignPopover from "./SpaceAssignPopover";
+import { TOUR_SCRAP_ID } from "../utils/appTour";
 import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 const getHostname = (url) => {
@@ -97,7 +98,7 @@ const ScrapDetailPane = ({
   const { status, isProcessing, isFailed, isStalePending } = getScrapStatusFlags(scrap, nowMs);
 
   useEffect(() => {
-    if (!scrap?.id || trackedOpenIdRef.current === scrap.id) return;
+    if (!scrap?.id || scrap.id === TOUR_SCRAP_ID || trackedOpenIdRef.current === scrap.id) return;
     trackedOpenIdRef.current = scrap.id;
     trackEvent("scrap_detail_opened", { subKey: scrap.contentType || "general" });
   }, [scrap?.id, scrap?.contentType]);

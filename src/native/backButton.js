@@ -4,6 +4,7 @@
 
 // 열려 있으면 Escape로 닫히는 화면들입니다. 처리 중이라 닫을 수 없는 모달도 앱이 나가지 않게 막습니다.
 const ESCAPABLE_SELECTOR = [
+  ".app-tour",
   ".dialog-overlay",
   ".scrap-detail-overlay",
   ".tag-browser-overlay",

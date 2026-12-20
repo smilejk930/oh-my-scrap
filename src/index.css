@@ -7292,39 +7292,97 @@ input:focus {
   line-height: 1.5;
 }
 
-/* App tutorial (first run in the native app) */
-.dialog-overlay.tutorial-overlay {
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  padding: calc(12px + var(--safe-top)) calc(20px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  gap: 16px;
-  background: var(--bg-color);
-  backdrop-filter: none;
+/* App tutorial: coach marks over the real screens (native app) */
+.app-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  overflow: hidden;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  touch-action: none;
 }
 
-.tutorial-top,
-.tutorial-body,
-.tutorial-actions {
-  width: 100%;
-  max-width: 480px;
+.app-tour-hole {
+  position: absolute;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 2px var(--accent-bright), 0 0 0 200vmax rgba(11, 40, 51, 0.58);
 }
 
-.tutorial-top {
+.app-tour:not([data-ready]) .app-tour-hole {
+  box-shadow: 0 0 0 200vmax rgba(11, 40, 51, 0.58);
+}
+
+.app-tour-bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: min(340px, calc(100vw - 24px));
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-level-3);
+  outline: none;
+}
+
+.app-tour:not([data-ready]) .app-tour-bubble {
+  visibility: hidden;
+}
+
+.app-tour-bubble::before {
+  content: "";
+  position: absolute;
+  left: var(--tour-arrow-x, 50%);
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 2px;
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+
+.app-tour-bubble[data-side="below"]::before {
+  top: -6px;
+}
+
+.app-tour-bubble[data-side="above"]::before {
+  bottom: -6px;
+}
+
+.app-tour-bubble[data-side="none"]::before {
+  display: none;
+}
+
+.app-tour-bubble h2 {
+  font-size: 19px;
+  line-height: 1.35;
+}
+
+.app-tour-bubble p {
+  margin: 4px 0 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.app-tour-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
+  gap: 8px;
+}
+
+.app-tour-count {
+  margin-right: auto;
   font-size: 13px;
-}
-
-.tutorial-count {
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
-.tutorial-skip {
+.app-tour-actions button {
   min-height: 44px;
-  padding: 0 4px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+.app-tour-skip {
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -7333,103 +7391,8 @@ input:focus {
   cursor: pointer;
 }
 
-.tutorial-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.tutorial-body .onboarding-heading {
-  margin-bottom: 6px;
-  outline: none;
-}
-
-.tutorial-desc {
-  margin: 0 0 22px;
-  font-size: 14.5px;
-  line-height: 1.55;
-}
-
-.tutorial-desc:lang(ko),
-.tutorial-share p:lang(ko) {
-  word-break: keep-all;
-}
-
-.tutorial-share {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  margin: 0;
-  padding-left: 20px;
-  color: var(--text-primary);
-}
-
-.tutorial-share p {
-  margin: 0 0 10px;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--text-primary);
-}
-
-.tutorial-share-icon {
-  display: inline-flex;
-  margin-left: auto;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  background: var(--primary);
-}
-
-.onboarding-save-row .tutorial-share-icon svg {
-  color: var(--on-primary);
-}
-
-.tutorial-share-apps {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-}
-
-.tutorial-share-app {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  color: var(--text-subtle);
-}
-
-.tutorial-share-app.is-target {
-  height: auto;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.tutorial-share-app img {
-  width: 48px;
-  height: 48px;
-  padding: 6px;
-  border: 2px solid var(--primary);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.tutorial-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.tutorial-actions .btn {
-  min-height: 48px;
-}
-
-.tutorial-next {
-  flex: 1;
+#scrap-item-tour-sample .smart-summary-root {
+  scroll-margin-top: calc(84px + var(--safe-top));
 }
 
 .onboarding-sample {

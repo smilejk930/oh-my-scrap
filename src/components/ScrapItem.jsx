@@ -44,6 +44,7 @@ import {
   hasSearchMatchInText,
   extractMatchSnippet,
 } from "../utils/scrapSearch";
+import { TOUR_SCRAP_ID } from "../utils/appTour";
 import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
 
 const HighlightedText = ({ text, parsedQuery, isTagField = false }) => {
@@ -104,7 +105,7 @@ const ScrapItem = ({
     const currentlyExpanded = !isDesktop && Boolean(isMobileExpanded);
     const wasExpanded = prevMobileExpandedRef.current;
     prevMobileExpandedRef.current = currentlyExpanded;
-    if (!wasExpanded && currentlyExpanded && scrap?.id) {
+    if (!wasExpanded && currentlyExpanded && scrap?.id && scrap.id !== TOUR_SCRAP_ID) {
       trackEvent("scrap_detail_opened", { subKey: scrap.contentType || "general" });
     }
   }, [isDesktop, isMobileExpanded, scrap?.id, scrap?.contentType]);

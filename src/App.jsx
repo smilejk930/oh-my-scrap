@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useEffectEvent, useCallback, useRef } from "react";
+import React, { useState, useEffect, useEffectEvent, useCallback, useMemo, useRef } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { FeedbackProvider, useFeedback } from "./context/FeedbackContext";
 import { ScrapProvider } from "./context/ScrapContext";
@@ -6,7 +6,7 @@ import { SpaceProvider } from "./context/SpaceContext";
 import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
-import AppTutorial from "./components/AppTutorial";
+import AppTour from "./components/AppTour";
 import UsageGuideModal from "./components/UsageGuideModal";
 import ProfileModal from "./components/ProfileModal";
 import AdminPage from "./components/AdminPage";
@@ -25,6 +25,7 @@ import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
 import { useScrollTopOnChange } from "./utils/useScrollTopOnChange";
 import { isNativePlatform } from "./utils/externalLink";
+import { TOUR_STEPS, getTourSample } from "./utils/appTour";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
 const TUTORIAL_SEEN_KEY = "oms_app_tutorial_seen";
@@ -160,6 +161,7 @@ const MainApp = () => {
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isFirstTutorial, setIsFirstTutorial] = useState(shouldShowTutorial);
+  const [tourStep, setTourStep] = useState(0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [legalRoute, setLegalRoute] = useState(() => getLegalRouteFromPath());
   const [publicShareId, setPublicShareId] = useState(() => getPublicShareIdFromPath());
@@ -453,9 +455,23 @@ const MainApp = () => {
     clearPendingShare();
   }, [clearPendingShare]);
 
+  // 앱 튜토리얼: 공유·복제로 들어온 작업이 있으면 끝난 뒤에 보여줍니다.
+  const isTourActive =
+    isNativePlatform() &&
+    (isGuideOpen || isFirstTutorial) &&
+    !effectiveDialogOpen &&
+    !pendingCloneShareId;
+  const tourScene = isTourActive ? TOUR_STEPS[tourStep].scene : null;
+  const tour = useMemo(
+    () => (tourScene ? { scene: tourScene, ...getTourSample(language) } : null),
+    [tourScene, language]
+  );
+
   const handleCloseTutorial = useCallback(() => {
     setIsGuideOpen(false);
     setIsFirstTutorial(false);
+    setTourStep(0);
+    window.scrollTo(0, 0);
     try {
       window.localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
     } catch {
@@ -708,6 +724,7 @@ const MainApp = () => {
             onOpenTools={() => setIsToolsOpen(true)}
             onOpenProfile={() => setIsProfileOpen(true)}
             onScrollToTop={handleScrollToTop}
+            tour={tour}
           />
         </div>
       </main>
@@ -728,6 +745,7 @@ const MainApp = () => {
             }}
           />
         )}
+        {tourScene === "add" && <AddScrapDialog key="tour" onClose={handleCloseTutorial} />}
       </AnimatePresence>
 
       {/* Quick Tools & PWA Modal */}
@@ -753,13 +771,9 @@ const MainApp = () => {
         )}
       </AnimatePresence>
 
-      {/* App Tutorial: 공유·복제로 들어온 작업이 있으면 끝난 뒤에 보여줍니다. */}
-      <AnimatePresence>
-        {isNativePlatform() &&
-          (isGuideOpen || isFirstTutorial) &&
-          !effectiveDialogOpen &&
-          !pendingCloneShareId && <AppTutorial onClose={handleCloseTutorial} />}
-      </AnimatePresence>
+      {isTourActive && (
+        <AppTour step={tourStep} onStepChange={setTourStep} onClose={handleCloseTutorial} />
+      )}
 
       {/* Profile Edit Modal */}
       <AnimatePresence>
