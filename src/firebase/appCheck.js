@@ -25,6 +25,17 @@ const createWebLoader = async () => {
   return async (forceRefresh) => (await getToken(appCheck, forceRefresh)).token;
 };
 
+/** 관리자가 구버전 앱인지 확인할 수 있도록 함께 보내는 앱 빌드 번호입니다. */
+const loadAppBuild = async () => {
+  try {
+    const { App } = await import("@capacitor/app");
+    return (await App.getInfo()).build;
+  } catch {
+    return "";
+  }
+};
+
+let appBuildPromise = null;
 let loaderPromise = null;
 
 const getTokenSafely = createAppCheckTokenSource({
@@ -43,9 +54,13 @@ const getTokenSafely = createAppCheckTokenSource({
 const isEnabled = () =>
   !useEmulators && !import.meta.env.DEV && (isNativePlatform() || Boolean(RECAPTCHA_SITE_KEY));
 
-/** Worker 요청에 붙일 App Check 헤더. 토큰을 받지 못하면 빈 객체를 반환합니다. */
+/** Worker 요청에 붙일 App Check 헤더. 토큰을 받지 못하면 원인만 담습니다. */
 export const getAppCheckHeaders = async (options) => {
   if (!isEnabled()) return {};
-  const token = await getTokenSafely(options);
-  return token ? { [APP_CHECK_HEADER]: token } : {};
+  if (isNativePlatform()) appBuildPromise ??= loadAppBuild();
+  const [{ token, reason }, build] = await Promise.all([getTokenSafely(options), appBuildPromise]);
+  return {
+    "X-App-Check-Status": `${reason || "ok"}${build ? `;${build}` : ""}`,
+    ...(token ? { [APP_CHECK_HEADER]: token } : {}),
+  };
 };

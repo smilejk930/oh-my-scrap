@@ -32,6 +32,7 @@
 - `[userSettings.js]` — `users/{uid}` 스냅샷 처리 결정(`decideUserSettingsAction`)을 제공합니다. 문서 생성은 `[AuthContext.jsx:acceptTerms]`가 담당합니다.
 - `[scraper.js:getProxyBaseUrl]`, `[scraper.js:getAuthHeaders]`, `[scraper.js:fetchWithTimeout]`, `[scraper.js:sanitizeHttpUrl]`, `[scraper.js:openSafeUrl]`, `[scraper.js:FORCED_SITE_TAGS]`, `[scraper.js:getForcedSiteTag]`, `[scraper.js:generateBasicTags]`
 - `[appCheckCore.js:createAppCheckTokenSource]` — App Check 토큰을 제한 시간 안에 가져오고 실패 후 잠시 건너뛰는 로직입니다(`node:test` 대상).
+- `[appCheckCore.js:classifyAppCheckError]` — 토큰 발급 실패를 `load`·`timeout`·`rejected`로 나눕니다. 화면 문구는 `[gemini.js:formatAiQuotaErrorMessage]`가 원인별로 고르고 문의 코드를 붙입니다.
 - `[appCheckCore.js:sendWithAppCheckRetry]` — Worker가 `APP_CHECK_REQUIRED`로 거절하면 토큰을 다시 받아 한 번만 재전송합니다. `fetchWithTimeout`을 쓰는 모든 인증 요청에 적용되며, 서버가 크레딧 차감·저장 전에 거절하는 것을 전제로 합니다. `getAuthHeaders()`는 ID 토큰과 함께 App Check 헤더를 반환합니다.
 
 ## Invariants

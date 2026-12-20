@@ -8,7 +8,7 @@ Vite 환경 변수로부터 Firebase 애플리케이션 인스턴스를 초기�
 - `[firebase.js:googleProvider]` — `new GoogleAuthProvider()`를 통해 생성되어 내보내지는 `GoogleAuthProvider` 인스턴스입니다.
 - `[firebase.js:db]` — `initializeFirestore` 기반 IndexedDB 영속 로컬 캐시(`persistentLocalCache` 다중 탭/단일 탭 매니저 + `experimentalAutoDetectLongPolling: true`, 미지원 환경 시 `memoryLocalCache` → `getFirestore` 순 폴백)를 통해 생성되어 내보내지는 Cloud Firestore 인스턴스입니다.
 - `[firebase.js:firebaseConfig]` / `[firebase.js:useEmulators]` — `appCheck.js`가 함께 쓰는 Firebase 설정과 에뮬레이터 사용 여부입니다.
-- `[appCheck.js:getAppCheckHeaders]` — Worker 요청에 붙일 `X-Firebase-AppCheck` 헤더를 반환합니다. 웹은 reCAPTCHA Enterprise(`VITE_RECAPTCHA_SITE_KEY`, 공개 키), Android는 Play Integrity를 씁니다. 개발 서버이거나 웹 키가 없으면 빈 객체를 반환합니다.
+- `[appCheck.js:getAppCheckHeaders]` — Worker 요청에 붙일 `X-Firebase-AppCheck` 헤더를 반환합니다. 웹은 reCAPTCHA Enterprise(`VITE_RECAPTCHA_SITE_KEY`, 공개 키), Android는 Play Integrity를 씁니다. 토큰 상태와 앱 빌드 번호를 담은 `X-App-Check-Status`도 함께 보냅니다. 개발 서버이거나 웹 키가 없으면 빈 객체를 반환합니다.
 
 ## Invariants
 - `[firebase.js:db]` — Firestore를 열기 전에 `[localUserData.js:prepareLocalCache]`를 기다려(top-level `await`) 이전 사용자의 캐시를 지웁니다. 4초 안에 지우지 못하면 이번 페이지는 `memoryLocalCache`로 동작하고 다음 실행에서 다시 지웁니다. 사용자 데이터가 있을 수 있을 때만 인증 상태 복원을 기다립니다.

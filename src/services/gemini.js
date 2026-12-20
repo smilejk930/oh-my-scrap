@@ -22,6 +22,9 @@ export const QUOTA_ERROR_CODES = new Set([
   "APP_CHECK_REQUIRED",
 ]);
 
+/** Worker `src/appCheck.js`의 `APP_CHECK_SUPPORT_CODES`와 같은 원인 목록입니다. */
+const APP_CHECK_REASONS = new Set(["load", "timeout", "rejected", "no_info", "invalid"]);
+
 export const isAiQuotaError = (error) => Boolean(error && QUOTA_ERROR_CODES.has(error.code));
 
 export const formatResetTimeLocal = (resetAtIso, language = "en") => {
@@ -72,8 +75,12 @@ export const formatAiQuotaErrorMessage = (error, language = "en") => {
       return translate(normalizedLang, "quota.planRequired");
     case "YOUTUBE_MULTIMODAL_CIRCUIT_OPEN":
       return translate(normalizedLang, "quota.youtubeCircuitOpen");
-    case "APP_CHECK_REQUIRED":
-      return translate(normalizedLang, "quota.appCheckRequired");
+    case "APP_CHECK_REQUIRED": {
+      const cause = APP_CHECK_REASONS.has(error.reason) ? error.reason : "no_info";
+      const guide = translate(normalizedLang, `quota.appCheck_${cause}`);
+      if (!error.supportCode) return guide;
+      return `${guide} ${translate(normalizedLang, "quota.appCheckSupportCode", { code: error.supportCode })}`;
+    }
     default:
       return error.message || translate(normalizedLang, "detail.analyzeError");
   }
@@ -84,6 +91,8 @@ const createWorkerError = (status, errBody, fallbackReason) => {
   err.status = status;
   if (errBody?.code) err.code = errBody.code;
   if (errBody?.quotaType) err.quotaType = errBody.quotaType;
+  if (errBody?.reason) err.reason = errBody.reason;
+  if (errBody?.supportCode) err.supportCode = errBody.supportCode;
   if (typeof errBody?.limit === "number") err.limit = errBody.limit;
   if (typeof errBody?.used === "number") err.used = errBody.used;
   if (typeof errBody?.cost === "number") err.cost = errBody.cost;

@@ -38,7 +38,21 @@ import {
   pruneAiReports,
   wipeUserAiReports,
 } from "./aiReports.js";
-import { APP_CHECK_HEADER, getAppCheckMode, verifyAppCheckToken } from "./appCheck.js";
+import {
+  APP_CHECK_HEADER,
+  APP_CHECK_STATUS_HEADER,
+  APP_CHECK_SUPPORT_CODES,
+  ensureAppCheckSchema,
+  forgetAppCheckReports,
+  getAppCheckMode,
+  readAppCheckFailure,
+  readAppCheckStatus,
+  recordAppCheckResult,
+  setAppCheckExemption,
+  shouldReportAppCheck,
+  verifyAppCheckToken,
+  wipeAppCheckStatus,
+} from "./appCheck.js";
 import { createSignatureVerifier, decodeJwt } from "./jwt.js";
 import { readGeminiUsage, recordAiUsage, sumCostMicros } from "./aiUsage.js";
 import {
@@ -197,7 +211,10 @@ const buildCorsHeaders = (allowedOrigin) => {
     headers.set("Vary", "Origin");
   }
   headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", `Content-Type, Accept, Authorization, ${APP_CHECK_HEADER}`);
+  headers.set(
+    "Access-Control-Allow-Headers",
+    `Content-Type, Accept, Authorization, ${APP_CHECK_HEADER}, ${APP_CHECK_STATUS_HEADER}`
+  );
   headers.set(
     "Access-Control-Expose-Headers",
     "X-Gemini-Route, X-Quota-Remaining, X-Quota-Limit, X-Quota-Reset, Retry-After, X-Proxy-Cache"
@@ -1278,6 +1295,7 @@ export class QuotaGuard extends DurableObject {
       transactionSync: (fn) => this.ctx.storage.transactionSync(fn),
     });
     ensureAiReportsSchema(this.sql);
+    ensureAppCheckSchema(this.sql);
   }
 
   async ensureCohortsBackfilled() {
@@ -1881,6 +1899,12 @@ export class QuotaGuard extends DurableObject {
       );
     }
 
+    if (reqUrl.pathname === "/app-check") {
+      if (request.method === "POST") recordAppCheckResult(this.sql, await request.json(), now);
+      if (request.method === "PUT") setAppCheckExemption(this.sql, (await request.json()).exempt, now);
+      return jsonResponse(readAppCheckStatus(this.sql, now), 200);
+    }
+
     if (reqUrl.pathname === "/directory/touch" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const uid = typeof body?.uid === "string" ? body.uid.trim() : "";
@@ -2022,6 +2046,7 @@ export class QuotaGuard extends DurableObject {
     if (reqUrl.pathname === "/wipe" && request.method === "DELETE") {
       // 플랜 행이 없으면 가장 낮은 등급인 free로 읽히므로 삭제해도 제한이 풀리지 않습니다.
       this.sql.exec("DELETE FROM user_meta");
+      wipeAppCheckStatus(this.sql);
       this.deletePastUsage(now);
       await this.scheduleUsageCleanup(now);
       return jsonResponse({ wiped: true }, 200);
@@ -2305,6 +2330,7 @@ const resetUserDailyUsage = async (env, uid, policy) => {
 const wipeUserQuota = async (env, uid) => {
   directoryTouchCache.delete(uid);
   forgetConsent(uid);
+  forgetAppCheckReports(uid);
 
   const runStep = async (target, getRequest) => {
     try {
@@ -5407,6 +5433,26 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
     }
   }
 
+  const userAppCheckMatch = reqUrl.pathname.match(/^\/admin\/users\/([A-Za-z0-9_-]{1,128})\/app-check$/);
+  if (userAppCheckMatch) {
+    if (request.method !== "PUT") {
+      return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+    }
+    const body = await request.json().catch(() => null);
+    if (typeof body?.exempt !== "boolean") {
+      return jsonResponse({ error: "exempt must be a boolean" }, 400, corsHeaders);
+    }
+    try {
+      const appCheck = await callAppCheckStatus(env, userAppCheckMatch[1], {
+        method: "PUT",
+        body: JSON.stringify({ exempt: body.exempt }),
+      });
+      return jsonResponse({ uid: userAppCheckMatch[1], appCheck }, 200, corsHeaders);
+    } catch (error) {
+      return jsonResponse({ error: error.message || "Failed to update the exemption" }, 500, corsHeaders);
+    }
+  }
+
   const userDetailMatch = reqUrl.pathname.match(/^\/admin\/users\/([A-Za-z0-9_-]{1,128})$/);
   if (userDetailMatch) {
     if (request.method !== "GET") {
@@ -5415,9 +5461,10 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
     const targetUid = userDetailMatch[1];
     try {
       const policy = await getEffectivePolicy(env, { bypassCache: true });
-      const [dirUser, quota] = await Promise.all([
+      const [dirUser, quota, appCheck] = await Promise.all([
         getDirectoryUser(env, targetUid),
         getUserQuotaStatus(env, targetUid, policy),
+        callAppCheckStatus(env, targetUid),
       ]);
       return jsonResponse(
         {
@@ -5427,6 +5474,7 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
           updatedAt: dirUser?.updatedAt || null,
           plan: quota.plan,
           quota,
+          appCheck,
         },
         200,
         corsHeaders
@@ -6720,35 +6768,74 @@ const CONSENT_EXEMPT_PATHS = new Set(["/account/quota", "/account/deleted"]);
 /** App Check 확인에서 제외합니다. 탈퇴는 항상 가능해야 하고, 종료 직전 비콘은 토큰을 기다릴 수 없습니다. */
 const APP_CHECK_EXEMPT_PATHS = new Set([...CONSENT_EXEMPT_PATHS, "/telemetry/events"]);
 
-/** 공식 웹·앱에서 온 요청인지 확인해 집계하고, `enforce`일 때만 거절 응답을 반환합니다. */
-const checkAppCheck = async (request, env, ctx, allowedOrigin, corsHeaders) => {
+/** 결과는 기록하되 거절하지 않습니다. 막힌 사용자도 남은 크레딧을 보고, 관리자 사용자 목록에서 찾을 수 있어야 합니다. */
+const APP_CHECK_RECORD_ONLY_PATHS = new Set(["/quota"]);
+
+const callAppCheckStatus = async (env, uid, init = {}) => {
+  const res = await getQuotaStub(env, `user:${uid}`).fetch("https://quota-guard.internal/app-check", {
+    ...init,
+    signal: AbortSignal.timeout(2500),
+  });
+  if (!res.ok) throw new Error(`App Check status failed: HTTP ${res.status}`);
+  return res.json();
+};
+
+/** 사용자별 마지막 실패를 저장하거나 지우고 현재 상태를 반환합니다. 실패하면 null이며 예외를 던지지 않습니다. */
+const reportAppCheck = async (env, uid, entry) => {
+  try {
+    return await callAppCheckStatus(env, uid, { method: "POST", body: JSON.stringify(entry) });
+  } catch (error) {
+    logWorkerEvent("warn", "app_check_report_error", { message: error?.name || "Error" });
+    return null;
+  }
+};
+
+/** 공식 웹·앱에서 온 요청인지 확인해 기록하고, `enforce`일 때만 거절 응답을 반환합니다. */
+const checkAppCheck = async (request, env, ctx, { uid, pathname, allowedOrigin, corsHeaders }) => {
   const mode = getAppCheckMode(env);
   if (mode === "off") return null;
-
   const client = allowedOrigin === NATIVE_APP_ORIGIN ? "app" : "web";
-  const verifyAndRecord = async () => {
+
+  const verify = async () => {
     const result = await verifyAppCheckToken(request.headers.get(APP_CHECK_HEADER), env);
-    const recorded = recordMetricEvents(
-      env,
-      ctx,
-      [{ eventName: APP_CHECK_EVENT, subKey: `${client}_${result}` }],
-      { isAdmin: false }
+    ctx.waitUntil(
+      recordMetricEvents(env, ctx, [{ eventName: APP_CHECK_EVENT, subKey: `${client}_${result}` }], {
+        isAdmin: false,
+      })
     );
-    return { result, recorded };
+    const failed = result === "missing" || result === "invalid";
+    const failure = failed ? readAppCheckFailure(request, result) : null;
+    // `unavailable`은 사용자 쪽 문제가 아니므로 기록을 바꾸지 않습니다.
+    const entry = failed || result === "valid" ? { client, ...failure } : null;
+    return { failure, entry };
+  };
+  const reportIfChanged = async (entry) => {
+    if (entry && shouldReportAppCheck(uid, client, entry.reason || "")) {
+      await reportAppCheck(env, uid, entry);
+    }
   };
 
-  if (mode === "monitor") {
-    // 기록만 하므로 응답을 늦추지 않습니다.
-    ctx.waitUntil(verifyAndRecord().then(({ recorded }) => recorded));
+  if (mode === "monitor" || APP_CHECK_RECORD_ONLY_PATHS.has(pathname)) {
+    // 거절하지 않으므로 응답을 늦추지 않습니다.
+    ctx.waitUntil(verify().then(({ entry }) => reportIfChanged(entry)));
     return null;
   }
 
-  const { result } = await verifyAndRecord();
-  if (result === "valid" || result === "unavailable") return null;
+  const { failure, entry } = await verify();
+  if (!failure) {
+    ctx.waitUntil(reportIfChanged(entry));
+    return null;
+  }
+  // 정상 확인되면 바로 지워지도록, 방금 저장한 실패를 캐시에도 남깁니다.
+  shouldReportAppCheck(uid, client, failure.reason);
+  const status = await reportAppCheck(env, uid, entry);
+  if (status?.exemptUntil) return null;
   return jsonResponse(
     {
       error: "We couldn't confirm this request came from the official app. Refresh or update the app and try again.",
       code: "APP_CHECK_REQUIRED",
+      reason: failure.reason,
+      supportCode: APP_CHECK_SUPPORT_CODES[failure.reason],
     },
     403,
     corsHeaders
@@ -6828,12 +6915,6 @@ export default {
       return handleAdminRequest(request, reqUrl, env, corsHeaders, authResult);
     }
 
-    // 5.3. 공식 웹·앱에서 온 요청인지 확인
-    if (!APP_CHECK_EXEMPT_PATHS.has(reqUrl.pathname)) {
-      const rejected = await checkAppCheck(request, env, ctx, allowedOrigin, corsHeaders);
-      if (rejected) return rejected;
-    }
-
     // 5.5. 약관에 동의하지 않은 사용자는 탈퇴 관련 요청만 할 수 있습니다.
     if (!CONSENT_EXEMPT_PATHS.has(reqUrl.pathname)) {
       const consent = await checkTermsConsent({
@@ -6858,6 +6939,17 @@ export default {
           corsHeaders
         );
       }
+    }
+
+    // 5.7. 공식 웹·앱에서 온 요청인지 확인. 사용자별 기록이 남으므로 약관 동의를 확인한 뒤에 실행합니다.
+    if (!APP_CHECK_EXEMPT_PATHS.has(reqUrl.pathname)) {
+      const rejected = await checkAppCheck(request, env, ctx, {
+        uid: authResult.uid,
+        pathname: reqUrl.pathname,
+        allowedOrigin,
+        corsHeaders,
+      });
+      if (rejected) return rejected;
     }
 
     if (reqUrl.pathname === "/quota") {

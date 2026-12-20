@@ -6540,6 +6540,17 @@ input:focus {
   color: var(--text-subtle);
 }
 
+.admin-app-check-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.admin-app-check-btn {
+  align-self: flex-start;
+}
+
 .admin-input-unit {
   display: flex;
   align-items: center;

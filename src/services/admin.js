@@ -168,6 +168,13 @@ export const resetAdminUserUsage = (uid) => {
   });
 };
 
+/** 공식 앱 확인에 실패하는 사용자를 7일 동안 예외로 허용하거나 해제합니다. */
+export const setAdminUserAppCheckExemption = (uid, exempt) =>
+  adminRequest(`/admin/users/${encodeURIComponent(uid)}/app-check`, {
+    method: "PUT",
+    body: { exempt },
+  });
+
 /**
  * 활성화 지표 및 기능별 호출·재사용률 요약 데이터를 조회합니다.
  */

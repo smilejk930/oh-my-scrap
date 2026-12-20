@@ -49,6 +49,7 @@ import {
   parseBlockedDomainsText,
   resetAdminPolicy,
   resetAdminUserUsage,
+  setAdminUserAppCheckExemption,
   updateAdminPolicy,
   updateAdminUserPlan,
 } from "../services/admin";
@@ -228,6 +229,7 @@ const AdminPage = ({ onBack }) => {
   const [appliedSearchQuery, setAppliedSearchQuery] = useState("");
   const [directUidInput, setDirectUidInput] = useState("");
   const [selectedUser, setSelectedUser] = useState(null);
+  const [updatingExemption, setUpdatingExemption] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [updatingPlan, setUpdatingPlan] = useState(false);
   const [resettingUsage, setResettingUsage] = useState(false);
@@ -536,6 +538,26 @@ const AdminPage = ({ onBack }) => {
       }
     } finally {
       setUpdatingPlan(false);
+    }
+  };
+
+  const handleToggleAppCheckExemption = async () => {
+    if (!selectedUser?.uid || updatingExemption) return;
+    const { uid, email } = selectedUser;
+    setUpdatingExemption(true);
+    setBanner(null);
+    try {
+      const { appCheck } = await setAdminUserAppCheckExemption(uid, !selectedUser.appCheck?.exemptUntil);
+      setSelectedUser((prev) => (prev?.uid === uid ? { ...prev, appCheck } : prev));
+      setBanner({ type: "success", text: t("admin.userAppCheckUpdated", { target: email || uid }) });
+    } catch (err) {
+      if (err?.status === 403) {
+        setAccessDenied(true);
+      } else {
+        setBanner({ type: "error", text: t("admin.userAppCheckError") });
+      }
+    } finally {
+      setUpdatingExemption(false);
     }
   };
 
@@ -1539,6 +1561,51 @@ const AdminPage = ({ onBack }) => {
                             </>
                           ) : null}
                         </div>
+
+                        {selectedUser.appCheck && (
+                          <div className="admin-inspector-block">
+                            <span className="admin-field-label">{t("admin.userAppCheckTitle")}</span>
+                            {selectedUser.appCheck.lastFailure ? (
+                              <div className="admin-app-check-failure">
+                                <strong>
+                                  {selectedUser.appCheck.lastFailure.supportCode} ·{" "}
+                                  {t(`admin.userAppCheckReason_${selectedUser.appCheck.lastFailure.reason}`)}
+                                </strong>
+                                <span className="admin-field-default">
+                                  {t(
+                                    selectedUser.appCheck.lastFailure.appBuild
+                                      ? "admin.userAppCheckMetaBuild"
+                                      : "admin.userAppCheckMeta",
+                                    {
+                                      client: t(`admin.metricsAppCheck_${selectedUser.appCheck.lastFailure.client}`),
+                                      build: selectedUser.appCheck.lastFailure.appBuild,
+                                      time: formatDateTimeLocal(selectedUser.appCheck.lastFailure.at, language),
+                                    }
+                                  )}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="admin-field-default">{t("admin.userAppCheckNone")}</span>
+                            )}
+                            {selectedUser.appCheck.exemptUntil && (
+                              <span className="admin-field-default">
+                                {t("admin.userAppCheckAllowedUntil", {
+                                  time: formatDateTimeLocal(selectedUser.appCheck.exemptUntil, language),
+                                })}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-secondary admin-app-check-btn"
+                              onClick={handleToggleAppCheckExemption}
+                              disabled={updatingExemption || detailLoading}
+                            >
+                              {selectedUser.appCheck.exemptUntil
+                                ? t("admin.userAppCheckRevoke")
+                                : t("admin.userAppCheckAllow")}
+                            </button>
+                          </div>
+                        )}
 
                         <div className="admin-inspector-actions">
                           {!confirmingUsageReset ? (

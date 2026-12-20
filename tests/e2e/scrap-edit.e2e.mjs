@@ -823,3 +823,64 @@ for (const { name, options } of viewports) {
     }
   });
 }
+
+for (const { name, options } of viewports) {
+  test(`${name}: 공식 앱 확인에 실패하면 문의 코드를 보여주고, 관리자가 원인을 보고 허용한다`, { timeout: 90_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", timezoneId: "Asia/Seoul" });
+    t.after(() => context.close());
+    const blocked = { uid: "blocked-1", email: "blocked@example.com", plan: "free", lastSeenAt: new Date().toISOString() };
+    const appCheck = {
+      lastFailure: {
+        reason: "load",
+        supportCode: "AC-1",
+        client: "app",
+        appBuild: 10,
+        at: new Date().toISOString(),
+      },
+      exemptUntil: null,
+    };
+    await context.route(`${WORKER_URL}/**`, (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "*",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      const { pathname } = new URL(request.url());
+      const json = (body, status = 200) => route.fulfill({ status, headers, json: body });
+      if (pathname === "/scraps/ingest") {
+        return json({ error: "x", code: "APP_CHECK_REQUIRED", reason: "load", supportCode: "AC-1" }, 403);
+      }
+      if (pathname === "/admin/users") return json({ users: [blocked], totalUsers: 1, proUsers: 0 });
+      if (pathname === `/admin/users/${blocked.uid}/app-check`) {
+        const { exempt } = request.postDataJSON();
+        appCheck.exemptUntil = exempt ? new Date(Date.now() + 7 * 86400000).toISOString() : null;
+        return json({ uid: blocked.uid, appCheck });
+      }
+      if (pathname === `/admin/users/${blocked.uid}`) return json({ ...blocked, quota: null, appCheck });
+      if (pathname.startsWith("/admin/")) return json({});
+      return json({}, 503);
+    });
+    const page = await context.newPage();
+    await signIn(page, `app-check-${name}@example.com`);
+    await acceptTerms(page);
+
+    await page.locator(".first-save-welcome").waitFor();
+    await page.getByRole("button", { name: "내 링크 붙여넣기" }).click();
+    const dialog = page.locator(".dialog-box").last();
+    await dialog.locator('input:not([type="file"])').first().fill("https://example.com/article");
+    await dialog.locator('button[type="submit"]').first().click();
+    await page.getByText("문의 코드: AC-1").first().waitFor();
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-app-check-blocked.png` });
+
+    await page.goto(`${APP_URL}/admin`);
+    await page.getByRole("tab", { name: /사용자/ }).click();
+    await page.getByText(blocked.email).first().click();
+    await page.getByText("AC-1 · 확인을 실행하지 못함").waitFor();
+    await page.getByRole("button", { name: "7일 동안 허용" }).click();
+    await page.getByRole("button", { name: "예외 해제" }).waitFor();
+    await page.locator(".admin-app-check-failure").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-app-check-admin.png` });
+  });
+}

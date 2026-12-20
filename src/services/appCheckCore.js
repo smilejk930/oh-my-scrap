@@ -1,5 +1,19 @@
 export const APP_CHECK_HEADER = "X-Firebase-AppCheck";
 
+/**
+ * 실패 원인을 안내와 문의 대응에 쓸 세 가지로 나눕니다.
+ * `load`: 확인 프로그램을 불러오거나 실행하지 못함, `timeout`: 연결 문제, `rejected`: Google이 발급을 거절함
+ */
+export const classifyAppCheckError = (error) => {
+  const code = String(error?.code || "");
+  if (code.includes("recaptcha-error")) return "load";
+  if (/fetch-network-error|exchange-timeout/.test(code)) return "timeout";
+  if (/throttle|fetch-status-error/.test(code)) return "rejected";
+  const message = String(error?.message || "");
+  if (/dynamically imported module|importing a module/i.test(message)) return "load";
+  return /network|timed? ?out|connect/i.test(message) ? "timeout" : "rejected";
+};
+
 /** 토큰을 기다리는 최대 시간. App Check가 느리거나 막혀도 요청은 토큰 없이 보냅니다. */
 const DEFAULT_WAIT_MS = 2500;
 /** 서버가 거절한 뒤에는 토큰 없이 보내도 다시 거절되므로 조금 더 기다립니다. */
@@ -8,7 +22,7 @@ const DEFAULT_RETRY_WAIT_MS = 5000;
 const DEFAULT_COOLDOWN_MS = 60 * 1000;
 
 /**
- * App Check 토큰을 제한 시간 안에 가져오는 함수를 만듭니다. 실패하면 예외 없이 빈 문자열을 반환합니다.
+ * App Check 토큰을 제한 시간 안에 가져오는 함수를 만듭니다. 실패해도 예외 없이 `{ token: "", reason }`을 반환합니다.
  * 토큰 보관과 갱신은 `loadToken({ forceRefresh })`이 호출하는 Firebase SDK가 맡습니다.
  * `retry: true`는 서버가 거절한 뒤의 재시도로, 실패 후 대기 시간을 무시하고 바로 다시 받습니다.
  */
@@ -21,6 +35,13 @@ export const createAppCheckTokenSource = ({
 }) => {
   const pending = new Map();
   let skipUntil = 0;
+  let lastReason = "";
+
+  const fail = (reason) => {
+    skipUntil = nowFn() + cooldownMs;
+    lastReason = reason;
+    return { token: "", reason };
+  };
 
   const startLoading = (forceRefresh) => {
     if (pending.has(forceRefresh)) return pending.get(forceRefresh);
@@ -28,14 +49,12 @@ export const createAppCheckTokenSource = ({
       .then(() => loadToken({ forceRefresh }))
       .then(
         (token) => {
+          if (!token) return fail("rejected");
           // 늦게라도 성공했으면 다음 요청부터 바로 다시 사용합니다.
-          skipUntil = token ? 0 : nowFn() + cooldownMs;
-          return token || "";
+          skipUntil = 0;
+          return { token, reason: "" };
         },
-        () => {
-          skipUntil = nowFn() + cooldownMs;
-          return "";
-        }
+        (error) => fail(classifyAppCheckError(error))
       )
       .finally(() => {
         pending.delete(forceRefresh);
@@ -45,13 +64,10 @@ export const createAppCheckTokenSource = ({
   };
 
   return async ({ retry = false, forceRefresh = false } = {}) => {
-    if (!retry && nowFn() < skipUntil) return "";
+    if (!retry && nowFn() < skipUntil) return { token: "", reason: lastReason };
     let timer;
     const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => {
-        skipUntil = nowFn() + cooldownMs;
-        resolve("");
-      }, retry ? retryWaitMs : waitMs);
+      timer = setTimeout(() => resolve(fail("timeout")), retry ? retryWaitMs : waitMs);
     });
     try {
       return await Promise.race([startLoading(forceRefresh), timeout]);

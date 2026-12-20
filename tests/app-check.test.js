@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAppCheckTokenSource, sendWithAppCheckRetry } from "../src/services/appCheckCore.js";
+import {
+  classifyAppCheckError,
+  createAppCheckTokenSource as createSource,
+  sendWithAppCheckRetry,
+} from "../src/services/appCheckCore.js";
+
+/** 토큰만 확인하는 테스트용 */
+const createAppCheckTokenSource = (options) => {
+  const getToken = createSource(options);
+  return async (callOptions) => (await getToken(callOptions)).token;
+};
 
 const deferred = () => {
   let resolve;
@@ -124,4 +134,31 @@ test("app check: no resend without a token or for other responses", async () => 
     assert.equal(result.tokenOptions.length, 0);
     assert.equal(result.response.bodyUsed, false);
   }
+});
+
+test("app check: failure reasons are classified and kept during the cooldown", async () => {
+  for (const [error, reason] of [
+    [{ code: "appCheck/recaptcha-error" }, "load"],
+    [new TypeError("Failed to fetch dynamically imported module: x"), "load"],
+    [{ code: "appCheck/fetch-network-error" }, "timeout"],
+    [{ code: "appCheck/exchange-timeout" }, "timeout"],
+    [new Error("A network error has occurred"), "timeout"],
+    [{ code: "appCheck/initial-throttle" }, "rejected"],
+    [new Error("App attestation failed."), "rejected"],
+    [undefined, "rejected"],
+  ]) {
+    assert.equal(classifyAppCheckError(error), reason);
+  }
+
+  const getToken = createSource({
+    loadToken: async () => {
+      throw Object.assign(new Error("x"), { code: "appCheck/recaptcha-error" });
+    },
+    nowFn: () => 0,
+  });
+  assert.deepEqual(await getToken(), { token: "", reason: "load" });
+  assert.deepEqual(await getToken(), { token: "", reason: "load" });
+
+  const slow = createSource({ loadToken: () => new Promise(() => {}), waitMs: 5 });
+  assert.deepEqual(await slow(), { token: "", reason: "timeout" });
 });

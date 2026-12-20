@@ -1324,13 +1324,15 @@ workerTest(
 const APP_ORIGIN = "https://app.ohmyscrap.app";
 const withAppCheck = (token) => ({ "X-Firebase-AppCheck": token });
 const askQuota = (h, headers) => h.request("u1", "GET", "/quota", undefined, headers);
+const analyzeWith = (h, headers, uid = "u1") =>
+  h.request(uid, "POST", "/analyze", { content: "text", language: "en" }, headers);
 
 // 공개 키 캐시가 비어 있어야 하므로 다른 App Check 테스트보다 먼저 실행합니다.
 workerTest("app check: enforce lets requests through when Google keys are unavailable", { APP_CHECK_MODE: "enforce" }, async (h) => {
   h.appCheckJwks = () => json({}, 500);
-  assert.equal((await askQuota(h, withAppCheck(await signAppCheckToken()))).status, 200);
+  assert.equal((await analyzeWith(h, withAppCheck(await signAppCheckToken()))).status, 200);
   assert.ok(h.logs.some((line) => line.includes("app_check_unavailable")));
-  assert.equal((await askQuota(h)).status, 403);
+  assert.equal((await analyzeWith(h)).status, 403);
 });
 
 workerTest(
@@ -1378,4 +1380,69 @@ workerTest("app check: enforce rejects missing, forged and expired tokens before
 
 workerTest("app check: enforce keeps account deletion available", { APP_CHECK_MODE: "enforce" }, async (h) => {
   assert.equal((await h.request("u1", "DELETE", "/account/quota")).status, 200);
+});
+
+workerTest(
+  "app check: admins see the last failure and can allow the user for 7 days",
+  { APP_CHECK_MODE: "enforce", ADMIN_EMAILS: "boss@example.com", ALLOWED_ORIGINS: `https://ohmyscrap.app,${APP_ORIGIN}` },
+  async (h) => {
+    const uid = "blocked-user";
+    const detail = async () => (await h.request("boss", "GET", `/admin/users/${uid}`)).body.appCheck;
+    const allow = (exempt, as = "boss") => h.request(as, "PUT", `/admin/users/${uid}/app-check`, { exempt });
+    const fromApp = { Origin: APP_ORIGIN, "X-App-Check-Status": "timeout;10" };
+    assert.deepEqual(await detail(), { lastFailure: null, exemptUntil: null });
+
+    const rejected = await analyzeWith(h, fromApp, uid);
+    assert.deepEqual(
+      [rejected.status, rejected.body.reason, rejected.body.supportCode],
+      [403, "timeout", "AC-2"]
+    );
+    assert.deepEqual((await detail()).lastFailure, {
+      reason: "timeout",
+      supportCode: "AC-2",
+      client: "app",
+      appBuild: 10,
+      at: new Date(NOON).toISOString(),
+    });
+
+    // 막힌 사용자도 크레딧을 조회할 수 있고, 그래서 관리자 목록에서 찾을 수 있습니다.
+    assert.equal((await h.request(uid, "GET", "/quota", undefined, fromApp)).status, 200);
+    const { body } = await h.request("boss", "GET", `/admin/users?q=${uid}`);
+    assert.equal(body.users[0].uid, uid);
+
+    // 상태 헤더가 없는 구버전과 허용 목록에 없는 값은 같은 원인으로 봅니다.
+    assert.equal((await analyzeWith(h, {}, uid)).body.supportCode, "AC-4");
+    assert.equal((await analyzeWith(h, { "X-App-Check-Status": "<b>;1" }, uid)).body.supportCode, "AC-4");
+    assert.equal((await analyzeWith(h, withAppCheck("broken"), uid)).body.supportCode, "AC-5");
+
+    assert.equal((await allow(true, uid)).status, 403);
+    assert.equal((await allow("yes")).status, 400);
+    assert.equal((await allow(true)).body.appCheck.exemptUntil, new Date(NOON + 7 * DAY).toISOString());
+    assert.equal((await analyzeWith(h, {}, uid)).status, 200);
+    assert.equal((await allow(false)).body.appCheck.exemptUntil, null);
+    assert.equal((await analyzeWith(h, {}, uid)).status, 403);
+
+    await allow(true);
+    mock.timers.setTime(NOON + 7 * DAY);
+    assert.equal((await analyzeWith(h, {}, uid)).status, 403);
+
+    // 다른 종류에서 성공하면 남고, 같은 종류에서 성공하면 지웁니다.
+    const valid = withAppCheck(await signAppCheckToken());
+    assert.equal((await analyzeWith(h, { ...valid, Origin: APP_ORIGIN }, uid)).status, 200);
+    assert.equal((await detail()).lastFailure.client, "web");
+    assert.equal((await analyzeWith(h, valid, uid)).status, 200);
+    assert.equal((await detail()).lastFailure, null);
+
+    await analyzeWith(h, {}, uid);
+    await allow(true);
+    await h.request(uid, "DELETE", "/account/quota");
+    assert.deepEqual(await detail(), { lastFailure: null, exemptUntil: null });
+  }
+);
+
+workerTest("app check: nothing is recorded before the user agrees to the terms", { APP_CHECK_MODE: "enforce", ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  h.termsVersion = () => null;
+  assert.equal((await analyzeWith(h, {}, "new-user")).body.code, "TERMS_REQUIRED");
+  const { body } = await h.request("boss", "GET", "/admin/users/new-user");
+  assert.equal(body.appCheck.lastFailure, null);
 });
