@@ -35,6 +35,7 @@ npm run android:bundle   # android/app/build/outputs/bundle/release/app-release.
 - 패키지 이름은 `app.ohmyscrap`입니다. Google Play에 한 번 올리면 바꿀 수 없습니다.
 - WebView 주소는 `https://app.ohmyscrap.app`(`capacitor.config.json`의 `server.hostname`)입니다. 실제 접속하는 사이트가 아니며, Worker의 `ALLOWED_ORIGINS`에 같은 값이 있어야 합니다. 출시 후 바꾸면 사용자의 로그인과 로컬 데이터가 초기화됩니다.
 - `ShareIntentPlugin.java`는 `ACTION_SEND`(텍스트·이미지 1장, 15MB 이하)를 받아 `src/native/shareIntent.js`로 전달합니다. `content://` 주소만 받고 이 앱의 파일 주소는 거부합니다.
+- `@capacitor-firebase/app-check`가 Play Integrity로 공식 앱인지 확인합니다. Firebase 콘솔 App Check에 앱과 서명 키 SHA-256을 등록해야 토큰이 발급됩니다. 기본 설정에서는 Google Play가 아닌 App Distribution으로 설치한 앱은 확인되지 않습니다.
 - `allowBackup="false"`로 로그인 정보가 Google 백업에 복사되지 않게 합니다.
 - Google 로그인 SDK는 `variables.gradle`의 `rgcfaIncludeGoogle = true`로 포함됩니다.
 - 테스터용(debug) 빌드는 `app/src/debug/res`에서 이름을 `Test OhMyScrap`, 아이콘 배경을 노란색으로 바꿔 웹앱(PWA)과 구분합니다. Google Play용(release) 빌드는 `OhMyScrap` 그대로입니다. 패키지 이름은 같으므로 두 빌드를 한 휴대폰에 함께 설치할 수는 없습니다.

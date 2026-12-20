@@ -31,6 +31,8 @@
 - `[scrapRemovals.js:applyRemovedScraps]` — `async (refs, getItems, isCancelled) => Promise<boolean>`: 증분 구독의 `removed` 문서를 `getDocFromCache`로 확인해, 삭제된 항목만 목록 `Map`에서 제거하고 서버 확인을 기다리는 수정은 최신 내용으로 유지합니다. 확인하는 사이 바뀐 항목은 덮어쓰지 않습니다.
 - `[userSettings.js]` — `users/{uid}` 스냅샷 처리 결정(`decideUserSettingsAction`)을 제공합니다. 문서 생성은 `[AuthContext.jsx:acceptTerms]`가 담당합니다.
 - `[scraper.js:getProxyBaseUrl]`, `[scraper.js:getAuthHeaders]`, `[scraper.js:fetchWithTimeout]`, `[scraper.js:sanitizeHttpUrl]`, `[scraper.js:openSafeUrl]`, `[scraper.js:FORCED_SITE_TAGS]`, `[scraper.js:getForcedSiteTag]`, `[scraper.js:generateBasicTags]`
+- `[appCheckCore.js:createAppCheckTokenSource]` — App Check 토큰을 제한 시간 안에 가져오고 실패 후 잠시 건너뛰는 로직입니다(`node:test` 대상).
+- `[appCheckCore.js:sendWithAppCheckRetry]` — Worker가 `APP_CHECK_REQUIRED`로 거절하면 토큰을 다시 받아 한 번만 재전송합니다. `fetchWithTimeout`을 쓰는 모든 인증 요청에 적용되며, 서버가 크레딧 차감·저장 전에 거절하는 것을 전제로 합니다. `getAuthHeaders()`는 ID 토큰과 함께 App Check 헤더를 반환합니다.
 
 ## Invariants
 - `[gemini.js:analyzeContent]` — 입력 `content`는 비어 있으면 텍스트 모드에서는 `"No content found on this page."`, 이미지 멀티모달 모드(`options.image`)에서는 빈 문자열로 전달되고 최대 12,000자로 잘리며, 일반 요청은 `80,000`ms, 이미지 요청은 `85,000`ms, 영상 멀티모달 요청(`videoUrl`)은 `90,000`ms 타임아웃으로 Worker `POST /analyze`를 호출합니다. 응답에 `contentType`이 없으면 `videoUrl ? "video" : "general"`로 폴백하며, `isAiQuotaError(error)` 또는 `options.throwOnError`가 `true`이면 예외를 그대로 상위로 throw하고 그 외 일반 실패 시에만 `[translations.js:translate]` 기반 다국어 폴백 객체(`en`/`ja`/`ko`/`zh`)를 반환합니다.

@@ -2451,6 +2451,47 @@ const AdminPage = ({ onBack }) => {
                       })()}
                     </section>
 
+                    {/* App Check (anonymous totals) */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <h2>{t("admin.metricsAppCheckTitle")}</h2>
+                        <p>{t("admin.metricsAppCheckDesc")}</p>
+                      </div>
+                      {(() => {
+                        const rows = Object.entries(metricsData.appCheck || {}).flatMap(
+                          ([client, results]) => {
+                            const total = Object.values(results).reduce((sum, n) => sum + n, 0);
+                            return Object.entries(results)
+                              .filter(([, count]) => count > 0)
+                              .map(([result, count]) => ({
+                                key: `${client}-${result}`,
+                                label: `${t(`admin.metricsAppCheck_${client}`)} · ${t(`admin.metricsAppCheck_${result}`)}`,
+                                count,
+                                pct: Math.round((count / total) * 1000) / 10,
+                              }));
+                          }
+                        );
+                        if (rows.length === 0) {
+                          return <p className="admin-field-default">{t("admin.metricsAppCheckEmpty")}</p>;
+                        }
+                        return (
+                          <div className="admin-metrics-dist-list">
+                            {rows.map((row) => (
+                              <div key={row.key} className="admin-metrics-dist-row">
+                                <span className="admin-metrics-dist-label">{row.label}</span>
+                                <div className="admin-metrics-dist-track">
+                                  <div className="admin-metrics-dist-fill" style={{ width: `${row.pct}%` }} />
+                                </div>
+                                <span className="admin-metrics-dist-val">
+                                  {row.count.toLocaleString()} ({row.pct}%)
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </section>
+
                     {/* Phase Conversion Funnels */}
                     <section className="admin-card">
                       <div className="admin-card-head">

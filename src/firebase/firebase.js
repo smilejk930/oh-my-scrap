@@ -19,7 +19,7 @@ import {
 import { prepareLocalCache, watchSessionEnd } from "../services/localUserData";
 import { isNativePlatform } from "../utils/externalLink";
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
@@ -35,7 +35,7 @@ export const auth = isNativePlatform()
   : getAuth(app);
 
 // 자동 화면 점검(`npm run e2e`)용입니다. 프로덕션 빌드에서는 DEV가 false라 제거됩니다.
-const useEmulators =
+export const useEmulators =
   import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === "true";
 if (useEmulators) {
   connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });

@@ -5,6 +5,7 @@ import {
   createVirtualClock,
   geminiJson,
   json,
+  signAppCheckToken,
   youtubeItem,
 } from "./helpers/workerHarness.js";
 
@@ -1317,3 +1318,64 @@ workerTest(
     });
   }
 );
+
+// ---------- App Check
+
+const APP_ORIGIN = "https://app.ohmyscrap.app";
+const withAppCheck = (token) => ({ "X-Firebase-AppCheck": token });
+const askQuota = (h, headers) => h.request("u1", "GET", "/quota", undefined, headers);
+
+// 공개 키 캐시가 비어 있어야 하므로 다른 App Check 테스트보다 먼저 실행합니다.
+workerTest("app check: enforce lets requests through when Google keys are unavailable", { APP_CHECK_MODE: "enforce" }, async (h) => {
+  h.appCheckJwks = () => json({}, 500);
+  assert.equal((await askQuota(h, withAppCheck(await signAppCheckToken()))).status, 200);
+  assert.ok(h.logs.some((line) => line.includes("app_check_unavailable")));
+  assert.equal((await askQuota(h)).status, 403);
+});
+
+workerTest(
+  "app check: monitor never blocks and counts results by client",
+  { APP_CHECK_MODE: "monitor", ADMIN_EMAILS: "boss@example.com", ALLOWED_ORIGINS: `https://ohmyscrap.app,${APP_ORIGIN}` },
+  async (h) => {
+    assert.equal((await askQuota(h, withAppCheck(await signAppCheckToken()))).status, 200);
+    assert.equal((await askQuota(h)).status, 200);
+    assert.equal((await askQuota(h, withAppCheck("broken"))).status, 200);
+    assert.equal((await askQuota(h, { Origin: APP_ORIGIN })).status, 200);
+
+    const { body } = await h.request("boss", "GET", "/admin/metrics?days=7");
+    assert.deepEqual(body.appCheck, {
+      web: { valid: 1, missing: 1, invalid: 1, unavailable: 0 },
+      app: { valid: 0, missing: 1, invalid: 0, unavailable: 0 },
+    });
+    assert.equal(body.overview.activeUsers, 0);
+  }
+);
+
+workerTest("app check: enforce rejects missing, forged and expired tokens before using credits", { APP_CHECK_MODE: "enforce" }, async (h) => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const valid = await signAppCheckToken();
+  const [head, , signature] = valid.split(".");
+  const [, otherPayload] = (await signAppCheckToken({ sub: "other" })).split(".");
+  const bad = [
+    undefined,
+    "broken",
+    `${head}.${otherPayload}.${signature}`,
+    await signAppCheckToken({ exp: nowSec - 1 }),
+    await signAppCheckToken({ aud: ["projects/1"] }),
+    await signAppCheckToken({ iss: "https://firebaseappcheck.googleapis.com/1" }),
+    await signAppCheckToken({}, { typ: "other" }),
+  ];
+  for (const token of bad) {
+    const res = await h.request("u1", "POST", "/analyze", { content: "text", language: "en" }, token ? withAppCheck(token) : {});
+    assert.deepEqual([res.status, res.body.code], [403, "APP_CHECK_REQUIRED"]);
+  }
+  assert.deepEqual(h.usage("u1"), []);
+  assert.equal(h.geminiPayloads.length, 0);
+
+  const ok = await h.request("u1", "POST", "/analyze", { content: "text", language: "en" }, withAppCheck(valid));
+  assert.equal(ok.status, 200);
+});
+
+workerTest("app check: enforce keeps account deletion available", { APP_CHECK_MODE: "enforce" }, async (h) => {
+  assert.equal((await h.request("u1", "DELETE", "/account/quota")).status, 200);
+});

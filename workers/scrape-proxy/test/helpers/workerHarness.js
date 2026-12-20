@@ -40,24 +40,48 @@ const publicJwk = { ...(await crypto.subtle.exportKey("jwk", publicKey)), kid: K
 
 const encodePart = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
-export const signIdToken = async (uid, claims = {}) => {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const input = `${encodePart({ alg: "RS256", kid: KEY_ID })}.${encodePart({
-    aud: PROJECT_ID,
-    iss: `https://securetoken.google.com/${PROJECT_ID}`,
-    sub: uid,
-    iat: nowSec,
-    exp: nowSec + 3600,
-    email: `${uid}@example.com`,
-    email_verified: true,
-    ...claims,
-  })}`;
+const signJwt = async (header, payload) => {
+  const input = `${encodePart(header)}.${encodePart(payload)}`;
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
     privateKey,
     new TextEncoder().encode(input)
   );
   return `${input}.${Buffer.from(signature).toString("base64url")}`;
+};
+
+export const signIdToken = async (uid, claims = {}) => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return signJwt(
+    { alg: "RS256", kid: KEY_ID },
+    {
+      aud: PROJECT_ID,
+      iss: `https://securetoken.google.com/${PROJECT_ID}`,
+      sub: uid,
+      iat: nowSec,
+      exp: nowSec + 3600,
+      email: `${uid}@example.com`,
+      email_verified: true,
+      ...claims,
+    }
+  );
+};
+
+const PROJECT_NUMBER = "157819867710";
+
+export const signAppCheckToken = async (claims = {}, { typ = "JWT" } = {}) => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return signJwt(
+    { alg: "RS256", typ, kid: KEY_ID },
+    {
+      iss: `https://firebaseappcheck.googleapis.com/${PROJECT_NUMBER}`,
+      aud: [`projects/${PROJECT_NUMBER}`, `projects/${PROJECT_ID}`],
+      sub: "1:157819867710:web:test",
+      iat: nowSec,
+      exp: nowSec + 3600,
+      ...claims,
+    }
+  );
 };
 
 const createStorage = (record) => {
@@ -269,6 +293,7 @@ export const createHarness = (envOverrides = {}) => {
   const env = {
     ALLOWED_ORIGINS: ORIGIN,
     FIREBASE_PROJECT_ID: PROJECT_ID,
+    FIREBASE_PROJECT_NUMBER: PROJECT_NUMBER,
     GEMINI_API_KEY: "test-gemini",
     YOUTUBE_API_KEY: "test-youtube",
     AI_RATE_LIMIT_PER_MIN: "1000",
@@ -285,6 +310,7 @@ export const createHarness = (envOverrides = {}) => {
     /** uid => users 문서의 termsVersion. null이면 문서 없음, Response면 그대로 반환 */
     termsVersion: () => REQUIRED_TERMS_VERSION,
     consentLookups: 0,
+    appCheckJwks: () => json({ keys: [publicJwk] }),
     /** (fields, scrapId) => Response | undefined. throw하면 네트워크 오류로 처리됩니다. */
     onPatch: null,
     /** videoId => YouTube Data API 응답 본문 또는 Response */
@@ -337,6 +363,7 @@ export const createHarness = (envOverrides = {}) => {
       harness.geminiModels.push(model);
       return harness.gemini(payload, { model, signal: init.signal });
     }
+    if (url.hostname === "firebaseappcheck.googleapis.com") return harness.appCheckJwks();
     if (url.pathname.startsWith("/service_accounts/")) return json({ keys: [publicJwk] });
     if (url.pathname === "/youtube/v3/videos") {
       const videoId = url.searchParams.get("id");
@@ -359,7 +386,7 @@ export const createHarness = (envOverrides = {}) => {
   };
 
   const seenUids = new Set();
-  harness.request = async (uid, method, path, body) => {
+  harness.request = async (uid, method, path, body, headers = {}) => {
     // 동의 캐시는 모듈 전역이므로 하네스마다 처음 쓰는 사용자는 비우고 시작합니다.
     if (!seenUids.has(uid)) forgetConsent(uid);
     seenUids.add(uid);
@@ -371,6 +398,7 @@ export const createHarness = (envOverrides = {}) => {
           Origin: ORIGIN,
           Authorization: `Bearer ${await signIdToken(uid)}`,
           "CF-Connecting-IP": "203.0.113.7",
+          ...headers,
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       }),

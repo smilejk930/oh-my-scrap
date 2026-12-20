@@ -1,4 +1,6 @@
 import { auth } from "../firebase/firebase";
+import { getAppCheckHeaders } from "../firebase/appCheck";
+import { sendWithAppCheckRetry } from "./appCheckCore";
 import { translate } from "../i18n/translations";
 import { sanitizeHttpUrl, openExternalUrl } from "../utils/externalLink";
 
@@ -66,7 +68,8 @@ export const getProxyBaseUrl = () =>
 
 export const getAuthHeaders = async () => {
   const token = await auth.currentUser?.getIdToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  if (!token) return {};
+  return { Authorization: `Bearer ${token}`, ...(await getAppCheckHeaders()) };
 };
 
 export const openSafeUrl = (rawUrl) => {
@@ -224,7 +227,7 @@ export const generateBasicTags = (url, isYoutubeVideo) => {
   }
 };
 
-export const fetchWithTimeout = async (url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) => {
+const fetchOnceWithTimeout = async (url, options, timeoutMs) => {
   const externalSignal = options?.signal;
   if (
     !externalSignal &&
@@ -258,6 +261,14 @@ export const fetchWithTimeout = async (url, options = {}, timeoutMs = REQUEST_TI
     externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 };
+
+/** 제한 시간은 시도마다 따로 적용합니다. App Check 거절은 토큰을 다시 받아 한 번 재시도합니다. */
+export const fetchWithTimeout = (url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) =>
+  sendWithAppCheckRetry({
+    send: (headers) => fetchOnceWithTimeout(url, { ...options, headers }, timeoutMs),
+    headers: options?.headers,
+    getAppCheckHeaders,
+  });
 
 // Notion publish 페이지(*.notion.site)는 URL slug의 마지막 32자 hex가
 // page id이고 그 앞이 dash로 연결된 페이지 제목이라 이를 복원해 사용한다.

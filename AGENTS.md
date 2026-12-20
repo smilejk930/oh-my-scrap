@@ -85,7 +85,7 @@
 
 ### 4.1 시크릿 및 API 키 격리
 - `GEMINI_API_KEY`, `YOUTUBE_API_KEY`는 절대 클라이언트(`.env`의 `VITE_*`, `src/`)나 `workers/scrape-proxy/wrangler.toml`에 포함하지 않습니다.
-- 클라이언트 `.env`에는 Firebase 공개 설정(`VITE_FIREBASE_*`)과 공개 프록시 URL(`VITE_SCRAPE_PROXY_URL`)만 둡니다.
+- 클라이언트 `.env`에는 Firebase 공개 설정(`VITE_FIREBASE_*`), 공개 프록시 URL(`VITE_SCRAPE_PROXY_URL`), reCAPTCHA 공개 사이트 키(`VITE_RECAPTCHA_SITE_KEY`)만 둡니다.
 
 ### 4.2 테넌트 격리 및 Firestore 스키마 동기화
 - `scraps/{scrapId}`는 `userId == request.auth.uid`, `users/{userId}`는 `request.auth.uid == userId`로 클라이언트(`ScrapContext`, `AuthContext`)와 `firestore.rules`에서 이중 강제됩니다.

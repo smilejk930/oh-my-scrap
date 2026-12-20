@@ -38,6 +38,8 @@ import {
   pruneAiReports,
   wipeUserAiReports,
 } from "./aiReports.js";
+import { APP_CHECK_HEADER, getAppCheckMode, verifyAppCheckToken } from "./appCheck.js";
+import { createSignatureVerifier, decodeJwt } from "./jwt.js";
 import { readGeminiUsage, recordAiUsage, sumCostMicros } from "./aiUsage.js";
 import {
   applyFreeBudget,
@@ -52,6 +54,7 @@ import {
   TIER_LIMIT_KEYS,
 } from "./credits.js";
 import {
+  APP_CHECK_EVENT,
   buildAccountDeletionEvents,
   ALLOWED_PLANS,
   SHARE_ID_REGEX,
@@ -93,6 +96,9 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:4173",
   "http://127.0.0.1:5173",
 ];
+
+/** Android 앱(WebView)의 Origin. capacitor.config.json의 server.hostname과 같아야 합니다. */
+const NATIVE_APP_ORIGIN = "https://app.ohmyscrap.app";
 
 const YT_ID_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const YT_VIDEO_ID_ONLY_REGEX = /^[a-zA-Z0-9_-]{11}$/;
@@ -160,13 +166,7 @@ const GEMINI_RELAY_REGIONS = [
 
 const FIREBASE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
-const JWKS_CACHE_TTL_MS = 60 * 60 * 1000;
-const JWKS_MIN_REFRESH_INTERVAL_MS = 60 * 1000;
-
-let jwksCache = {
-  keysByKid: null,
-  fetchedAt: 0,
-};
+const verifyIdTokenSignature = createSignatureVerifier(FIREBASE_JWKS_URL, "Firebase");
 
 /**
  * Origin 허용 여부 확인
@@ -197,7 +197,7 @@ const buildCorsHeaders = (allowedOrigin) => {
     headers.set("Vary", "Origin");
   }
   headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization");
+  headers.set("Access-Control-Allow-Headers", `Content-Type, Accept, Authorization, ${APP_CHECK_HEADER}`);
   headers.set(
     "Access-Control-Expose-Headers",
     "X-Gemini-Route, X-Quota-Remaining, X-Quota-Limit, X-Quota-Reset, Retry-After, X-Proxy-Cache"
@@ -212,60 +212,6 @@ const jsonResponse = (body, status, corsHeaders) => {
   headers.set("Cache-Control", "no-store");
   headers.set("X-Content-Type-Options", "nosniff");
   return new Response(JSON.stringify(body), { status, headers });
-};
-
-const base64UrlToUint8Array = (str) => {
-  const base64 = str.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-};
-
-const decodeJwtJsonPart = (part) => {
-  const bytes = base64UrlToUint8Array(part);
-  const text = new TextDecoder().decode(bytes);
-  return JSON.parse(text);
-};
-
-const getGoogleSecureTokenJwks = async (forceRefresh = false) => {
-  const now = Date.now();
-  if (
-    !forceRefresh &&
-    jwksCache.keysByKid &&
-    now - jwksCache.fetchedAt < JWKS_CACHE_TTL_MS
-  ) {
-    return jwksCache.keysByKid;
-  }
-
-  if (
-    forceRefresh &&
-    jwksCache.keysByKid &&
-    now - jwksCache.fetchedAt < JWKS_MIN_REFRESH_INTERVAL_MS
-  ) {
-    return jwksCache.keysByKid;
-  }
-
-  const res = await fetch(FIREBASE_JWKS_URL, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch Firebase JWKS: HTTP ${res.status}`);
-  }
-  const data = await res.json();
-  const keys = Array.isArray(data?.keys) ? data.keys : [];
-  const keysByKid = {};
-  for (const jwk of keys) {
-    if (jwk?.kid) {
-      keysByKid[jwk.kid] = jwk;
-    }
-  }
-  jwksCache = { keysByKid, fetchedAt: now };
-  return keysByKid;
 };
 
 const requireAdmin = (authResult, env, corsHeaders) => {
@@ -288,23 +234,9 @@ const verifyFirebaseIdToken = async (request, env) => {
   }
 
   const token = match[1];
-  const parts = token.split(".");
-  if (parts.length !== 3) {
-    return { ok: false, reason: "Malformed JWT" };
-  }
-
-  let header;
-  let payload;
-  try {
-    header = decodeJwtJsonPart(parts[0]);
-    payload = decodeJwtJsonPart(parts[1]);
-  } catch {
-    return { ok: false, reason: "Invalid JWT encoding" };
-  }
-
-  if (header?.alg !== "RS256" || typeof header?.kid !== "string" || !header.kid) {
-    return { ok: false, reason: "Unsupported JWT header" };
-  }
+  const jwt = decodeJwt(token);
+  if (!jwt.ok) return jwt;
+  const { payload } = jwt;
 
   const projectId = (env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
   const expectedIssuer = `https://securetoken.google.com/${projectId}`;
@@ -324,36 +256,8 @@ const verifyFirebaseIdToken = async (request, env) => {
     return { ok: false, reason: "Invalid token claims" };
   }
 
-  let keysByKid = await getGoogleSecureTokenJwks(false);
-  let jwk = keysByKid[header.kid];
-  if (!jwk) {
-    keysByKid = await getGoogleSecureTokenJwks(true);
-    jwk = keysByKid[header.kid];
-  }
-  if (!jwk) {
-    return { ok: false, reason: "Unknown signing key" };
-  }
-
-  const cryptoKey = await crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["verify"]
-  );
-
-  const signatureBytes = base64UrlToUint8Array(parts[2]);
-  const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
-  const valid = await crypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
-    cryptoKey,
-    signatureBytes,
-    signingInput
-  );
-
-  if (!valid) {
-    return { ok: false, reason: "Invalid token signature" };
-  }
+  const signature = await verifyIdTokenSignature(jwt);
+  if (!signature.ok) return signature;
 
   const userEmail = typeof payload?.email === "string" ? payload.email.trim() : "";
   const normalizedEmail = userEmail.toLowerCase();
@@ -6813,6 +6717,44 @@ const handleScrapIngest = async (request, env, corsHeaders, authResult) => {
 const DEFAULT_ANDROID_UPDATE_URL = "https://play.google.com/store/apps/details?id=app.ohmyscrap";
 const CONSENT_EXEMPT_PATHS = new Set(["/account/quota", "/account/deleted"]);
 
+/** App Check 확인에서 제외합니다. 탈퇴는 항상 가능해야 하고, 종료 직전 비콘은 토큰을 기다릴 수 없습니다. */
+const APP_CHECK_EXEMPT_PATHS = new Set([...CONSENT_EXEMPT_PATHS, "/telemetry/events"]);
+
+/** 공식 웹·앱에서 온 요청인지 확인해 집계하고, `enforce`일 때만 거절 응답을 반환합니다. */
+const checkAppCheck = async (request, env, ctx, allowedOrigin, corsHeaders) => {
+  const mode = getAppCheckMode(env);
+  if (mode === "off") return null;
+
+  const client = allowedOrigin === NATIVE_APP_ORIGIN ? "app" : "web";
+  const verifyAndRecord = async () => {
+    const result = await verifyAppCheckToken(request.headers.get(APP_CHECK_HEADER), env);
+    const recorded = recordMetricEvents(
+      env,
+      ctx,
+      [{ eventName: APP_CHECK_EVENT, subKey: `${client}_${result}` }],
+      { isAdmin: false }
+    );
+    return { result, recorded };
+  };
+
+  if (mode === "monitor") {
+    // 기록만 하므로 응답을 늦추지 않습니다.
+    ctx.waitUntil(verifyAndRecord().then(({ recorded }) => recorded));
+    return null;
+  }
+
+  const { result } = await verifyAndRecord();
+  if (result === "valid" || result === "unavailable") return null;
+  return jsonResponse(
+    {
+      error: "We couldn't confirm this request came from the official app. Refresh or update the app and try again.",
+      code: "APP_CHECK_REQUIRED",
+    },
+    403,
+    corsHeaders
+  );
+};
+
 export default {
   async fetch(request, env, ctx) {
     const receivedAt = Date.now();
@@ -6884,6 +6826,12 @@ export default {
     // 5. 라우팅: 관리자 정책·플랜 제어(/admin/*), Gemini 분석·질의응답 및 사용자 쿼터/계정 정리
     if (reqUrl.pathname === "/admin" || reqUrl.pathname.startsWith("/admin/")) {
       return handleAdminRequest(request, reqUrl, env, corsHeaders, authResult);
+    }
+
+    // 5.3. 공식 웹·앱에서 온 요청인지 확인
+    if (!APP_CHECK_EXEMPT_PATHS.has(reqUrl.pathname)) {
+      const rejected = await checkAppCheck(request, env, ctx, allowedOrigin, corsHeaders);
+      if (rejected) return rejected;
     }
 
     // 5.5. 약관에 동의하지 않은 사용자는 탈퇴 관련 요청만 할 수 있습니다.

@@ -18,6 +18,8 @@ export const QUOTA_ERROR_CODES = new Set([
   "RATE_LIMITED",
   "PLAN_REQUIRED",
   "YOUTUBE_MULTIMODAL_CIRCUIT_OPEN",
+  // 한도 오류는 아니지만 같은 방식으로 번역된 안내를 보여줍니다.
+  "APP_CHECK_REQUIRED",
 ]);
 
 export const isAiQuotaError = (error) => Boolean(error && QUOTA_ERROR_CODES.has(error.code));
@@ -70,6 +72,8 @@ export const formatAiQuotaErrorMessage = (error, language = "en") => {
       return translate(normalizedLang, "quota.planRequired");
     case "YOUTUBE_MULTIMODAL_CIRCUIT_OPEN":
       return translate(normalizedLang, "quota.youtubeCircuitOpen");
+    case "APP_CHECK_REQUIRED":
+      return translate(normalizedLang, "quota.appCheckRequired");
     default:
       return error.message || translate(normalizedLang, "detail.analyzeError");
   }

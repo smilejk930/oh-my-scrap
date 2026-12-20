@@ -57,6 +57,11 @@ export const ACCOUNT_DELETION_EVENTS = {
   reason: "account_deleted_reason",
 };
 
+/** App Check 결과 집계(`web_valid`, `app_missing` 등). 사용자 식별자를 붙이지 않습니다. */
+export const APP_CHECK_EVENT = "app_check";
+const APP_CHECK_CLIENTS = ["web", "app"];
+const APP_CHECK_RESULTS = ["valid", "missing", "invalid", "unavailable"];
+
 const ACCOUNT_DELETION_TENURES = ["d0", "d1_7", "d8_30", "d31_90", "d91_plus", "unknown"];
 const ACCOUNT_DELETION_REASONS = [
   "not_needed",
@@ -98,6 +103,7 @@ const isSaveEvent = (eventName, outcome) =>
 
 export const ALLOWED_METRIC_EVENTS = new Set([
   ...Object.values(ACCOUNT_DELETION_EVENTS),
+  APP_CHECK_EVENT,
   ...ALLOWED_SERVER_METRIC_EVENTS,
   ...ALLOWED_CLIENT_METRIC_EVENTS,
   ...ALLOWED_PUBLIC_METRIC_EVENTS,
@@ -1310,29 +1316,42 @@ const queryOverviewAndFeatures = (sql, { sinceDayKey, untilDayKey, since14dKey }
   };
 };
 
-const queryAccountDeletions = (sql, { sinceDayKey, untilDayKey }) => {
-  const countBySubKey = (eventName, keys) => {
-    const counts = Object.fromEntries(keys.map((key) => [key, 0]));
-    const rows = sql
-      .exec(
-        `SELECT sub_key, SUM(count) AS cnt
-         FROM metric_daily_totals
-         WHERE day_key >= ? AND day_key <= ? AND event_name = ?
-         GROUP BY sub_key`,
-        sinceDayKey,
-        untilDayKey,
-        eventName
-      )
-      .toArray();
-    for (const row of rows) counts[row.sub_key] = Number(row.cnt) || 0;
-    return counts;
-  };
+const countBySubKey = (sql, { sinceDayKey, untilDayKey }, eventName, keys) => {
+  const counts = Object.fromEntries(keys.map((key) => [key, 0]));
+  const rows = sql
+    .exec(
+      `SELECT sub_key, SUM(count) AS cnt
+       FROM metric_daily_totals
+       WHERE day_key >= ? AND day_key <= ? AND event_name = ?
+       GROUP BY sub_key`,
+      sinceDayKey,
+      untilDayKey,
+      eventName
+    )
+    .toArray();
+  for (const row of rows) counts[row.sub_key] = Number(row.cnt) || 0;
+  return counts;
+};
 
+/** 공식 웹·앱 확인 결과를 `{ web: { valid, ... }, app: { ... } }`로 반환합니다. */
+const queryAppCheck = (sql, win) => {
+  const counts = countBySubKey(sql, win, APP_CHECK_EVENT, []);
+  return Object.fromEntries(
+    APP_CHECK_CLIENTS.map((client) => [
+      client,
+      Object.fromEntries(
+        APP_CHECK_RESULTS.map((result) => [result, counts[`${client}_${result}`] || 0])
+      ),
+    ])
+  );
+};
+
+const queryAccountDeletions = (sql, win) => {
   return {
-    total: countBySubKey(ACCOUNT_DELETION_EVENTS.total, [""])[""],
-    byTenure: countBySubKey(ACCOUNT_DELETION_EVENTS.tenure, ACCOUNT_DELETION_TENURES),
-    byPlan: countBySubKey(ACCOUNT_DELETION_EVENTS.plan, [...ALLOWED_PLANS]),
-    byReason: countBySubKey(ACCOUNT_DELETION_EVENTS.reason, ACCOUNT_DELETION_REASONS),
+    total: countBySubKey(sql, win, ACCOUNT_DELETION_EVENTS.total, [""])[""],
+    byTenure: countBySubKey(sql, win, ACCOUNT_DELETION_EVENTS.tenure, ACCOUNT_DELETION_TENURES),
+    byPlan: countBySubKey(sql, win, ACCOUNT_DELETION_EVENTS.plan, [...ALLOWED_PLANS]),
+    byReason: countBySubKey(sql, win, ACCOUNT_DELETION_EVENTS.reason, ACCOUNT_DELETION_REASONS),
   };
 };
 
@@ -1859,6 +1878,7 @@ export const buildMetricsSummary = ({
     activation: queryActivation(sql, win),
     proInterest: queryProInterest(sql, win),
     accountDeletions: queryAccountDeletions(sql, win),
+    appCheck: queryAppCheck(sql, win),
     aiUsage: queryAiUsage(sql, win),
     dailySeries,
     cohorts,
