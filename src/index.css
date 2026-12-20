@@ -7391,7 +7391,9 @@ input:focus {
   cursor: pointer;
 }
 
-#scrap-item-tour-sample .smart-summary-root {
+#scrap-item-tour-sample .smart-summary-root,
+#scrap-item-tour-sample .user-note-box,
+#scrap-item-tour-sample .scrap-chat-panel {
   scroll-margin-top: calc(84px + var(--safe-top));
 }
 
