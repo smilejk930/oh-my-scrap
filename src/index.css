@@ -3306,6 +3306,17 @@ input:focus {
   text-wrap: pretty;
 }
 
+/* 개인정보처리방침 변경 공지 */
+.privacy-update-banner {
+  background: var(--surface-subtle);
+  border-color: var(--hairline);
+  color: var(--text-primary);
+}
+
+.privacy-update-banner .consent-link {
+  padding-bottom: 0;
+}
+
 /* 타임캡슐 재발견 배너 (starter-card) */
 .rediscover-banner {
   display: flex;

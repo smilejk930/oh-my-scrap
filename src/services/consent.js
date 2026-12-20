@@ -16,3 +16,22 @@ export const getConsentStatus = ({ settings, confirmed }) => {
   if (settings?.termsVersion === TERMS_VERSION && settings.termsAgreedAt) return "accepted";
   return settings && confirmed ? "required" : "checking";
 };
+
+/**
+ * 다시 동의받지 않고 공지만 하는 개인정보처리방침 변경. 새로 공지할 때 `id`와 `publishedAt`을 함께 바꾸고
+ * `translations.js`의 `privacyUpdate.body`에 바뀐 내용을 적습니다.
+ */
+export const PRIVACY_UPDATE = {
+  id: "2026-12-20-app-check",
+  publishedAt: Date.parse("2026-12-20T14:30:00Z"),
+};
+
+/** 바뀌기 전 방침에 동의했고 아직 공지를 닫지 않은 사용자에게만 보여줍니다. */
+export const shouldShowPrivacyUpdate = ({ settings, dismissedId }) => {
+  const agreedAt = settings?.termsAgreedAt?.toMillis?.();
+  return (
+    Number.isFinite(agreedAt) &&
+    agreedAt < PRIVACY_UPDATE.publishedAt &&
+    dismissedId !== PRIVACY_UPDATE.id
+  );
+};

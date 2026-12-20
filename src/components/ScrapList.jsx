@@ -20,6 +20,7 @@ import ScrapDetailPane from "./ScrapDetailPane";
 import FirstAskPrompt from "./FirstAskPrompt";
 import FirstSaveWelcome from "./FirstSaveWelcome";
 import { AiPausedBanner } from "./AiCredits";
+import PrivacyUpdateBanner from "./PrivacyUpdateBanner";
 import RediscoverBanner from "./RediscoverBanner";
 import AskArchiveModal from "./AskArchiveModal";
 import SpaceRail, { SpaceFilterDropdown } from "./SpaceRail";
@@ -96,6 +97,7 @@ const ScrapList = ({
   profile,
   onOpenTools,
   onOpenProfile,
+  onOpenPrivacy,
   onScrollToTop,
   tour = null,
 }) => {
@@ -1460,6 +1462,7 @@ const ScrapList = ({
               }
             >
               <AiPausedBanner />
+              {!tour && <PrivacyUpdateBanner onOpenPrivacy={onOpenPrivacy} />}
 
               {isDefaultView && (
                 <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />
@@ -1743,6 +1746,7 @@ const ScrapList = ({
 
           {/* 타임캡슐 / 랜덤 재발견 배너 */}
           <AiPausedBanner />
+          {!tour && <PrivacyUpdateBanner onOpenPrivacy={onOpenPrivacy} />}
 
           {isDefaultView && (
             <RediscoverBanner scraps={scraps} onSelectScrap={handleSelectRediscoverScrap} />

@@ -723,6 +723,7 @@ const MainApp = () => {
             profile={profile}
             onOpenTools={() => setIsToolsOpen(true)}
             onOpenProfile={() => setIsProfileOpen(true)}
+            onOpenPrivacy={() => setLegalModalDoc("privacy")}
             onScrollToTop={handleScrollToTop}
             tour={tour}
           />

@@ -884,3 +884,43 @@ for (const { name, options } of viewports) {
     await page.screenshot({ path: `${SHOT_DIR}/${name}-app-check-admin.png` });
   });
 }
+
+for (const { name, options } of viewports) {
+  test(`${name}: 처리방침이 바뀌기 전에 동의한 사용자에게만 변경 공지를 보여준다`, async () => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR" });
+    try {
+      const page = await context.newPage();
+      const email = `privacy-${name}@example.com`;
+      await signIn(page, email);
+      await acceptTerms(page);
+      const uid = await findUid(email);
+      const setAgreedAt = (timestampValue) =>
+        admin(`${DOCS_URL}/users/${uid}?updateMask.fieldPaths=termsAgreedAt`, {
+          method: "PATCH",
+          body: JSON.stringify({ fields: { termsAgreedAt: { timestampValue } } }),
+        });
+      const banner = page.locator(".privacy-update-banner");
+
+      await setAgreedAt("2030-01-01T00:00:00Z");
+      await banner.waitFor({ state: "detached" });
+      await setAgreedAt("2026-12-20T01:00:00Z");
+      await banner.waitFor();
+      await page.screenshot({ path: `${SHOT_DIR}/privacy-update-${name}.png` });
+
+      await banner.locator(".consent-link").click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("Firebase App Check").first().waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+
+      await banner.locator(".rediscover-icon-btn").click();
+      await banner.waitFor({ state: "detached" });
+      await page.reload();
+      await page.locator(".app-layout").waitFor();
+      await page.waitForTimeout(1000);
+      assert.equal(await banner.count(), 0, "닫은 공지는 다시 뜨지 않아야 함");
+    } finally {
+      await context.close();
+    }
+  });
+}
