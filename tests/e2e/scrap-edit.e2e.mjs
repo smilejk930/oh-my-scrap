@@ -674,19 +674,53 @@ for (const { name, options } of viewports) {
       proNotify: false,
     };
     const asked = [];
+    // 서버에 저장된 대화. 오래된 것부터 25쌍으로 시작합니다.
+    let turns = Array.from({ length: 25 }, (_, index) => ({
+      id: `old-${index + 1}`,
+      createdAt: Date.UTC(2026, 10, 1 + index),
+      question: `예전 질문 ${index + 1}번`,
+      answer: `예전 답변 ${index + 1}번`,
+      basis: "summary",
+    }));
+    let dropResponse = false;
+    const deletions = [];
     await context.route(`${WORKER_URL}/**`, (route) => {
       const request = route.request();
       const headers = {
         "Access-Control-Allow-Origin": APP_URL,
         "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
       };
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-      const { pathname } = new URL(request.url());
+      const { pathname, searchParams } = new URL(request.url());
       if (pathname === "/quota") return route.fulfill({ headers, json: quota });
+      if (pathname === "/scrap-chat/history") {
+        if (request.method() === "DELETE") {
+          deletions.push(Object.fromEntries(searchParams));
+          const id = searchParams.get("id");
+          turns = id ? turns.filter((turn) => turn.id !== id) : [];
+          return route.fulfill({ headers, json: { ok: true } });
+        }
+        const end = Number(searchParams.get("before")) || turns.length;
+        const start = Math.max(0, end - 20);
+        return route.fulfill({
+          headers,
+          json: { turns: turns.slice(start, end), nextBefore: start > 0 ? start : null },
+        });
+      }
       if (pathname === "/scrap-chat") {
-        asked.push(request.postDataJSON());
+        const body = request.postDataJSON();
+        asked.push(body);
+        turns.push({
+          id: body.turnId,
+          createdAt: Date.now(),
+          question: body.message,
+          answer: dropResponse ? "끊긴 사이 저장된 답변" : "영상 답변",
+          basis: "video",
+        });
+        if (dropResponse) return route.abort();
         const used = { ...quota, remaining: { ...quota.remaining, videoMultimodal: 0 } };
-        return route.fulfill({ headers, json: { answer: "영상 답변", basis: "video", quota: used } });
+        return route.fulfill({ headers, json: { answer: "영상 답변", basis: "video", saved: true, quota: used } });
       }
       return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
     });
@@ -719,6 +753,42 @@ for (const { name, options } of viewports) {
       assert.equal(asked[0].watchVideo, true);
       assert.ok(!JSON.stringify(asked[0]).includes("비밀 메모"), "메모를 보내지 않아야 함");
       await shot("2-limit");
+
+      // 새로고침해도 대화가 남고, 이전 대화를 이어서 불러옵니다.
+      const openChat = async () => {
+        await page.reload();
+        await page.locator(`#scrap-item-e2e-video-${name}`).click();
+      };
+      const anyChat = page.locator(".scrap-chat-panel").filter({ visible: true }).first();
+      await openChat();
+      await anyChat.getByText("영상 답변", { exact: true }).waitFor();
+      assert.equal(await anyChat.getByText("예전 답변 1번", { exact: true }).count(), 0);
+      await anyChat.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      await shot("3-restored");
+      await anyChat.getByRole("button", { name: "이전 대화 더 보기" }).click();
+      await anyChat.getByText("예전 답변 1번", { exact: true }).waitFor();
+
+      // 응답이 끊겨도 서버에 저장된 답변을 찾아 보여줍니다.
+      dropResponse = true;
+      await anyChat.locator(".scrap-chat-input").fill("끊긴 질문");
+      await anyChat.locator(".scrap-chat-send-btn").click();
+      const recovered = anyChat.locator(".scrap-chat-bubble.assistant", { hasText: "끊긴 사이 저장된 답변" });
+      await recovered.waitFor();
+      assert.equal(await anyChat.locator(".is-error").count(), 0);
+
+      await recovered.getByRole("button", { name: "삭제", exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await page.waitForTimeout(300);
+      await shot("4-delete");
+      await dialog.getByRole("button", { name: "삭제", exact: true }).click();
+      await recovered.waitFor({ state: "detached" });
+      assert.equal(deletions.at(-1).id, asked.at(-1).turnId);
+
+      await anyChat.getByRole("button", { name: "대화 초기화" }).click();
+      await dialog.getByRole("button", { name: "삭제", exact: true }).click();
+      await anyChat.locator(".scrap-chat-messages").waitFor({ state: "detached" });
+      assert.equal(deletions.at(-1).id, undefined);
     } catch (error) {
       await shot("failure").catch(() => {});
       throw error;

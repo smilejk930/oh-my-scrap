@@ -25,6 +25,11 @@ import {
   SCRAP_SYNC_STORAGE_PREFIX,
 } from "../services/localUserData";
 import { applyRemovedScraps } from "../services/scrapRemovals";
+import {
+  cancelScrapChatDeletion,
+  flushScrapChatDeletions,
+  queueScrapChatDeletion,
+} from "../services/chatHistory";
 import { clearScrapChatSession } from "../utils/scrapChatSession";
 
 const DELTA_OVERLAP_MS = 10_000;
@@ -98,6 +103,11 @@ export const ScrapProvider = ({ children }) => {
     const sorted = sortScraps(Array.from(itemsMapRef.current.values()));
     setSnapshotState({ uid: targetUid, items: sorted });
   }, []);
+
+  // 지난번에 끝내지 못한 대화 삭제를 마칩니다.
+  useEffect(() => {
+    if (uid) void flushScrapChatDeletions(uid);
+  }, [uid]);
 
   useEffect(() => {
     activeUidRef.current = uid;
@@ -659,10 +669,13 @@ export const ScrapProvider = ({ children }) => {
         prevStatusMapRef.current.delete(id);
         commitMapToState(targetUid);
       }
+      if (targetUid) queueScrapChatDeletion(targetUid, id);
       try {
         await deleteDoc(doc(db, "scraps", id));
         clearScrapChatSession(id);
+        if (targetUid) void flushScrapChatDeletions(targetUid);
       } catch (error) {
+        if (targetUid) cancelScrapChatDeletion(targetUid, id);
         if (prevEntry && targetUid) {
           itemsMapRef.current.set(id, prevEntry);
           prevStatusMapRef.current.set(id, prevEntry.status || null);

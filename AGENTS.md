@@ -112,6 +112,7 @@
   - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트와 `/youtube-duration`은 `410 Gone`으로 차단).
 - AI 입력 제한: `/analyze` 본문 최대 12,000자, `/ask` 질문 최대 500자·스크랩 최대 120건·컨텍스트 최대 38,000자, `/scrap-chat` 원문 최대 30,000자.
 - `/scrap-chat`은 질문할 때마다 수집과 같은 안전 경로로 원문을 다시 읽어 원문만 근거로 답하고 저장하지 않습니다. YouTube는 `resolveYoutubeAnalysisPlan`이 영상 분석을 허용하거나(20분 이하) 길이가 50분 이하이면(`CHAT_LONG_VIDEO_MAX_SECONDS`, 0.1fps 저해상도) 영상을 직접 보고 답하며 영상 크레딧을 차감합니다. 볼 수 없거나 영상 크레딧이 부족하거나 스크린샷이면 요약으로 답하고 응답의 `basis`로 알립니다. 개인 메모는 보내지 않습니다.
+- 스크랩 대화 기록은 사용자별 `ChatHistory` Durable Object(`chat:{uid}`)에 Worker만 저장합니다(`GET`·`DELETE /scrap-chat/history`). 사용자가 지울 때까지 보관하고, 스크랩·계정 삭제 시 함께 지우며, 공개 공유나 `/ask` 컨텍스트에 포함하지 않습니다.
 - AI 모델 폴백 체인(`workers/scrape-proxy/src/index.js`): `gemini-helium`(`thinkingLevel: "low"`) → `gemini-3.5-flash-lite`. 사용자의 월 AI 비용이 상한(`monthlyCostCents`)의 절반을 넘으면 `gemini-3.5-flash-lite`만 사용하고, 상한에 닿으면 다음 달까지 AI를 멈춥니다(`src/credits.js`). Free 사용자 전체의 월 AI 비용이 `freeTotalMonthlyCostCents`에 닿으면 Free의 AI를 멈추고(Pro는 비용 합산·중단에서 제외) 앱에 이유를 공지합니다. 링크 저장은 계속되어야 합니다.
 
 ### 4.5 태그 및 중복 감지 규칙
@@ -128,7 +129,7 @@
   - **디자인 가이드 우선 확인 (`DESIGN.md`)**: 로컬 워크스페이스 루트에 `DESIGN.md`(Git 추적 제외, `.worktreeinclude`로 워크트리 복사)가 존재하면, 신규 기능 구현이나 UI·레이아웃·스타일 변경 작업 전 반드시 먼저 읽고 정의된 디자인 토큰·타이포그래피·컴포넌트 규칙을 따릅니다.
   - Tailwind 등 유틸리티 프레임워크 없이 `src/index.css`와 CSS 변수로 스타일링합니다.
   - 데스크톱(`>= 769px`) 독립 스크롤 2단 분할(`ScrapList` + `ScrapDetailPane`, `localStorage` 키 `oms_desktop_list_width`)과 모바일 확장 카드·하단 내비게이션 동작을 모두 고려하세요.
-  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_ai_paused_dismissed`, `oms_privacy_update_dismissed`, `oms_first_ask_dismissed`, `oms_app_tutorial_seen`, `oms_pending_share_url`)의 하위 호환성을 유지하세요.
+  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_ai_paused_dismissed`, `oms_privacy_update_dismissed`, `oms_first_ask_dismissed`, `oms_app_tutorial_seen`, `oms_pending_share_url`, `oms_chat_delete_pending:<uid>`)의 하위 호환성을 유지하세요.
 
 ---
 

@@ -17,6 +17,7 @@
 - `[scraper.js:extractFirstUrl]` — 임의의 텍스트(공유/클립보드 문자열)에서 첫 번째 유효 `http(s):` URL을 추출합니다.
 - `[scraper.js:normalizeUrlForDedup]` — YouTube ID 정규화, `www.` 제거, UTM/추적 파라미터 제거를 적용해 중복 판별용 정규 URL을 반환합니다.
 - `[scraper.js:applyRequiredTags]` — 강제 사이트 태그(`FORCED_SITE_TAGS`) 및 `"YouTube"` 태그를 중복 없이 맨 앞에 보장하고 최대 3개로 제한합니다.
+- `[chatHistory.js]` — 스크랩 대화 기록 조회·삭제와, 스크랩 삭제 시 대화 삭제 예약(`oms_chat_delete_pending:<uid>`, 실패하면 다음 실행에서 재시도)을 제공합니다.
 - `[gemini.js:chatWithScrap]` / `[gemini.js:classifyUnassignedScraps]` / `[gemini.js:synthesizeSpace]` — Worker `POST /scrap-chat`, `POST /spaces/classify`(`signal` 취소 지원), `POST /spaces/synthesize`(`signal` 취소 지원) 호출 헬퍼이며, `askMyScraps`는 `[ragRetriever.js:selectAdaptiveAskContext]`로 Stage 3A 하이브리드 어휘 검색·공간 범위 필터링·3단계 적응형 패킹을 적용합니다.
 - `[admin.js:fetchAdminMetrics]` — `GET /admin/metrics?days=7|14|30|90|365|all` 활성화 지표·차트 시계열·2축 코호트·건강 경보·스토리지 현황 집계를 조회합니다.
 - `[telemetry.js]` / `[telemetryCore.js]` — 순수 상태 머신 `createTelemetryClient` (`sessionEpoch` 격리, 만료 60초 초과 메모리 토큰 캐시 기반 동기 `pagehide` `keepalive`, 5xx/429/네트워크 1회 재시도 + `MAX_QUEUE_LENGTH = 40` 최신 보존, `_retried` 제거 직렬화 `serializeEvents`, 4xx 폐기, `clearTelemetryQueue`)를 래핑해 18종 클라이언트 이벤트(`app_opened`, `signup_completed`, `scrap_added_manual`, `archive_searched` 포함, `POST /telemetry/events`, 15초 디바운스·10건 배치) 및 비인증 공개 페이지 전용 `trackPublicShareView`(`POST /telemetry/public`)를 제공합니다.
@@ -42,7 +43,7 @@
 - `[scraper.js:generateBasicTags]` — YouTube는 `["YouTube", "Video"]`, 그 외에는 `FORCED_SITE_TAGS` → `KNOWN_SITE_RULES`(커머스·SNS·지도·개발 도메인 포함) → 무의미 접두어(`blog`, `www`, `app`, `m`, `news`, `shop`)를 제외한 호스트명 세그먼트(첫 글자 대문자) 순으로 태그를 생성하며, URL 파싱 실패 시 `["Web"]`으로 폴백합니다.
 - `[scraper.js:getProxyBaseUrl]` / `[scraper.js:fetchWithTimeout]` / `[scraper.js:sanitizeHttpUrl]` / `[scraper.js:openSafeUrl]` / `[scraper.js:normalizeUrlForDedup]` — `getProxyBaseUrl`은 `VITE_SCRAPE_PROXY_URL` 미설정 시 `https://api.ohmyscrap.app`을 기본값으로 사용하고, `fetchWithTimeout`은 기본 타임아웃 `5,000`ms를 적용하며 호출자 `options.signal`과 타임아웃 신호를 결합해 외부 취소를 지원합니다. `sanitizeHttpUrl`과 `openSafeUrl`은 `[externalLink.js]`(`sanitizeHttpUrl`, `openExternalUrl`)에 위임하여 검증된 `http:`/`https:` URL만 네이티브 브라우저 또는 새 탭(`noopener,noreferrer`)으로 엽니다. `normalizeUrlForDedup`은 유효하지 않거나 비-`http(s):` URL에 `null`을 반환합니다.
 
-- `[localUserData.js]` — 삭제 대상은 Firestore IndexedDB, `localStorage`의 `oms_scrap_sync_v1:*`·`oms_last_app_opened_day:*`·`firestore_*`, `sessionStorage`의 `oms_pending_share_*`·`oms_pending_clone_share_id`, Cache Storage `oms-share-target-v1`입니다. 언어·목록 폭·레일 접힘 같은 화면 설정은 남깁니다. 사용자별 키를 새로 추가하면 이 목록에도 추가해야 합니다.
+- `[localUserData.js]` — 삭제 대상은 Firestore IndexedDB, `localStorage`의 `oms_scrap_sync_v1:*`·`oms_last_app_opened_day:*`·`oms_chat_delete_pending:*`·`firestore_*`, `sessionStorage`의 `oms_pending_share_*`·`oms_pending_clone_share_id`, Cache Storage `oms-share-target-v1`입니다. 언어·목록 폭·레일 접힘 같은 화면 설정은 남깁니다. 사용자별 키를 새로 추가하면 이 목록에도 추가해야 합니다.
 - `[localUserData.js]` — 삭제 예약(`oms_cache_purge_required`)은 IndexedDB 삭제가 성공한 뒤에만 지워지므로, 실패하거나 도중에 탭이 닫히면 다음 실행에서 다시 지웁니다. 삭제가 끝날 때마다 `oms_cache_epoch`가 올라가며, 그 전에 열린 페이지는 사용자별 값을 다시 쓸 수 없습니다. 로그인 전에 보관한 공유 링크는 지우지 않습니다.
 - `[localUserData.js:leaveSession]` — DB 닫기나 삭제가 실패해도 예외를 던지지 않고 새로고침까지 진행합니다. 오프라인이면 연결된 뒤 새로고침합니다.
 

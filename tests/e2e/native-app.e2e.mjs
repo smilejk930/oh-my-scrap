@@ -176,6 +176,7 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
       ["내 생각도 남겨 두세요", "#scrap-item-tour-sample .user-note-box"],
       ["이 글이 더 궁금하면 물어보세요", "#scrap-item-tour-sample .scrap-chat-panel"],
       ["주제별로 나눠 보세요", ".mobile-space-drawer.is-open .mobile-drawer-section-head"],
+      ["모은 글을 하나로 정리해요", ".synthesize-modal-box .synthesize-preset-grid"],
       ["기억 안 나면 물어보세요", ".mobile-space-drawer.is-open .mobile-drawer-ask-btn"],
       ["답과 출처를 함께 보여줘요", ".ask-bubble.assistant .ask-sources-block"],
     ];
@@ -243,8 +244,9 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
       [steps[4][0], ".detail-pane-card .user-note-box"],
       [steps[5][0], ".detail-pane-card .scrap-chat-panel"],
       [steps[6][0], '[data-tour="spaces"]'],
-      [steps[7][0], ".desktop-ask-ai-btn"],
-      steps[8],
+      steps[7],
+      [steps[8][0], ".desktop-ask-ai-btn"],
+      steps[9],
     ];
     for (const [width, height, sizeSteps] of [
       [320, 568, steps],

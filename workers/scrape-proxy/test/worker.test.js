@@ -696,6 +696,53 @@ for (const [duration, env, basis, credits, reason] of [
   });
 }
 
+// ---------- 스크랩 대화 기록
+
+const turnId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const history = async (h, uid, query = "scrapId=a") =>
+  (await h.request(uid, "GET", `/scrap-chat/history?${query}`)).body;
+
+workerTest("chat history: answers are saved per user, paged, and deleted one by one or by scrap", { FREE_DAILY_CREDITS: "100" }, async (h) => {
+  for (let n = 1; n <= 23; n += 1) {
+    const res = await chat(h, {}, { turnId: turnId(n), message: `Q${n}` });
+    assert.equal(res.body.saved, true, JSON.stringify(res.body));
+  }
+  await chat(h, {}, { message: "older app" });
+  await chat(h, { id: "b" }, { turnId: turnId(99) });
+
+  const first = await history(h, "u1");
+  assert.deepEqual([first.turns.length, first.turns[0].question, first.turns.at(-1).question], [20, "Q4", "Q23"]);
+  assert.deepEqual([first.turns[0].answer, first.turns[0].basis], ["AI answer", "summary"]);
+  const rest = await history(h, "u1", `scrapId=a&before=${first.nextBefore}`);
+  assert.deepEqual([rest.turns.map((turn) => turn.question), rest.nextBefore], [["Q1", "Q2", "Q3"], null]);
+  assert.deepEqual((await history(h, "u2")).turns, []);
+
+  await h.request("u2", "DELETE", "/scrap-chat/history?scrapId=a");
+  await h.request("u1", "DELETE", `/scrap-chat/history?scrapId=a&id=${turnId(23)}`);
+  assert.equal((await history(h, "u1")).turns.at(-1).question, "Q22");
+  await h.request("u1", "DELETE", "/scrap-chat/history?scrapId=a");
+  assert.deepEqual((await history(h, "u1")).turns, []);
+  assert.equal((await history(h, "u1", "scrapId=b")).turns.length, 1);
+  assert.equal((await h.request("u1", "GET", "/scrap-chat/history")).status, 400);
+});
+
+workerTest("chat history: an answer that finishes after the scrap or account is deleted is not saved", {}, async (h) => {
+  await h.request("u1", "DELETE", "/scrap-chat/history?scrapId=a&scrapDeleted=1");
+  assert.equal((await chat(h, {}, { turnId: turnId(1) })).body.saved, false);
+
+  assert.equal((await chat(h, { id: "b" }, { turnId: turnId(2) })).body.saved, true);
+  assert.equal((await h.request("u1", "DELETE", "/account/quota")).status, 200);
+  assert.equal((await chat(h, { id: "b" }, { turnId: turnId(3) })).body.saved, false);
+  assert.deepEqual((await history(h, "u1", "scrapId=b")).turns, []);
+});
+
+workerTest("chat history: a storage failure still returns the answer and blocks account deletion", {}, async (h) => {
+  h.env.CHAT_HISTORY.intercept = () => new Response("{}", { status: 500 });
+  const res = await chat(h, {}, { turnId: turnId(1) });
+  assert.deepEqual([res.status, res.body.answer, res.body.saved], [200, "AI answer", false]);
+  assert.equal((await h.request("u1", "DELETE", "/account/quota")).status, 503);
+});
+
 for (const [name, response] of [
   ["blocked prompt", () => json({ promptFeedback: { blockReason: "OTHER" } })],
   ["SAFETY finish", () => json({ candidates: [{ finishReason: "SAFETY" }] })],

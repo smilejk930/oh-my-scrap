@@ -65,7 +65,8 @@ IP_RATE_LIMIT_PER_MIN = "30"
 bindings = [
   { name = "GEMINI_RELAY", class_name = "GeminiRelay" },
   { name = "QUOTA_GUARD", class_name = "QuotaGuard" },
-  { name = "SCRAP_INGEST", class_name = "ScrapIngest" }
+  { name = "SCRAP_INGEST", class_name = "ScrapIngest" },
+  { name = "CHAT_HISTORY", class_name = "ChatHistory" }
 ]
 
 [[migrations]]
@@ -79,3 +80,7 @@ new_sqlite_classes = ["QuotaGuard"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["ScrapIngest"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["ChatHistory"]
