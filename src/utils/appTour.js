@@ -29,6 +29,7 @@ export const TOUR_STEPS = [
     scroll: true,
   },
   { id: "spaces", scene: "menu", target: '[data-tour="spaces"]' },
+  { id: "insight", scene: "insight", target: ".synthesize-modal-box .synthesize-preset-grid" },
   { id: "ask", scene: "menu", target: '[data-tour="ask"]' },
   { id: "answer", scene: "ask", target: ".ask-messages .ask-bubble.assistant" },
 ];
@@ -47,6 +48,8 @@ export const getTourSample = (language) => {
   };
   return {
     scrap,
+    space: { id: "tour-space", name: source.tags[0], icon: "utensils", color: "teal" },
+    spaceScraps: [1, 2, 3].map((n) => ({ ...scrap, id: `${TOUR_SCRAP_ID}-${n}` })),
     messages: [
       { id: "tour-question", role: "user", text: question },
       { id: "tour-answer", role: "assistant", text: answer, matchedScraps: [scrap] },

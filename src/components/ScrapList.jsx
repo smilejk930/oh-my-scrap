@@ -1590,6 +1590,14 @@ const ScrapList = ({
         </AnimatePresence>
 
         <AnimatePresence>
+          {tourScene === "insight" && (
+            <SpaceSynthesizeModal
+              key="tour"
+              space={tour.space}
+              readyScraps={tour.spaceScraps}
+              onClose={() => setSynthesizeModalState(null)}
+            />
+          )}
           {synthesizeModalState && activeSpaceObj && (
             <SpaceSynthesizeModal
               key={`${activeSpaceObj.id}-${synthesizeModalState.tab}`}
@@ -1927,6 +1935,14 @@ const ScrapList = ({
       </AnimatePresence>
 
       <AnimatePresence>
+        {tourScene === "insight" && (
+          <SpaceSynthesizeModal
+            key="tour"
+            space={tour.space}
+            readyScraps={tour.spaceScraps}
+            onClose={() => setSynthesizeModalState(null)}
+          />
+        )}
         {synthesizeModalState && activeSpaceObj && (
           <SpaceSynthesizeModal
             key={`${activeSpaceObj.id}-${synthesizeModalState.tab}`}
