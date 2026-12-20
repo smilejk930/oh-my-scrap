@@ -5,6 +5,7 @@ import {
   User,
   CopyPlus,
   ArrowLeft,
+  ArrowUp,
   Square,
   CheckSquare,
   FileText,
@@ -73,6 +74,14 @@ const parseSummarySections = (summary = "") => {
   return sections;
 };
 
+const getItemDomId = (idx) => `shared-item-${idx}`;
+
+const scrollToElement = (el, block) => {
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block });
+  el.focus({ preventScroll: true });
+};
+
 const isChecklistSection = (header = "") => {
   const lower = header.toLowerCase();
   return (
@@ -96,6 +105,8 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
   const [loadState, setLoadState] = useState(null); // { shareId, data, error }
   const [selectedArtifactIdx, setSelectedArtifactIdx] = useState(0);
   const [localChecked, setLocalChecked] = useState({});
+  const [jumpedItemId, setJumpedItemId] = useState(null);
+  const jumpOriginRef = useRef(null);
   const trackedViewsRef = useRef(new Set());
 
   useEffect(() => {
@@ -130,16 +141,37 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
     setLocalChecked((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const handleSelectSource = (item, originEl) => {
+    const card = document.getElementById(item.id);
+    if (!card) return;
+    jumpOriginRef.current = originEl;
+    setJumpedItemId(item.id);
+    scrollToElement(card, "start");
+  };
+
+  const handleReturnToInsight = () => {
+    const originEl = jumpOriginRef.current;
+    jumpOriginRef.current = null;
+    setJumpedItemId(null);
+    if (originEl?.isConnected) scrollToElement(originEl, "center");
+  };
+
   const artifacts = (Array.isArray(sharedSpace?.artifacts) ? sharedSpace.artifacts : [])
     .filter((a) => a && typeof a === "object" && typeof a.content === "string")
     .map((a) => ({
       presetType: asText(a.presetType) || "executive_briefing",
       title: asText(a.title) || t("publicSpace.insightsHeading"),
       content: a.content,
+      hasSourceRefs: Array.isArray(a.sourceRefs),
+      sourceScrapIds: (Array.isArray(a.sourceRefs) ? a.sourceRefs : []).map((ref, idx) =>
+        Number.isInteger(ref) && ref >= 0 ? getItemDomId(ref) : `unavailable-${idx + 1}`
+      ),
     }));
   const items = (Array.isArray(sharedSpace?.items) ? sharedSpace.items : [])
-    .filter((item) => item && typeof item === "object")
-    .map((item) => ({
+    .map((item, snapshotIdx) => ({ item, snapshotIdx }))
+    .filter(({ item }) => item && typeof item === "object")
+    .map(({ item, snapshotIdx }) => ({
+      id: getItemDomId(snapshotIdx),
       url: asText(item.url),
       title: asText(item.title) || t("common.untitled"),
       contentType: asText(item.contentType),
@@ -149,6 +181,7 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
         ? item.tags.filter((tag) => typeof tag === "string" && tag.trim()).map((tag) => tag.trim())
         : [],
     }));
+  const itemMap = new Map(items.map((item) => [item.id, item]));
   const safeTitle = asText(sharedSpace?.title);
   const safeDescription = asText(sharedSpace?.description);
   const safeCuratorName = asText(sharedSpace?.curatorName);
@@ -271,7 +304,10 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                         key={`${art.title}-${idx}`}
                         type="button"
                         className={`public-space-artifact-tab ${safeArtifactIdx === idx ? "is-active" : ""}`}
-                        onClick={() => setSelectedArtifactIdx(idx)}
+                        onClick={() => {
+                          setSelectedArtifactIdx(idx);
+                          setJumpedItemId(null);
+                        }}
                       >
                         <FileText size={13} aria-hidden="true" />
                         <span>{art.title}</span>
@@ -284,12 +320,13 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                   <SpaceArtifactView
                     artifact={activeArtifact}
                     orderedSourceScraps={[]}
-                    scrapMap={null}
+                    scrapMap={itemMap}
                     isSaved={false}
                     onSave={null}
                     onRegenerate={null}
                     onDelete={null}
-                    onSelectScrap={null}
+                    onSelectScrap={activeArtifact.hasSourceRefs ? handleSelectSource : null}
+                    missingSourceLabel={t("publicSpace.sourceNotShared")}
                     onShareWithArtifact={null}
                   />
                 </div>
@@ -310,7 +347,22 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                     const typeKey = CONTENT_TYPE_LABEL_KEYS[item.contentType];
                     const sections = parseSummarySections(item.fullSummary || "");
                     return (
-                      <article key={`${item.url}-${idx}`} className="public-space-card">
+                      <article
+                        key={item.id}
+                        id={item.id}
+                        tabIndex={-1}
+                        className={`public-space-card ${jumpedItemId === item.id ? "is-jump-target" : ""}`}
+                      >
+                        {jumpedItemId === item.id && (
+                          <button
+                            type="button"
+                            className="public-space-return-btn"
+                            onClick={handleReturnToInsight}
+                          >
+                            <ArrowUp size={14} aria-hidden="true" />
+                            <span>{t("publicSpace.returnToInsight")}</span>
+                          </button>
+                        )}
                         <div className="public-space-card-head">
                           <div className="public-space-card-meta">
                             {typeKey && (

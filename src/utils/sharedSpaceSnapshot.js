@@ -1,9 +1,11 @@
 import { SPACE_COLOR_KEYS, SPACE_ICON_KEYS } from "./spaceMeta.js";
 import { truncateMarkdownSafely } from "./markdown.js";
+import { replaceCitations } from "./citations.js";
 
 export const SHARE_ID_REGEX = /^[A-Za-z0-9_-]{16,64}$/;
 export const MAX_SHARED_ITEMS = 50;
 export const MAX_SHARED_ARTIFACTS = 5;
+export const MAX_ARTIFACT_SOURCES = 50;
 export const MAX_SHARED_NOTE_LENGTH = 1500;
 export const CLONE_STORAGE_KEY = "oms_pending_clone_share_id";
 
@@ -106,6 +108,7 @@ export const filterShareableScraps = (scraps = []) => {
 /**
  * Firestore `sharedSpaces/{shareId}` 규칙과 프라이버시 기본값(개인 메모 기본 제외, 이미지 URL만 허용)에 맞는 스냅샷을 구성합니다.
  * 누구나 읽는 문서이므로 소유자 식별 정보(`userId`, `sourceSpaceId`)는 넣지 않습니다.
+ * 인사이트의 출처는 스크랩 ID 대신 `sourceRefs`(출처 번호 순서대로 `items` 위치, 공유에 없으면 -1)로 남깁니다.
  */
 export const buildSharedSpaceSnapshot = ({
   space,
@@ -163,13 +166,26 @@ export const buildSharedSpaceSnapshot = ({
     };
   });
 
+  const itemIndexById = new Map(shareableScraps.map((scrap, idx) => [scrap.id, idx]));
   const cleanArtifacts = [];
   for (const art of Array.isArray(artifacts) ? artifacts : []) {
     if (cleanArtifacts.length >= MAX_SHARED_ARTIFACTS) break;
     if (!art || typeof art !== "object") continue;
     const artTitle =
       typeof art.title === "string" ? art.title.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-    const artContent = typeof art.content === "string" ? art.content.trim().slice(0, 10000) : "";
+    const sourceIds = (Array.isArray(art.sourceScrapIds) ? art.sourceScrapIds : [])
+      .filter((id) => typeof id === "string" && id)
+      .slice(0, MAX_ARTIFACT_SOURCES);
+    const artContent =
+      typeof art.content === "string"
+        ? replaceCitations(art.content, ({ id, raw }) => {
+            if (!id) return raw;
+            const position = sourceIds.indexOf(id) + 1;
+            return position > 0 ? `[Source ${position}]` : "";
+          })
+            .trim()
+            .slice(0, 10000)
+        : "";
     if (!artTitle || !artContent) continue;
     cleanArtifacts.push({
       presetType: ALLOWED_PRESET_TYPES.has(art.presetType)
@@ -177,6 +193,7 @@ export const buildSharedSpaceSnapshot = ({
         : "executive_briefing",
       title: artTitle,
       content: artContent,
+      sourceRefs: sourceIds.map((id) => itemIndexById.get(id) ?? -1),
     });
   }
 

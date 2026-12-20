@@ -49,7 +49,7 @@ Oh My Scrap is an **AI-powered personal archiving tool** designed to help you ca
 
 ### 7. Space AI Synthesis & Saved Insights
 - **5 Synthesis Modes**: Transform up to 30 scraps in a Space into structured Markdown reports using **Executive Briefing**, **Comparison Table**, **Action Plan / Itinerary** (with interactive checklists), **Draft Outline**, or **Custom Instruction**.
-- **Verifiable Citations & Saved Artifacts**: Inline `[Source N]` citation badges jump directly to the underlying scrap, and up to 10 insight artifacts per Space can be saved and copied as Markdown.
+- **Verifiable Citations & Saved Artifacts**: Inline **Source N** citation badges jump directly to the underlying scrap, including on public share pages, and up to 10 insight artifacts per Space can be saved and copied as Markdown.
 
 ### 8. Public Space Sharing & Zero-Quota Cloning
 - **Privacy-First Public Snapshots**: Publish any Space as a clean read-only page (`/s/:shareId`) with personal notes and screenshots excluded by default, optional curator attribution, and up to 5 selected insights—refresh or revoke anytime.

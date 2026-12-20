@@ -187,6 +187,8 @@ const ShareSpaceModal = ({
       .filter(Boolean);
     const artifactsChanged =
       snapArtTitles.length !== chosenArtTitles.length ||
+      // 출처 연결 정보가 없던 시절의 공유는 최신화하면 출처를 누를 수 있게 됩니다.
+      snapshotDoc.artifacts?.some((a) => !Array.isArray(a?.sourceRefs)) ||
       chosenArtTitles.some((title, idx) => snapArtTitles[idx] !== title);
     const optionsChanged =
       Boolean(snapshotDoc.includeNotes) !== Boolean(includeNotes) ||

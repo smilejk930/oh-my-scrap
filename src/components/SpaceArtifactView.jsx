@@ -22,6 +22,7 @@ import { getPresetMeta } from "../utils/spaceSynthesizePresets";
 import MarkdownContent, { InlineMarkdown } from "./MarkdownContent";
 import AiReportButton from "./AiReportButton";
 import { writeClipboardText } from "../utils/clipboard";
+import { expandGroupedCitations, replaceCitations, splitCitations } from "../utils/citations";
 
 const PresetBadgeIcon = ({ iconKey, size = 13 }) => {
   switch (iconKey) {
@@ -37,10 +38,6 @@ const PresetBadgeIcon = ({ iconKey, size = 13 }) => {
       return <Sparkles size={size} aria-hidden="true" />;
   }
 };
-
-const CITATION_SPLIT_RE = /(\[(?:Source|출처|出典|来源|S)\s*\d+\]|\[ID:[A-Za-z0-9_-]{1,128}\])/gi;
-const SOURCE_NUM_RE = /^\[(?:Source|출처|出典|来源|S)\s*(\d+)\]$/i;
-const DIRECT_ID_RE = /^\[ID:([A-Za-z0-9_-]{1,128})\]$/;
 
 const formatDateShort = (val) => {
   if (!val) return "";
@@ -65,16 +62,18 @@ const SpaceArtifactView = ({
   onDelete,
   onSelectScrap,
   onShareWithArtifact = null,
+  missingSourceLabel = "",
 }) => {
   const { toast, confirm } = useFeedback();
   const { t } = useTranslation();
+  const missingLabel = missingSourceLabel || t("artifact.missingSource");
 
   // Ephemeral checkbox toggles keyed by artifact identity + line index
   const artifactKey = artifact?.id || `${artifact?.presetType || "draft"}-${artifact?.title || ""}`;
   const [checkedOverrides, setCheckedOverrides] = useState({});
 
   const blocks = useMemo(
-    () => parseMarkdownBlocks(artifact?.content || ""),
+    () => parseMarkdownBlocks(expandGroupedCitations(artifact?.content)),
     [artifact?.content]
   );
 
@@ -97,7 +96,7 @@ const SpaceArtifactView = ({
       }
     });
 
-    const content = typeof artifact?.content === "string" ? artifact.content : "";
+    const content = expandGroupedCitations(artifact?.content);
     const citedEntries = [];
     const seenIds = new Set();
 
@@ -115,19 +114,14 @@ const SpaceArtifactView = ({
       citedEntries.push({ id, scrap, sourceIndex });
     };
 
-    const numRe = /\[(?:Source|출처|出典|来源|S)\s*(\d+)\]/gi;
-    let numMatch;
-    while ((numMatch = numRe.exec(content)) !== null) {
-      const n = Number(numMatch[1]);
-      if (Number.isInteger(n) && n >= 1 && n <= orderedPositionIds.length) {
-        pushEntry(orderedPositionIds[n - 1], n);
+    const citations = splitCitations(content).filter((part) => typeof part !== "string");
+    for (const { index } of citations) {
+      if (index >= 1 && index <= orderedPositionIds.length) {
+        pushEntry(orderedPositionIds[index - 1], index);
       }
     }
-
-    const idRe = /\[ID:([A-Za-z0-9_-]{1,128})\]/g;
-    let idMatch;
-    while ((idMatch = idRe.exec(content)) !== null) {
-      pushEntry(idMatch[1], positionIndexMap.get(idMatch[1]) || null);
+    for (const { id } of citations) {
+      if (id) pushEntry(id, positionIndexMap.get(id) || null);
     }
 
     if (Array.isArray(artifact?.citedScrapIds)) {
@@ -152,70 +146,59 @@ const SpaceArtifactView = ({
     }));
   }, [artifact, orderedPositionIds, scrapMap, orderedSourceScraps]);
 
-  const resolveCitationScrap = (token) => {
-    const numMatch = token.match(SOURCE_NUM_RE);
-    if (numMatch) {
-      const idx = Number(numMatch[1]) - 1;
-      if (idx >= 0 && idx < orderedPositionIds.length) {
-        const targetId = orderedPositionIds[idx];
-        return (
-          scrapMap?.get(targetId) ||
-          orderedSourceScraps.find((s) => s?.id === targetId) ||
-          null
-        );
-      }
-      return null;
-    }
-    const idMatch = token.match(DIRECT_ID_RE);
-    if (idMatch) {
-      const id = idMatch[1];
-      return scrapMap?.get(id) || orderedSourceScraps.find((s) => s?.id === id) || null;
-    }
-    return null;
+  const getCitationLabel = ({ index, id }) => {
+    const position = index ?? orderedPositionIds.indexOf(id) + 1;
+    return position > 0
+      ? t("artifact.sourceLabel", { index: position })
+      : t("artifact.sourceLabelUnknown");
   };
 
   const renderInlineWithCitations = (text, keyPrefix) => {
     if (!text) return null;
-    const segments = String(text).split(CITATION_SPLIT_RE);
-    return segments.map((seg, idx) => {
-      if (!seg) return null;
+    return splitCitations(text).map((part, idx) => {
       const key = `${keyPrefix}-seg-${idx}`;
-      if (SOURCE_NUM_RE.test(seg) || DIRECT_ID_RE.test(seg)) {
-        if (!onSelectScrap) {
-          return (
-            <span key={key} className="artifact-cite-chip is-readonly">
-              {seg}
-            </span>
-          );
-        }
-        const target = resolveCitationScrap(seg);
-        if (target) {
-          return (
-            <button
-              key={key}
-              type="button"
-              className="artifact-cite-chip"
-              title={target.title || t("common.unanalyzedScrap")}
-              onClick={() => onSelectScrap(target)}
-            >
-              {seg}
-            </button>
-          );
-        }
+      if (typeof part === "string") {
         return (
-          <span
-            key={key}
-            className="artifact-cite-chip is-missing"
-            title={t("artifact.missingSource")}
-          >
-            {seg}
+          <React.Fragment key={key}>
+            <InlineMarkdown text={part} codeClassName="artifact-inline-code" />
+          </React.Fragment>
+        );
+      }
+
+      const label = getCitationLabel(part);
+      if (!onSelectScrap) {
+        return (
+          <span key={key} className="artifact-cite-chip is-readonly">
+            {label}
           </span>
         );
       }
+      const targetId = part.id || orderedPositionIds[part.index - 1];
+      const target =
+        scrapMap?.get(targetId) || orderedSourceScraps.find((s) => s?.id === targetId) || null;
+      if (!target) {
+        return (
+          <span key={key} className="artifact-cite-chip is-missing" title={missingLabel}>
+            {label}
+          </span>
+        );
+      }
+      const targetTitle = target.title || t("common.unanalyzedScrap");
       return (
-        <React.Fragment key={key}>
-          <InlineMarkdown text={seg} codeClassName="artifact-inline-code" />
-        </React.Fragment>
+        <button
+          key={key}
+          type="button"
+          className="artifact-cite-chip"
+          title={targetTitle}
+          aria-label={`${label}: ${targetTitle}`}
+          onClick={(e) => {
+            // 체크리스트 항목 안의 출처를 눌러도 체크 상태는 바뀌지 않아야 합니다.
+            e.stopPropagation();
+            onSelectScrap(target, e.currentTarget);
+          }}
+        >
+          {label}
+        </button>
       );
     });
   };
@@ -231,7 +214,8 @@ const SpaceArtifactView = ({
   const handleCopyMarkdown = async () => {
     if (!artifact?.content) return;
     const safeTitle = typeof artifact?.title === "string" ? artifact.title : "";
-    const text = `# ${safeTitle}\n\n${artifact.content}`.trim();
+    const body = replaceCitations(artifact.content, (cite) => `[${getCitationLabel(cite)}]`);
+    const text = `# ${safeTitle}\n\n${body}`.trim();
     try {
       await writeClipboardText(text);
       trackEvent("artifact_copied", { subKey: artifact.presetType || "executive_briefing" });
@@ -296,7 +280,7 @@ const SpaceArtifactView = ({
                   key={id}
                   type="button"
                   className="artifact-source-card"
-                  onClick={() => onSelectScrap(scrap)}
+                  onClick={(e) => onSelectScrap(scrap, e.currentTarget)}
                 >
                   <span className="artifact-source-index">{sourceIndex}</span>
                   <span className="artifact-source-title">
@@ -307,7 +291,7 @@ const SpaceArtifactView = ({
               ) : (
                 <div key={id} className="artifact-source-card is-missing">
                   <span className="artifact-source-index">{sourceIndex}</span>
-                  <span className="artifact-source-title">{t("artifact.missingSource")}</span>
+                  <span className="artifact-source-title">{missingLabel}</span>
                 </div>
               )
             )}

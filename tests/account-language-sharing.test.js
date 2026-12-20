@@ -173,6 +173,28 @@ test("public snapshot carries no owner identifiers", () => {
   assert.doesNotMatch(JSON.stringify(snapshot), /uid-1|space-1/);
 });
 
+test("shared insights link sources by item position without exposing scrap IDs", () => {
+  const scrap = (id, extra) => ({ id, url: `https://example.com/${id}`, title: id.toUpperCase(), ...extra });
+  const { items, artifacts } = buildSharedSpaceSnapshot({
+    space: { name: "Trip" },
+    scraps: [
+      scrap("id-a", { createdAt: 1 }),
+      scrap("id-b", { createdAt: 2 }),
+      scrap("id-img", { sourceType: "image" }),
+    ],
+    artifacts: [
+      {
+        title: "T",
+        content: "x [Source 1, 3] y [ID:id-b] z [ID:id-gone]",
+        sourceScrapIds: ["id-a", "id-img", "id-b"],
+      },
+    ],
+  });
+  assert.deepEqual(items.map((i) => i.title), ["ID-B", "ID-A"]);
+  assert.deepEqual(artifacts[0].sourceRefs, [1, -1, 0]);
+  assert.equal(artifacts[0].content, "x [Source 1][Source 3] y [Source 3] z");
+});
+
 test("the app opens only after the server has stored the current consent", () => {
   const agreed = { termsVersion: TERMS_VERSION, termsAgreedAt: {} };
   const status = (settings, confirmed) => getConsentStatus({ settings, confirmed });

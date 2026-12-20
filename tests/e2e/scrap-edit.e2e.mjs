@@ -994,3 +994,70 @@ for (const { name, options } of viewports) {
     }
   });
 }
+
+for (const viewport of viewports) {
+  test(`공유된 인사이트의 출처를 누르면 스크랩으로 이동하고 돌아올 수 있다 (${viewport.name})`, async () => {
+    const shareId = `e2eShareSource_${viewport.name}`;
+    const str = (stringValue) => ({ stringValue });
+    const list = (values) => ({ arrayValue: { values } });
+    const item = (n) => ({
+      mapValue: {
+        fields: {
+          url: str(`https://example.com/${n}`),
+          title: str(`공유 스크랩 ${n}`),
+          contentType: str("general"),
+          fullSummary: str(Array(12).fill(`내용 ${n}`).join("\n")),
+        },
+      },
+    });
+    await admin(`${DOCS_URL}/sharedSpaces?documentId=${shareId}`, {
+      method: "POST",
+      body: JSON.stringify({
+        fields: {
+          title: str("공유 점검"),
+          items: list([item(1), item(2), item(3), item(4)]),
+          artifacts: list([
+            {
+              mapValue: {
+                fields: {
+                  presetType: str("executive_briefing"),
+                  title: str("인사이트"),
+                  content: str(`당근라페 [Source 1], 에그슬럿 [Source 2]이 대표적입니다.\n\n${"긴 본문입니다.\n\n".repeat(20)}`),
+                  sourceRefs: list([{ integerValue: "3" }, { integerValue: "-1" }]),
+                },
+              },
+            },
+          ]),
+        },
+      }),
+    });
+
+    const context = await browser.newContext({ ...viewport.options, locale: "ko-KR" });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${APP_URL}/s/${shareId}`);
+      const chip = page.locator("button.artifact-cite-chip");
+      await chip.waitFor();
+      assert.equal(await chip.innerText(), "출처 1");
+      assert.equal(await page.locator(".artifact-cite-chip.is-missing").innerText(), "출처 2");
+      await page.screenshot({ path: `${SHOT_DIR}/share-source-${viewport.name}.png` });
+
+      const inView = (selector) =>
+        page.waitForFunction((sel) => {
+          const rect = document.querySelector(sel)?.getBoundingClientRect();
+          return rect && rect.top >= 0 && rect.bottom <= window.innerHeight;
+        }, selector);
+      await chip.click();
+      await inView(".is-jump-target .public-space-card-title");
+      assert.equal(await page.locator(".is-jump-target .public-space-card-title").innerText(), "공유 스크랩 4");
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${SHOT_DIR}/share-source-jump-${viewport.name}.png` });
+
+      await page.locator(".public-space-return-btn").click();
+      await inView("button.artifact-cite-chip");
+      assert.equal(await page.locator(".is-jump-target").count(), 0);
+    } finally {
+      await context.close();
+    }
+  });
+}

@@ -28,6 +28,7 @@ import {
 import { normalizeUrlForDedup } from "../services/scraper";
 import { MAX_SPACES, SPACE_COLOR_KEYS, SPACE_ICON_KEYS } from "../utils/spaceMeta";
 import {
+  MAX_ARTIFACT_SOURCES,
   MAX_SHARED_ARTIFACTS,
   SHARE_ID_REGEX,
   buildSharedSpaceSnapshot,
@@ -475,22 +476,27 @@ export const SpaceProvider = ({ children }) => {
 
       const items = Array.isArray(sharedSpace.items) ? sharedSpace.items.slice(0, 50) : [];
       const seenNormUrls = new Set();
+      const normUrlByItemIdx = new Map();
+      const scrapIdByNormUrl = new Map();
+      const newScrapNormUrls = [];
       const newScraps = [];
       const moveUpdates = [];
       const movedIdSet = new Set();
       let skippedCount = 0;
 
-      for (const item of items) {
+      for (const [itemIdx, item] of items.entries()) {
         if (!item || typeof item !== "object") continue;
         const safeUrl = sanitizeSnapshotHttpUrl(item.url, 2048);
         if (!safeUrl) continue;
 
         const normUrl = normalizeUrlForDedup(safeUrl) || safeUrl;
+        normUrlByItemIdx.set(itemIdx, normUrl);
         if (seenNormUrls.has(normUrl)) continue;
         seenNormUrls.add(normUrl);
 
         const existing = findDuplicateScrap?.(safeUrl);
         if (existing) {
+          scrapIdByNormUrl.set(normUrl, existing.id);
           if (moveDuplicates && existing.id && !movedIdSet.has(existing.id)) {
             movedIdSet.add(existing.id);
             moveUpdates.push({
@@ -522,6 +528,7 @@ export const SpaceProvider = ({ children }) => {
         const safeNote =
           typeof item.userNote === "string" ? item.userNote.trim().slice(0, 5000) : "";
 
+        newScrapNormUrls.push(normUrl);
         newScraps.push({
           userId: uid,
           sourceType: "url",
@@ -545,7 +552,8 @@ export const SpaceProvider = ({ children }) => {
       }
 
       if (newScraps.length > 0) {
-        await batchCreateScraps(newScraps);
+        const newIds = await batchCreateScraps(newScraps);
+        newIds.forEach((id, idx) => scrapIdByNormUrl.set(newScrapNormUrls[idx], id));
       }
       if (moveUpdates.length > 0) {
         await batchUpdateScraps(moveUpdates);
@@ -578,7 +586,13 @@ export const SpaceProvider = ({ children }) => {
           presetType: artPreset,
           title: artTitle,
           content: artContent,
-          sourceScrapIds: [],
+          // 출처 번호는 배열 위치로 정해지므로, 연결할 수 없는 출처도 자리를 비우지 않습니다.
+          sourceScrapIds: (Array.isArray(art.sourceRefs) ? art.sourceRefs : [])
+            .slice(0, MAX_ARTIFACT_SOURCES)
+            .map(
+              (ref, idx) =>
+                scrapIdByNormUrl.get(normUrlByItemIdx.get(ref)) || `unavailable-${idx + 1}`
+            ),
           language: safeLang,
         });
       }
