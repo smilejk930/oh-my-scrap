@@ -1728,7 +1728,7 @@ const ScrapList = ({
               displayName={profile?.displayName}
               email={profile?.email}
               photoDataUrl={profile?.photoDataUrl}
-              size={34}
+              size={38}
             />
           </button>
         </header>

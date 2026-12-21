@@ -215,8 +215,8 @@ const AskArchiveModal = ({
         transition={{ type: "spring", damping: 26, stiffness: 280 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="dialog-header">
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div className="dialog-header has-credit">
+          <div className="dialog-header-main">
             <span className="ask-header-badge">
               <Sparkles size={15} />
             </span>
@@ -224,12 +224,12 @@ const AskArchiveModal = ({
               <h2>
                 {t("ask.title")}
               </h2>
-              <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: 0 }}>
+              <p style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)", margin: 0 }}>
                 {t("ask.subtitle", { count: scopedScraps.length })}
               </p>
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div className="dialog-header-actions">
             <CreditPill task="ask" />
             <button
               type="button"
@@ -270,7 +270,7 @@ const AskArchiveModal = ({
         <div className="ask-messages">
           {messages.length === 0 ? (
             <div className="ask-empty-state">
-              <p style={{ fontSize: "14px", color: "var(--text-secondary)", marginBottom: "12px" }}>
+              <p style={{ fontSize: "var(--fs-14)", color: "var(--text-secondary)", marginBottom: "12px" }}>
                 {t("ask.emptyPrompt")}
               </p>
               <div className="ask-starter-chips">
@@ -303,7 +303,7 @@ const AskArchiveModal = ({
                     ) : isAssistantMarkdown ? (
                       <MarkdownContent content={msg.text} variant="chat" preserveLineBreaks />
                     ) : (
-                      <p style={{ margin: 0, whiteSpace: "pre-wrap", color: "inherit", fontSize: "14px", lineHeight: 1.6 }}>
+                      <p style={{ margin: 0, whiteSpace: "pre-wrap", color: "inherit", fontSize: "var(--fs-14)", lineHeight: 1.6 }}>
                         {msg.text}
                       </p>
                     )}
@@ -380,7 +380,7 @@ const AskArchiveModal = ({
             <div className="ask-bubble-row assistant">
               <div className="ask-bubble assistant" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <Loader2 className="animate-spin" size={16} color="var(--accent-color)" />
-                <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
+                <span style={{ fontSize: "var(--fs-13)", color: "var(--text-secondary)" }}>
                   {t("ask.searching")}
                 </span>
               </div>

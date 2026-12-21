@@ -270,19 +270,19 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
         transition={{ type: "spring", damping: 26, stiffness: 300 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="dialog-header">
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div className="dialog-header has-credit">
+          <div className="dialog-header-main">
             <span className="ask-header-badge">
               <Sparkles size={15} />
             </span>
             <div>
               <h2>{t("space.organizeTitle")}</h2>
-              <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: 0 }}>
+              <p style={{ fontSize: "var(--fs-12)", color: "var(--text-secondary)", margin: 0 }}>
                 {t("space.organizeSubtitle", { count: unassignedScraps.length })}
               </p>
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div className="dialog-header-actions">
             <CreditPill task="organize" />
             <button
               type="button"

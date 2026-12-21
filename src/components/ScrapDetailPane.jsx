@@ -451,7 +451,7 @@ const ScrapDetailPane = ({
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      style={{ padding: "8px 16px", fontSize: "13px" }}
+                      style={{ padding: "8px 16px", fontSize: "var(--fs-13)" }}
                       onClick={() => setIsEditing(false)}
                       disabled={isSavingEdit}
                     >
@@ -460,7 +460,7 @@ const ScrapDetailPane = ({
                     <button
                       type="submit"
                       className="btn"
-                      style={{ padding: "8px 18px", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                      style={{ padding: "8px 18px", fontSize: "var(--fs-13)", display: "inline-flex", alignItems: "center", gap: "6px" }}
                       disabled={isSavingEdit}
                     >
                       <Check size={14} />

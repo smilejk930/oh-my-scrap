@@ -97,7 +97,7 @@ const RediscoverBanner = ({ scraps, onSelectScrap }) => {
             <span>{t(badgeKey)}</span>
           </span>
           {scrap.tags?.[0] && (
-            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+            <span className="rediscover-tag">
               #{scrap.tags[0]}
             </span>
           )}

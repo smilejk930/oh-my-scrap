@@ -371,8 +371,8 @@ const SpaceSynthesizeModal = ({
         transition={{ type: "spring", damping: 26, stiffness: 280 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="dialog-header">
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+        <div className="dialog-header has-credit">
+          <div className="dialog-header-main">
             <span
               className="space-header-icon-box"
               style={{
@@ -393,7 +393,7 @@ const SpaceSynthesizeModal = ({
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+          <div className="dialog-header-actions">
             <CreditPill task="insight" />
             <button
               type="button"

@@ -485,7 +485,7 @@ const ScrapItem = ({
           </div>
           <div style={{ padding: "15px" }}>
             <div style={{ display: "flex", alignItems: "flex-start", gap: "6px", marginBottom: matchSnippet ? "4px" : "8px" }}>
-              <h3 className="scrap-title" style={{ fontSize: "17px", whiteSpace: "normal", margin: 0, flex: 1 }}>
+              <h3 className="scrap-title" style={{ fontSize: "var(--fs-17)", whiteSpace: "normal", margin: 0, flex: 1 }}>
                 {scrap.title ? (
                   <HighlightedText text={scrap.title} parsedQuery={parsedSearchQuery} />
                 ) : (
@@ -525,10 +525,10 @@ const ScrapItem = ({
             )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", overflow: "hidden", flex: 1, minWidth: 0 }}>
-                <span style={{ fontSize: "12px", color: "var(--text-subtle)", whiteSpace: "nowrap" }}>{dateStr}</span>
+                <span style={{ fontSize: "var(--fs-12)", color: "var(--text-subtle)", whiteSpace: "nowrap" }}>{dateStr}</span>
                 {inlineSpacePill}
                 {displayedTags.length > 0 && (
-                  <div style={{ display: "flex", gap: "5px", overflow: "hidden", flex: 1 }}>
+                  <div className="scrap-row-meta is-card">
                     {displayedTags.map((tag, index) => (
                       isDesktop ? (
                         <button
@@ -558,7 +558,7 @@ const ScrapItem = ({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  style={{ fontSize: "11px", padding: "4px 10px", marginLeft: "10px", whiteSpace: "nowrap" }}
+                  style={{ fontSize: "var(--fs-11)", padding: "4px 10px", marginLeft: "10px", whiteSpace: "nowrap" }}
                   onClick={handleDelayedAnalysis}
                   disabled={isAnalyzing}
                 >
@@ -670,7 +670,7 @@ const ScrapItem = ({
               </div>
             )}
             <div className="flex-between" style={{ marginTop: isCompactSplit ? "6px" : "4px", gap: "8px" }}>
-              <div style={{ display: "flex", gap: "5px", overflow: "hidden", alignItems: "center", minWidth: 0 }}>
+              <div className="scrap-row-meta">
                 {statusBadge}
                 {showRetryButton && (
                   <button
@@ -711,9 +711,12 @@ const ScrapItem = ({
                   )
                 ))}
               </div>
-              <span style={{ fontSize: "11px", color: "var(--text-subtle)", marginLeft: "6px", flexShrink: 0 }}>
-                {dateStr}
-              </span>
+              {/* 모바일에서는 좁은 폭에 "다시 시도"가 잘리지 않도록 날짜를 숨깁니다. */}
+              {(isDesktop || !showRetryButton) && (
+                <span style={{ fontSize: "var(--fs-11)", color: "var(--text-subtle)", marginLeft: "6px", flexShrink: 0 }}>
+                  {dateStr}
+                </span>
+              )}
             </div>
           </div>
           {(!isCompactSplit || (!scrap.title && hasOriginalUrl)) && (
@@ -722,7 +725,7 @@ const ScrapItem = ({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  style={{ padding: "6px 12px", fontSize: "12px" }}
+                  style={{ padding: "6px 12px", fontSize: "var(--fs-12)" }}
                   onClick={handleDelayedAnalysis}
                   disabled={isAnalyzing}
                 >
@@ -826,7 +829,7 @@ const ScrapItem = ({
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    style={{ padding: "8px 14px", fontSize: "13px" }}
+                    style={{ padding: "8px 14px", fontSize: "var(--fs-13)" }}
                     onClick={() => setIsEditingMobile(false)}
                     disabled={isSavingEdit}
                   >
@@ -835,7 +838,7 @@ const ScrapItem = ({
                   <button
                     type="submit"
                     className="btn"
-                    style={{ padding: "8px 16px", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+                    style={{ padding: "8px 16px", fontSize: "var(--fs-13)", display: "inline-flex", alignItems: "center", gap: "5px" }}
                     disabled={isSavingEdit}
                   >
                     <Check size={14} />
@@ -966,26 +969,22 @@ const ScrapItem = ({
 
                 {/* 모바일 하단 액션 행 */}
                 <div
-                  style={{
-                    display: "flex",
-                    gap: "8px",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    justifyContent: hasOriginalUrl ? undefined : "flex-end",
-                  }}
+                  className="mobile-action-row"
+                  style={{ justifyContent: hasOriginalUrl ? undefined : "flex-end" }}
                 >
                   {hasOriginalUrl && (
                     <button
                       type="button"
                       className="btn btn-secondary"
                       style={{
-                        flex: 1,
+                        flex: "1 0 auto",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        gap: "8px",
-                        padding: "10px 14px",
-                        fontSize: "14px",
+                        gap: "6px",
+                        padding: "10px 6px",
+                        whiteSpace: "nowrap",
+                        fontSize: "var(--fs-14)",
                       }}
                       onClick={handleOpen}
                     >

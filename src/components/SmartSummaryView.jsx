@@ -204,7 +204,7 @@ const SmartSummaryView = ({ scrap, compact = false }) => {
     }
 
     return (
-      <p style={{ fontSize: "14px", color: "var(--text-secondary)", margin: 0 }}>
+      <p style={{ fontSize: "var(--fs-14)", color: "var(--text-secondary)", margin: 0 }}>
         {t("summary.noSummary")}
       </p>
     );
