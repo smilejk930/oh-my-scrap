@@ -136,7 +136,7 @@ export const CreditNotice = ({ task, costKey = "credits.cost", videoCostKey, sav
 
   if (!isShort && !isPlanBlocked) {
     return (
-      <p className="ai-disclaimer-note">
+      <p className="ai-disclaimer-note credit-notice">
         {isVideo
           ? t(videoCostKey || (savesLink ? "credits.costVideoSave" : "credits.costVideo"), {
               short: costs.videoShort,

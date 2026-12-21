@@ -4993,6 +4993,11 @@ input:focus {
   color: var(--text-subtle);
 }
 
+/* 번역문의 줄바꿈(\n)으로 비용·횟수·예외를 한 줄씩 나눕니다. */
+.credit-notice {
+  white-space: pre-line;
+}
+
 .ai-disclaimer-note.summary {
   display: flex;
   align-items: center;
