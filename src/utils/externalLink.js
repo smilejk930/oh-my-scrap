@@ -37,17 +37,8 @@ export const registerExternalUrlOpener = (openerFn) => {
 
 const openInWebFallback = (safeUrl) => {
   if (typeof window === "undefined") return;
-  const popup = window.open(safeUrl, "_blank", "noopener,noreferrer");
-  if (!popup && typeof document !== "undefined") {
-    const anchor = document.createElement("a");
-    anchor.href = safeUrl;
-    anchor.target = "_blank";
-    anchor.rel = "noopener noreferrer";
-    anchor.style.display = "none";
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  }
+  // noopener를 주면 새 탭이 열려도 항상 null을 반환하므로, 반환값으로 차단 여부를 판단해 다시 열면 탭이 2개 열립니다.
+  window.open(safeUrl, "_blank", "noopener,noreferrer");
 };
 
 /**
