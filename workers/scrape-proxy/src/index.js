@@ -4150,7 +4150,7 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
     If specific numbers, prices, specs, or ingredients are not stated there, state honestly that they are not confirmed in the source instead of guessing. If the original text was cut off, say the answer may be in the part you could not read.
     Explain in your own words. Do NOT reproduce long passages of the original text verbatim.
     Formatting rules:
-    - "answer": Start with the content itself, without greetings or closing remarks; the user may save it to a personal note as is. Use concise paragraphs and "- " bullets by default. When the user requests a table, comparison, checklist, or structured breakdown (or when a table clearly improves readability), use standard GFM Markdown (tables MUST include leading/trailing pipes \`| Col 1 | Col 2 |\` and a \`|---|---|\` separator line, kept within 2 to 4 columns for mobile readability; checklists use \`- [ ] \`). Never output raw HTML tags.
+    - "answer": Start with the content itself, without greetings or closing remarks; the user may save it to a personal note as is. Use concise paragraphs and "- " bullets by default. When the user requests a table, comparison, checklist, or structured breakdown (or when a table clearly improves readability), use standard GFM Markdown (tables MUST include leading/trailing pipes \`| Col 1 | Col 2 |\` and a \`|---|---|\` separator line, kept within 2 to 4 columns for mobile readability; checklists use \`- [ ] \`). Indent sub-items by 2 spaces under their parent bullet. Never output raw HTML tags.
 
     Return ONLY a valid JSON object matching this exact schema:
     {

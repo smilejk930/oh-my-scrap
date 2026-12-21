@@ -120,6 +120,44 @@ const isTableRowCandidate = (line) => {
   return trimmed.startsWith("|") ? cells.length >= 1 : cells.length >= 2;
 };
 
+const MAX_LIST_DEPTH = 4;
+
+const matchListItem = (line) => {
+  const trimmed = line.trim();
+  if (TASK_ITEM_RE.test(trimmed)) return null;
+  const unordered = trimmed.match(UNORDERED_ITEM_RE);
+  const match = unordered || trimmed.match(ORDERED_ITEM_RE);
+  if (!match) return null;
+  return {
+    type: unordered ? "ul" : "ol",
+    indent: line.match(/^\s*/)[0].replace(/\t/g, "    ").length,
+    text: match[1].trim(),
+  };
+};
+
+/** 이어지는 목록을 읽습니다. 앞 항목보다 2칸 이상 들여쓴 항목은 그 항목의 하위 목록(children)이 됩니다. */
+const parseListBlock = (lines, start, depth = 1) => {
+  const { type, indent: firstIndent } = matchListItem(lines[start]);
+  const items = [];
+  let indent = firstIndent;
+  let i = start;
+  while (i < lines.length) {
+    const item = matchListItem(lines[i]);
+    if (!item) break;
+    if (items.length > 0 && item.indent >= indent + 2 && depth < MAX_LIST_DEPTH) {
+      const nested = parseListBlock(lines, i, depth + 1);
+      items[items.length - 1].children.push(nested.block);
+      i = nested.next;
+      continue;
+    }
+    if (item.type !== type || (depth > 1 && item.indent < indent)) break;
+    indent = Math.min(indent, item.indent);
+    items.push({ text: item.text, children: [] });
+    i += 1;
+  }
+  return { block: { type, items }, next: i };
+};
+
 /**
  * Raw HTML을 허용하지 않는 안전한 순수 마크다운 블록 파서.
  * 양 끝 `|`가 생략된 GFM 표(`열1 | 열2` / `---|---`)와 정렬 구문을 함께 지원합니다.
@@ -225,31 +263,10 @@ export const parseMarkdownBlocks = (markdown) => {
       continue;
     }
 
-    if (UNORDERED_ITEM_RE.test(trimmed)) {
-      const items = [];
-      while (i < lines.length) {
-        const tLine = lines[i].trim();
-        if (TASK_ITEM_RE.test(tLine)) break;
-        const m = tLine.match(UNORDERED_ITEM_RE);
-        if (!m) break;
-        items.push(m[1].trim());
-        i += 1;
-      }
-      blocks.push({ type: "ul", items });
-      continue;
-    }
-
-    if (ORDERED_ITEM_RE.test(trimmed)) {
-      const items = [];
-      while (i < lines.length) {
-        const tLine = lines[i].trim();
-        if (TASK_ITEM_RE.test(tLine)) break;
-        const m = tLine.match(ORDERED_ITEM_RE);
-        if (!m) break;
-        items.push(m[1].trim());
-        i += 1;
-      }
-      blocks.push({ type: "ol", items });
+    if (matchListItem(raw)) {
+      const { block, next } = parseListBlock(lines, i);
+      blocks.push(block);
+      i = next;
       continue;
     }
 
@@ -390,10 +407,14 @@ export const stripMarkdownToPlainText = (markdown) => {
     }
 
     if (block.type === "ul" || block.type === "ol") {
-      for (const item of block.items) {
-        const text = stripInlineToPlainText(item).trim();
-        if (text) parts.push(text);
-      }
+      const pushItems = (list) => {
+        for (const item of list.items) {
+          const text = stripInlineToPlainText(item.text).trim();
+          if (text) parts.push(text);
+          item.children.forEach(pushItems);
+        }
+      };
+      pushItems(block);
       continue;
     }
 

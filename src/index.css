@@ -8484,6 +8484,11 @@ input:focus {
   gap: 4px;
 }
 
+.md-content .md-list .md-list,
+.artifact-list .artifact-list {
+  margin-top: 4px;
+}
+
 .md-content .md-list li {
   overflow-wrap: break-word;
 }

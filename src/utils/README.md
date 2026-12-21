@@ -41,7 +41,7 @@
 - `[scrapSearch.js:parseSearchQuery]` — 불완전한 단독 접두어(`"-"`, `"#"`)나 공백/구분자만 남은 입력은 `null`을 반환해 입력 도중 빈 결과 깜박임을 방지합니다.
 - `[scrapSearch.js:matchScrapSearch]` — 다중 토큰 쿼리 내 1글자 영숫자(`a-z`, `0-9`)는 단어 시작 경계(`(?:^|[^a-z0-9])`)에서만 일치시켜 오탐을 방지합니다.
 - `[scrapSearch.js:findHighlightRanges]` — UTF-16 클러스터 매핑을 통해 원문 슬라이싱 시 서로게이트 페어나 결합 문자가 손상되지 않으며, 텀당 최대 20개 일치 구간으로 제한합니다.
-- `[markdown.js:parseMarkdownBlocks]` / `[markdown.js:tokenizeInlineMarkdown]` / `[markdown.js:truncateMarkdownSafely]` — Raw HTML 태그(`dangerouslySetInnerHTML`)를 허용하지 않으며(셀 내 `<br>`만 안전한 React 줄바꿈 토큰으로 변환), 양 끝 `|`가 생략된 GFM 표(`열1 | 열2` + `---|---`)도 구분선 판별을 통해 정상 파싱하고 단독 `---` 수평선 및 `2 * 3 * 4` 곱셈 표현식은 오탐하지 않습니다. `truncateMarkdownSafely`는 반환 길이를 `maxLength` 이하로 보장하며 미완성 표 헤더/구분선과 닫히지 않은 코드 펜스를 제거합니다.
+- `[markdown.js:parseMarkdownBlocks]` / `[markdown.js:tokenizeInlineMarkdown]` / `[markdown.js:truncateMarkdownSafely]` — Raw HTML 태그(`dangerouslySetInnerHTML`)를 허용하지 않으며(셀 내 `<br>`만 안전한 React 줄바꿈 토큰으로 변환), 양 끝 `|`가 생략된 GFM 표(`열1 | 열2` + `---|---`)도 구분선 판별을 통해 정상 파싱하고 단독 `---` 수평선 및 `2 * 3 * 4` 곱셈 표현식은 오탐하지 않습니다. `truncateMarkdownSafely`는 반환 길이를 `maxLength` 이하로 보장하며 미완성 표 헤더/구분선과 닫히지 않은 코드 펜스를 제거합니다. 목록 블록의 `items`는 `{ text, children }`이며, 앞 항목보다 2칸 이상 들여쓴 항목은 `children`의 하위 목록이 됩니다(최대 4단계).
 
 ## Side Effects
 - `[externalLink.js:openExternalUrl]` — Capacitor `Browser.open` 또는 `window.open` / 임시 `<a>` 클릭을 통해 검증된 외부 URL을 엽니다.

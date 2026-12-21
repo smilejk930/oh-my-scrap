@@ -522,10 +522,14 @@ for (const { name, options } of viewports) {
     await createScrap(scrapId, await findUid(email), {
       fullSummary: { stringValue: "" },
       errorMessage: { stringValue: "본문을 읽지 않은 이유" },
+      userNote: { stringValue: "- 신청 기간\n- 제출 서류:\n  - 신청서\n  - 확인서\n- 신청 방법" },
     });
     await page.locator(`#scrap-item-${scrapId}`).click();
     const notice = page.locator(".smart-summary-notice-box").filter({ visible: true });
     await notice.getByText("본문을 읽지 않은 이유").waitFor();
+    // 메모의 들여쓴 항목은 하위 목록으로 보여야 합니다.
+    const nested = page.locator(".md-list .md-list > li").filter({ visible: true });
+    assert.deepEqual(await nested.allTextContents(), ["신청서", "확인서"]);
     assert.equal(await page.getByText("AI 자동 요약입니다").filter({ visible: true }).count(), 0);
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${SHOT_DIR}/${name}-notice.png` });

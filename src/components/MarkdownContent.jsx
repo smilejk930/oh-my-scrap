@@ -119,6 +119,23 @@ const MarkdownContent = ({
     return <InlineMarkdown text={text} codeClassName={cls.inlineCode} />;
   };
 
+  const renderList = (list, key) => {
+    const Tag = list.type;
+    return (
+      <Tag key={key} className={list.type === "ol" ? `${cls.list} is-ordered` : cls.list}>
+        {list.items.map((item, idx) => {
+          const itemKey = `${key}-li-${idx}`;
+          return (
+            <li key={itemKey}>
+              {renderChunk(item.text, itemKey)}
+              {item.children.map((child, cIdx) => renderList(child, `${itemKey}-${cIdx}`))}
+            </li>
+          );
+        })}
+      </Tag>
+    );
+  };
+
   const rootClassName = className ? `${cls.root} ${className}` : cls.root;
 
   return (
@@ -254,28 +271,8 @@ const MarkdownContent = ({
           );
         }
 
-        if (block.type === "ul") {
-          return (
-            <ul key={bKey} className={cls.list}>
-              {block.items.map((item, idx) => (
-                <li key={`${bKey}-li-${idx}`}>
-                  {renderChunk(item, `${bKey}-li-${idx}`)}
-                </li>
-              ))}
-            </ul>
-          );
-        }
-
-        if (block.type === "ol") {
-          return (
-            <ol key={bKey} className={`${cls.list} is-ordered`}>
-              {block.items.map((item, idx) => (
-                <li key={`${bKey}-oli-${idx}`}>
-                  {renderChunk(item, `${bKey}-oli-${idx}`)}
-                </li>
-              ))}
-            </ol>
-          );
+        if (block.type === "ul" || block.type === "ol") {
+          return renderList(block, bKey);
         }
 
         if (preserveLineBreaks && Array.isArray(block.lines) && block.lines.length > 1) {
