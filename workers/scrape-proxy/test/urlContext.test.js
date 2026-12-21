@@ -234,7 +234,7 @@ workerTest("url context: a remembered refusal is still read by Google unless the
 
 // ---------- 로그인 화면으로 돌려보내는 요청 제한 (인스타그램)
 
-const REEL_URL = "https://www.instagram.com/reel/abc123/";
+const REEL_URL = "https://www.instagram.com/reels/abc123/";
 const RATE_LIMIT_URL = "https://www.instagram.com/accounts/login/?is_from_rle";
 /** 처음 `limitedCount`번은 요청 제한에 걸리고, 그 뒤에는 게시물을 돌려주는 사이트. */
 const rateLimited = (h, limitedCount, headers = {}) => {
@@ -337,6 +337,41 @@ test("naver blog: PC addresses become the mobile address of the same post", () =
   ]) {
     assert.equal(toReadablePageUrl(url), url);
   }
+});
+
+test("instagram: posts are read from the reels address", () => {
+  const readable = "https://www.instagram.com/reels/DeHB-hR_kCl/";
+  for (const url of [
+    readable,
+    "https://www.instagram.com/reel/DeHB-hR_kCl/?igsh=MW5ieGh5MGVlaDJ3MQ==",
+    "https://www.instagram.com/p/DeHB-hR_kCl",
+    "https://instagram.com/tv/DeHB-hR_kCl/",
+    "https://www.instagram.com/some.user_1/reel/DeHB-hR_kCl/",
+  ]) {
+    assert.equal(toReadablePageUrl(url), readable);
+  }
+  for (const url of [
+    "https://www.instagram.com/some.user_1/",
+    "https://www.instagram.com/share/reel/BAabc123/",
+    "https://www.instagram.com/reels/audio/123456/",
+    "https://www.instagram.com/stories/someone/123456/",
+    "https://www.notinstagram.com/reel/DeHB-hR_kCl/",
+  ]) {
+    assert.equal(toReadablePageUrl(url), url);
+  }
+});
+
+workerTest("instagram: a share link is read from the reels address and saved unchanged", {}, async (h) => {
+  const share = "https://www.instagram.com/share/reel/BAabc123/";
+  site(h, {
+    [share]: () => redirect("https://www.instagram.com/reel/abc123/?igsh=x"),
+    [REEL_URL]: () => html(`<meta property="og:title" content="글"><meta property="og:description" content="${LONG_BODY}">`),
+  });
+  google(h);
+  const doc = await save(h, { url: share });
+  assert.deepEqual(h.pageRequests, [share, REEL_URL]);
+  assert.deepEqual([doc.status, doc.fullSummary], ["ready", "글 요약"]);
+  assert.ok(h.patches.every(({ fields }) => !("url" in fields)));
 });
 
 for (const [name, url] of [

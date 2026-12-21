@@ -307,12 +307,21 @@ export const sanitizeHttpUrl = (rawUrl, baseUrl = undefined) => {
   }
 };
 
+const INSTAGRAM_HOST_REGEX = /^(?:www\.|m\.)?instagram\.com$/;
+/** `/p/ID`, `/reel/ID`, `/계정/reel/ID` 등. `/share/reel/…`의 값은 게시물 ID가 아니므로 제외합니다. */
+const INSTAGRAM_POST_PATH_REGEX = /^\/(?:(?!share\/)[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)\/?$/;
+
 /**
- * 네이버 블로그 PC 주소는 본문이 없는 틀(iframe)만 보내므로, 같은 글의 모바일 주소로 바꿔 읽습니다.
- * 요청할 때만 쓰며 저장하는 주소는 바꾸지 않습니다.
+ * 같은 글을 더 잘 읽을 수 있는 주소로 바꿉니다. 요청할 때만 쓰며 저장하는 주소는 바꾸지 않습니다.
+ * - 네이버 블로그: PC 주소는 본문이 없는 틀(iframe)만 보내므로 모바일 주소로 읽습니다.
+ * - 인스타그램: `/p/`·`/reel/`은 요청 제한으로 자주 로그인 화면에 보내지므로, 사진 게시물도 열리는 `/reels/`로 읽습니다.
  */
 export const toReadablePageUrl = (rawUrl) => {
   const url = new URL(rawUrl);
+  if (INSTAGRAM_HOST_REGEX.test(url.hostname)) {
+    const postId = url.pathname.match(INSTAGRAM_POST_PATH_REGEX)?.[1];
+    return postId ? `https://www.instagram.com/reels/${postId}/` : rawUrl;
+  }
   if (url.hostname !== "blog.naver.com") return rawUrl;
   const [pathBlogId, pathLogNo] = url.pathname.split("/").filter(Boolean);
   const blogId = url.searchParams.get("blogId") || pathBlogId || "";
