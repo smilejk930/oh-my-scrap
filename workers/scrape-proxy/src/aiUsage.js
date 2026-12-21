@@ -5,6 +5,7 @@
 
 export const AI_USAGE_TASKS = [
   "summary_text",
+  "summary_url",
   "summary_image",
   "video_short",
   "video_long",
@@ -71,12 +72,15 @@ export const sumCostMicros = (calls) =>
     ) * 1_000_000
   );
 
-/** Gemini `usageMetadata`를 저장할 토큰 수로 바꿉니다. 추론 토큰은 출력 단가로 청구되므로 출력에 포함합니다. */
+/**
+ * Gemini `usageMetadata`를 저장할 토큰 수로 바꿉니다. 추론 토큰은 출력 단가로 청구되므로 출력에 포함합니다.
+ * 구글이 대신 읽은 페이지 분량(`toolUsePromptTokenCount`)은 `promptTokenCount`에 들어 있지 않으므로 입력에 더합니다.
+ */
 export const readGeminiUsage = (usage) => {
   const thinking = toCount(usage?.thoughtsTokenCount);
   const details = Array.isArray(usage?.promptTokensDetails) ? usage.promptTokensDetails : [];
   return {
-    input_tokens: toCount(usage?.promptTokenCount),
+    input_tokens: toCount(usage?.promptTokenCount) + toCount(usage?.toolUsePromptTokenCount),
     audio_tokens: toCount(details.find((d) => d?.modality === "AUDIO")?.tokenCount),
     cached_tokens: toCount(usage?.cachedContentTokenCount),
     output_tokens: toCount(usage?.candidatesTokenCount) + thinking,

@@ -112,6 +112,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. Third-Party AI Processing (Google Gemini API)",
           paragraphs: [
             "When you use AI features, the content needed for your request is sent through our Cloudflare Workers proxy (api.ohmyscrap.app) to the Google Gemini API to generate the result. Depending on the feature, this includes webpage text, text passed along when you share a link to the app, screenshot images you add, YouTube URLs or official video metadata/descriptions, titles, URLs, tags, and summaries of saved scraps, Space names and descriptions, and your questions, instructions, and recent conversation.",
+            "If a site blocks our server or returns no readable content, we send the link you saved to the Google Gemini API so that Google can read that public page directly and summarize it. In this case Google accesses the page, and we receive and store only the summary, not the page itself.",
             "Personal notes are also sent in these cases: when you save a screenshot with a note while AI analysis is on, ask your archive a question, auto-organize unassigned scraps with AI, or create an AI Insight for a Space. All or part of the notes on the scraps involved may be sent.",
             "If you turn AI analysis OFF in the Add Scrap or Re-analyze dialog, that item is saved with basic information only and its content is not sent to Gemini. This switch does not apply to questions, chats, auto-organize, or AI Insights, which send content each time you run them.",
           ],
@@ -209,6 +210,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "OhMyScrapBot honors robots.txt rules that name User-agent: OhMyScrapBot. Because each fetch is requested by a user, rules for User-agent: *, which are meant for automated crawlers, are not applied. To block OhMyScrapBot, add:",
             "We also honor HTTP X-Robots-Tag (noai, noimageai, nosnippet, none, max-snippet:0), W3C TDM-Reservation: 1, and HTML <meta name=\"robots\" content=\"noai\"> directives by skipping AI text processing.",
+            "If a site refuses OhMyScrapBot or returns no readable content, we may send that single public URL saved by the user to the Google Gemini API so that Google reads it instead. We do not do this for sites whose robots.txt blocks OhMyScrapBot by name, where we detected one of the AI opt-out signals above, or for domains that asked us to stop.",
             "Publishers or copyright holders may also request immediate domain-wide opt-out at any time by emailing support@ohmyscrap.app.",
           ],
           codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",
@@ -325,6 +327,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 제3자 AI 처리(Google Gemini API) 안내",
           paragraphs: [
             "AI 기능을 사용하면 요청에 필요한 내용이 Cloudflare Workers 프록시(api.ohmyscrap.app)를 거쳐 Google Gemini API로 전송되어 결과를 만드는 데 사용됩니다. 기능에 따라 웹페이지 본문, 앱으로 링크를 공유할 때 함께 전달된 글, 직접 추가한 스크린샷 이미지, YouTube URL 또는 공식 영상 메타데이터·설명, 저장한 스크랩의 제목·URL·태그·요약, 공간 이름과 설명, 질문·지시 내용과 최근 대화가 포함됩니다.",
+            "사이트가 Oh My Scrap 서버의 접속을 막거나 본문을 보내지 않으면, 저장한 링크를 Google Gemini API로 보내 Google이 그 공개 페이지를 직접 읽고 요약하게 합니다. 이때 페이지에 접속하는 것은 Google이며, Oh My Scrap은 페이지 원문을 받지 않고 요약 결과만 저장합니다.",
             "다음 경우에는 개인 메모도 전송됩니다: AI 분석을 켠 채 메모와 함께 스크린샷을 저장할 때, 보관함에 질문할 때, 미분류 스크랩을 AI로 자동 정리할 때, 공간의 AI 인사이트를 만들 때. 해당 스크랩에 적은 메모의 전부 또는 일부가 전송될 수 있습니다.",
             "스크랩 추가/재분석 창에서 AI 스위치를 OFF로 전환하면 해당 항목은 기본 정보만 저장되고 내용이 Gemini로 전송되지 않습니다. 이 스위치는 질문, 대화, 자동 정리, AI 인사이트에는 적용되지 않으며, 이 기능들은 실행할 때마다 내용을 전송합니다.",
           ],
@@ -422,6 +425,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "OhMyScrapBot은 robots.txt에서 User-agent: OhMyScrapBot을 지정한 규칙을 준수합니다. 모든 조회는 사용자의 요청으로 이루어지므로, 자동 크롤러를 대상으로 하는 User-agent: * 규칙은 적용하지 않습니다. OhMyScrapBot을 차단하려면 아래 규칙을 추가해 주세요.",
             "또한 HTTP X-Robots-Tag(noai, noimageai, nosnippet, none, max-snippet:0), W3C TDM-Reservation: 1, HTML <meta name=\"robots\" content=\"noai\"> 신호가 감지되면 본문 AI 요약을 수행하지 않습니다.",
+            "사이트가 OhMyScrapBot의 접속을 거절하거나 본문을 보내지 않으면, 사용자가 저장한 해당 공개 URL 하나를 Google Gemini API로 보내 Google이 읽게 할 수 있습니다. robots.txt에서 OhMyScrapBot을 지정해 막았거나, 위 AI 거부 신호가 확인되었거나, 수집 중단을 요청한 도메인에는 이 방법을 쓰지 않습니다.",
             "언론사·블로거 등 권리자가 도메인 전체의 즉시 수집 중단을 원하시면 support@ohmyscrap.app으로 도메인을 알려주시기 바랍니다.",
           ],
           codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",
@@ -538,6 +542,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 第三者 AI 処理 (Google Gemini API) について",
           paragraphs: [
             "AI 機能を利用すると、リクエストに必要な内容が Cloudflare Workers プロキシ (api.ohmyscrap.app) を経由して Google Gemini API に送信され、結果の生成に使われます。機能に応じて、ウェブページ本文、アプリにリンクを共有したときに一緒に渡された文章、追加したスクリーンショット画像、YouTube URL または公式動画メタデータ・説明文、保存済みスクラップのタイトル・URL・タグ・要約、スペースの名前と説明、質問・指示の内容と直近の会話が含まれます。",
+            "サイトが Oh My Scrap のサーバーからのアクセスを拒否した場合や本文を返さない場合は、保存したリンクを Google Gemini API に送信し、Google がその公開ページを直接読み取って要約します。この場合、ページにアクセスするのは Google であり、Oh My Scrap はページの原文を受け取らず、要約結果のみを保存します。",
             "次の場合は個人メモも送信されます: AI 分析をオンにしてメモ付きでスクリーンショットを保存するとき、アーカイブに質問するとき、未分類のスクラップを AI で自動整理するとき、スペースの AI インサイトを作成するとき。対象のスクラップに書いたメモの全部または一部が送信される場合があります。",
             "スクラップ追加・再分析ダイアログで AI を OFF にすると、その項目は基本情報のみで保存され、内容は Gemini に送信されません。このスイッチは質問、会話、自動整理、AI インサイトには適用されず、これらの機能は実行するたびに内容を送信します。",
           ],
@@ -635,6 +640,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "OhMyScrapBot は robots.txt で User-agent: OhMyScrapBot を指定したルールに従います。取得はすべてユーザーの依頼によるものであるため、自動クローラー向けの User-agent: * のルールは適用しません。OhMyScrapBot を拒否する場合は以下を追記してください。",
             "また、HTTP X-Robots-Tag（noai, noimageai, nosnippet, none, max-snippet:0）、W3C TDM-Reservation: 1、HTML <meta name=\"robots\" content=\"noai\"> を検知した場合も AI 本文処理を行いません。",
+            "サイトが OhMyScrapBot のアクセスを拒否した場合や本文を返さない場合は、ユーザーが保存した該当の公開 URL 1 件だけを Google Gemini API に送信し、Google に読み取らせることがあります。robots.txt で OhMyScrapBot を指定して拒否しているサイト、上記の AI 拒否シグナルを確認したサイト、取得停止の申し出があったドメインには、この方法を使いません。",
             "権利者・サイト運営者からのドメイン単位の即時停止依頼は support@ohmyscrap.app までご連絡ください。",
           ],
           codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",
@@ -751,6 +757,7 @@ const LEGAL_DOCUMENTS = {
           heading: "2. 第三方 AI 处理说明 (Google Gemini API)",
           paragraphs: [
             "当您使用 AI 功能时，请求所需的内容会通过 Cloudflare Workers 代理 (api.ohmyscrap.app) 发送至 Google Gemini API，用于生成结果。根据功能不同，内容包括网页正文、向应用分享链接时一并传入的文字、您添加的截图图像、YouTube 链接或官方视频元数据与简介、已保存收藏的标题、URL、标签和摘要、空间名称与说明，以及您的提问、指示和最近的对话。",
+            "如果网站拒绝我们服务器的访问，或未返回可读取的正文，我们会将您保存的链接发送给 Google Gemini API，由 Google 直接读取该公开页面并生成摘要。此时访问该页面的是 Google，我们不会收到网页原文，只保存摘要结果。",
             "在以下情况下，个人笔记也会被发送：开启 AI 分析并连同笔记保存截图时、向收藏提问时、用 AI 自动整理未分类收藏时，以及为空间生成 AI 洞察时。相关收藏中的笔记可能会全部或部分发送。",
             "在添加或重新分析弹窗中关闭 AI 开关后，该条目仅保存基本信息，其内容不会发送至 Gemini。此开关不适用于提问、对话、自动整理和 AI 洞察，这些功能每次运行时都会发送内容。",
           ],
@@ -848,6 +855,7 @@ const LEGAL_DOCUMENTS = {
           paragraphs: [
             "OhMyScrapBot 遵守 robots.txt 中指定 User-agent: OhMyScrapBot 的规则。由于每次访问均由用户请求触发，面向自动爬虫的 User-agent: * 规则不适用。如需禁止 OhMyScrapBot，请添加：",
             "若页面包含 HTTP X-Robots-Tag（noai, noimageai, nosnippet, none, max-snippet:0）、W3C TDM-Reservation: 1 或 HTML <meta name=\"robots\" content=\"noai\"> 信号，系统也会跳过 AI 正文分析。",
+            "如果网站拒绝 OhMyScrapBot 的访问或未返回正文，我们可能会将用户保存的该公开 URL（仅此一个）发送给 Google Gemini API，由 Google 代为读取。对于在 robots.txt 中点名禁止 OhMyScrapBot 的网站、已检测到上述 AI 拒绝信号的网站，以及要求停止抓取的域名，我们不会使用此方式。",
             "站点管理员或版权方如需立即全域名屏蔽，请随时发送邮件至 support@ohmyscrap.app。",
           ],
           codeBlock: "User-agent: OhMyScrapBot\nDisallow: /",

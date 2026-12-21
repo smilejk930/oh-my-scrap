@@ -29,6 +29,7 @@ const GITHUB_RESERVED_SEGMENTS = new Set([
 
 const DEFAULT_BODY_CHARS = 15000;
 const MIN_MAIN_TEXT_CHARS = 200;
+const MIN_READABLE_BODY_CHARS = 40;
 
 export const KNOWN_SITE_RULES = [
   { host: "search.shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
@@ -304,6 +305,21 @@ export const sanitizeHttpUrl = (rawUrl, baseUrl = undefined) => {
   } catch {
     return null;
   }
+};
+
+/**
+ * 네이버 블로그 PC 주소는 본문이 없는 틀(iframe)만 보내므로, 같은 글의 모바일 주소로 바꿔 읽습니다.
+ * 요청할 때만 쓰며 저장하는 주소는 바꾸지 않습니다.
+ */
+export const toReadablePageUrl = (rawUrl) => {
+  const url = new URL(rawUrl);
+  if (url.hostname !== "blog.naver.com") return rawUrl;
+  const [pathBlogId, pathLogNo] = url.pathname.split("/").filter(Boolean);
+  const blogId = url.searchParams.get("blogId") || pathBlogId || "";
+  const logNo = url.searchParams.get("logNo") || pathLogNo || "";
+  return /^[\w-]+$/.test(blogId) && /^\d+$/.test(logNo)
+    ? `https://m.blog.naver.com/${blogId}/${logNo}`
+    : rawUrl;
 };
 
 export const extractYoutubeVideoId = (url) => {
@@ -762,11 +778,29 @@ export const parseHtmlWithRewriter = async (html, targetUrl, maxBodyChars = DEFA
   };
 };
 
+/**
+ * 제목 말고 읽을 내용이 있는지 봅니다. 앱 설치 안내나 스크립트로만 그리는 화면은 제목만 옵니다.
+ * 장소 소개나 짧은 글처럼 본문이 비어 있어도 설명이 따로 있으면 내용이 있는 것으로 봅니다.
+ */
+const hasReadableContent = ({ metaTitle, docTitle, description, bodyText }) => {
+  const titles = [metaTitle, docTitle].filter(Boolean);
+  if (description && !titles.includes(description)) return true;
+  const body = titles.reduce((text, title) => text.split(title).join(" "), bodyText || "");
+  return body.replace(/\s+/g, " ").trim().length >= MIN_READABLE_BODY_CHARS;
+};
+
+/**
+ * 원문을 읽지 못한 링크의 저장 정보를 만듭니다.
+ * pageTitle: 본문은 없었지만 페이지가 알려준 제목
+ * allowUrlContext: 구글이 대신 읽어도 되는지 여부. 사이트가 거부 의사를 밝힌 경우에는 켜지 않습니다.
+ */
 export const buildFallbackScrapOnServer = (url, language = "en", shareContext = null, options = {}) => {
   const {
     skipCode = "CONTENT_RESTRICTED",
     skipReasonKey = "contentRestrictedSkip",
     allowShareTextAi = true,
+    pageTitle = "",
+    allowUrlContext = false,
   } = options || {};
   const isYoutube = url.includes("youtube.com") || url.includes("youtu.be");
   const ytMatch = url.match(YT_ID_REGEX);
@@ -802,6 +836,9 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
   let hasMeaningfulTitle = false;
   if (shareTitle) {
     title = shareTitle;
+    hasMeaningfulTitle = true;
+  } else if (pageTitle) {
+    title = pageTitle;
     hasMeaningfulTitle = true;
   } else if (notionTitle) {
     title = notionTitle;
@@ -849,8 +886,9 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
       skipReason: "",
       contentRestricted: true,
       usedShareText: true,
+      allowUrlContext,
       fallbackSiteLabel: siteLabel,
-      hasMeaningfulTitle,
+      titleMissing: !hasMeaningfulTitle,
       isYoutubeVideo: false,
       useVideoMultimodal: false,
       lowResVideo: false,
@@ -869,8 +907,9 @@ export const buildFallbackScrapOnServer = (url, language = "en", shareContext = 
     skipCode,
     contentRestricted: true,
     usedShareText: false,
+    allowUrlContext,
     fallbackSiteLabel: siteLabel,
-    hasMeaningfulTitle,
+    titleMissing: !hasMeaningfulTitle,
     isYoutubeVideo: isYoutube,
     useVideoMultimodal: false,
     lowResVideo: false,
@@ -1052,7 +1091,6 @@ export const scrapeUrlOnServer = async ({
     // YouTube Data API 응답은 30일 넘게 보관할 수 없으므로 길이 판정과 AI 입력에만 쓰고,
     // 저장하는 제목·썸네일은 oEmbed, 공유 제목, 영상 ID에서만 가져옵니다.
     const fallback = buildFallbackScrapOnServer(url, language, shareContext);
-    fallback.titleMissing = !fallback.hasMeaningfulTitle;
     try {
       const videoId = extractYoutubeVideoId(url);
       let ytTitle = "";
@@ -1166,7 +1204,9 @@ export const scrapeUrlOnServer = async ({
           allowShareTextAi: false,
         });
       }
-      return buildFallbackScrapOnServer(url, language, shareContext);
+      return buildFallbackScrapOnServer(url, language, shareContext, {
+        allowUrlContext: Boolean(htmlResult?.ok || htmlResult?.allowUrlContext),
+      });
     }
 
     const parsed = await parseHtmlWithRewriter(htmlResult.html, url, maxBodyChars);
@@ -1177,16 +1217,10 @@ export const scrapeUrlOnServer = async ({
     let description = parsed.description || "";
 
     const notionPageTitle = extractNotionPageTitle(url);
-    if (notionPageTitle && NOTION_SHELL_TITLE_REGEX.test(title)) {
+    const isNotionShell = NOTION_SHELL_TITLE_REGEX.test(title);
+    if (notionPageTitle && isNotionShell) {
       title = notionPageTitle;
       description = "";
-    }
-
-    if (
-      (!rawMetaTitle && !description && !parsed.bodyText) ||
-      (NOTION_SHELL_TITLE_REGEX.test(title) && !notionPageTitle)
-    ) {
-      return buildFallbackScrapOnServer(url, language, shareContext);
     }
 
     const thumbnail = parsed.ogImage || parsed.iconHref || null;
@@ -1208,6 +1242,18 @@ export const scrapeUrlOnServer = async ({
         useVideoMultimodal: false,
         lowResVideo: false,
         contentTypeHint: siteMeta?.contentTypeHint || null,
+      };
+    }
+
+    // 제목만으로 요약하면 내용 없는 결과에 크레딧을 차감하게 되므로, 읽지 못한 페이지로 다룹니다.
+    if ((isNotionShell && !notionPageTitle) || !hasReadableContent({ ...parsed, description })) {
+      const isSiteName = rawMetaTitle.toLowerCase() === siteMeta?.label.toLowerCase();
+      return {
+        ...buildFallbackScrapOnServer(url, language, shareContext, {
+          pageTitle: isNotionShell || isSiteName ? "" : rawMetaTitle,
+          allowUrlContext: true,
+        }),
+        thumbnail,
       };
     }
 
