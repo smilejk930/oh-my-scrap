@@ -40,6 +40,7 @@
 6. **Anti-bot 인터스티셜 감지 & 원문 미캐싱 / 네거티브 캐싱 (`[src/index.js:isAntiBotInterstitial]`, `[wrangler.toml:NEGATIVE_CACHE_TTL_SECONDS]`)**
    - 수집된 원문 HTML은 서버 메모리에서 요약·답변 생성 후 즉시 파기하며 공용 Edge Cache에 저장하지 않습니다.
    - Cloudflare 챌린지(`Just a moment...`)·봇 차단 페이지·`403`/`418`/`429`/`451` 업스트림 차단 응답이 감지되면 `502 Bad Gateway`를 반환하고, 동일 URL의 반복 봇 차단이 IP 평판을 악화시키지 않도록 `NEGATIVE_CACHE_TTL_SECONDS`(기본 600초, `60..3600`초 범위) 동안 원문 없는 센티널 엔트리(`X-Proxy-Negative: 1`)로 네거티브 캐싱합니다(캐시 히트 시 `X-Proxy-Cache: NEGATIVE-HIT`과 `502` JSON 반환).
+   - **요청 제한 재시도 (`[src/index.js:fetchTargetHtmlInternal]`의 `retryDelaysMs`)**: 인스타그램은 요청이 몰리면 공개 게시물도 로그인 화면으로 보내며 `429`를 반환합니다. 구글도 읽지 못하므로, 저장·재분석(`/scraps/ingest`)에서는 같은 봇 신분으로 2초·5초 뒤 최대 두 번 다시 요청합니다. `Retry-After`가 더 길면 다시 요청하지 않으며, `/scrap-chat`은 재시도하지 않습니다. `429`는 금방 풀리므로 네거티브 캐시도 60초만 유지합니다.
    - **구글이 대신 읽기 (`[src/index.js:runGeminiAnalyzeInternal]`의 `pageUrl`)**: 위 차단 응답, 시간 초과·네트워크 오류, 본문 없는 페이지는 저장한 주소를 Gemini API의 `url_context` 도구로 보내 구글이 읽고 요약합니다(1크레딧, `gemini-3.5-flash-lite` 전용, 사용량 집계 `summary_url`). 결과에 `allowUrlContext`를 켠 경우만 대상이며, 도메인 차단, `robots.txt`의 `OhMyScrapBot` 규칙, AI 거부 신호(거절 응답의 헤더 포함), `401`·`402`·`404`·`407`·`410`·`451`, 로그인 화면, 지원하지 않는 파일 형식, SSRF 차단 주소, YouTube·GitHub에는 켜지 않습니다. AI를 끈 저장과 `/scrap-chat`도 쓰지 않습니다.
    - 구글이 읽지 못했거나 제목만 받았으면(`[src/index.js:hasReadPage]`) AI가 만든 요약을 버리고 환불한 뒤(하루 환불 횟수 미포함) 공유 글 요약이나 안내로 이어집니다. 봇 신분 위장, 프록시, 헤드리스 브라우저, CAPTCHA 우회는 하지 않습니다.
 
@@ -94,7 +95,7 @@
 - `APP_CHECK_MODE`: `off` | `monitor`(집계만, 현재 값) | `enforce`(거절). 변수가 없으면 `off`, 알 수 없는 값은 `monitor`로 동작합니다. 로컬 서버(`npm run dev`, 루트의 `npm run dev:all`)는 항상 `off`로 실행합니다. `enforce`에서도 관리자(`ADMIN_EMAILS`)는 기록만 하고 거절하지 않습니다.
 - `ROBOTS_CACHE_TTL_SECONDS`: `robots.txt` 정책 Edge Cache 유지 시간(초, 기본 `3600`, `300..21600`)
 - `BLOCKED_DOMAINS`: 쉼표(`,`)로 구분된 기본 수집 차단(Opt-Out) 도메인 목록 (`QuotaGuard` `policy:global` 오버라이드 기본값)
-- `NEGATIVE_CACHE_TTL_SECONDS`: 봇 차단(`403`/`418`/`429`/`451`·인터스티셜) 단기 네거티브 캐시 유지 시간(초, 기본 `600`)
+- `NEGATIVE_CACHE_TTL_SECONDS`: 봇 차단(`403`/`418`/`429`/`451`·인터스티셜) 단기 네거티브 캐시 유지 시간(초, 기본 `600`. `429`는 60초 고정)
 - `MAX_RESPONSE_BYTES`: 업스트림 HTML 최대 응답 크기(바이트, 기본 `2097152` = 2MB)
 - `AI_SERVICE_MODE` / `AI_THINKING_LEVEL` / `FREE_DAILY_*` / `FREE_MONTHLY_*` / `PRO_DAILY_*` / `PRO_MONTHLY_*` / `AI_RATE_LIMIT_PER_MIN` / `IP_RATE_LIMIT_PER_MIN`: 서비스 모드, 기본 추론 깊이(`low` 기본), 일일 AI 사용 한도 및 분당 Rate Limit 기본 정책 변수 (`QuotaGuard` `policy:global` 오버라이드 기본값)
 - Secrets (Worker Secrets 전용): `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `METRICS_HASH_SALT`(선택, `metrics:global` `uid_hash` 단방향 SHA-256 솔트), `ALLOWED_EMAILS`(선택, 쉼표 구분 허용 이메일 화이트리스트; 미설정 시 모든 인증 사용자 허용), `ADMIN_EMAILS`(선택, 쉼표 구분 관리자 이메일; 미설정 시 `/admin/*` 차단)

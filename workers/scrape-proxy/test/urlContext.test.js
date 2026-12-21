@@ -2,7 +2,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { readGeminiUsage } from "../src/aiUsage.js";
 import { toReadablePageUrl } from "../src/scraper.js";
-import { createHarness, geminiJson, json } from "./helpers/workerHarness.js";
+import { createHarness, createVirtualClock, geminiJson, json } from "./helpers/workerHarness.js";
 
 const PAGE_URL = "https://shop.example.com/goods/1";
 const SHARE_TEXT = "공유한 글입니다. ".repeat(6);
@@ -151,7 +151,8 @@ for (const [name, routes, env] of [
   workerTest(`url context: never used when ${name}`, env ?? {}, async (h) => {
     site(h, routes);
     google(h);
-    const doc = await save(h);
+    const clock = createVirtualClock();
+    const doc = await clock.run(save(h)).finally(clock.dispose);
     assert.deepEqual([doc.status, doc.fullSummary], ["ready", ""]);
     assert.ok(doc.errorMessage);
     assert.equal(h.geminiPayloads.length, 0);
@@ -226,6 +227,66 @@ workerTest("url context: a remembered refusal is still read by Google unless the
       await save(h, { url });
       assert.deepEqual([h.pageRequests, urlContextCalls(h)], [[url], expected]);
     }
+  } finally {
+    delete globalThis.caches;
+  }
+});
+
+// ---------- 로그인 화면으로 돌려보내는 요청 제한 (인스타그램)
+
+const REEL_URL = "https://www.instagram.com/reel/abc123/";
+const RATE_LIMIT_URL = "https://www.instagram.com/accounts/login/?is_from_rle";
+/** 처음 `limitedCount`번은 요청 제한에 걸리고, 그 뒤에는 게시물을 돌려주는 사이트. */
+const rateLimited = (h, limitedCount, headers = {}) => {
+  let count = 0;
+  site(h, {
+    [REEL_URL]: () =>
+      count++ < limitedCount
+        ? redirect(RATE_LIMIT_URL)
+        : html(`<meta property="og:title" content="유모차 비교"><meta property="og:description" content="${LONG_BODY}">`),
+    [RATE_LIMIT_URL]: blocked({ status: 429, headers }),
+  });
+  google(h);
+};
+const reelRequests = (h) => h.pageRequests.filter((url) => url === REEL_URL).length;
+
+for (const [name, limitedCount, headers, expectedRequests, saved] of [
+  ["read on the second try", 1, {}, 2, true],
+  ["read on the third try", 2, {}, 3, true],
+  ["given up after three tries", 9, {}, 3, false],
+  ["not retried when the site asks for a longer wait", 1, { "Retry-After": "60" }, 1, false],
+]) {
+  workerTest(`rate limit: a post is ${name}`, {}, async (h) => {
+    const clock = createVirtualClock();
+    try {
+      rateLimited(h, limitedCount, headers);
+      const doc = await clock.run(save(h, { url: REEL_URL, mode: "reanalyze" }));
+      assert.equal(reelRequests(h), expectedRequests);
+      assert.equal(doc.status, saved ? "ready" : "failed");
+      assert.deepEqual([credits(h), urlContextCalls(h)], [saved ? 1 : 0, 0]);
+    } finally {
+      clock.dispose();
+    }
+  });
+}
+
+workerTest("rate limit: remembered for one minute, other refusals for ten", {}, async (h) => {
+  const ttls = [];
+  globalThis.caches = {
+    default: {
+      match: async () => undefined,
+      put: async (_key, response) => {
+        if (response.headers.get("X-Proxy-Negative")) ttls.push(response.headers.get("Cache-Control"));
+      },
+    },
+  };
+  try {
+    for (const status of [429, 403]) {
+      site(h, { [PAGE_URL]: blocked({ status }) });
+      google(h);
+      await save(h);
+    }
+    assert.deepEqual(ttls, ["public, max-age=60", "public, max-age=600"]);
   } finally {
     delete globalThis.caches;
   }

@@ -156,6 +156,10 @@ const NEGATIVE_CACHE_STATUS_CODES = new Set([403, 418, 429, 451]);
 const URL_CONTEXT_EXCLUDED_STATUS_CODES = new Set([401, 402, 404, 407, 410, 451]);
 /** 구글이 읽어 온 분량이 이보다 적으면 제목이나 짧은 안내 문구뿐입니다. 주소와 호출 형식에 드는 약 130토큰을 포함한 값입니다. */
 const MIN_PAGE_READ_TOKENS = 250;
+/** 요청 제한(429)은 금방 풀리므로, 다시 시도를 오래 막지 않도록 짧게만 기억합니다. */
+const RATE_LIMIT_NEGATIVE_CACHE_SECONDS = 60;
+/** 저장·재분석 중 로그인 화면으로 돌려보내는 요청 제한(인스타그램 등)을 만났을 때, 다시 요청하기 전에 기다리는 시간. */
+const LOGIN_RATE_LIMIT_RETRY_DELAYS_MS = [2000, 5000];
 const LOGIN_PATH_REGEX = /(?:^|\/)(?:log[-_]?in|sign[-_]?in|nidlogin|servicelogin|authwall)(?:[/.]|$)/i;
 const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_ANALYZE_IMAGE_BASE64_LENGTH = 2_000_000;
@@ -5722,6 +5726,7 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
 /**
  * 원문 HTML을 우리 봇으로 가져옵니다.
  * 실패 결과의 `allowUrlContext`는 구글이 대신 읽어도 되는지를 뜻합니다. 사이트가 거부 의사를 밝힌 경우에는 켜지 않습니다.
+ * retryDelaysMs: 요청 제한으로 로그인 화면에 보내졌을 때 다시 요청하기 전 대기 시간들. 기다리는 화면이 있는 요청은 비워 둡니다.
  */
 const fetchTargetHtmlInternal = async ({
   targetUrl: requestedUrl,
@@ -5729,6 +5734,7 @@ const fetchTargetHtmlInternal = async ({
   env,
   ctx = null,
   blockedDomains = [],
+  retryDelaysMs = [],
 }) => {
   const targetUrl = new URL(toReadablePageUrl(requestedUrl.toString()));
   if (isDomainBlocked(targetUrl.hostname, blockedDomains)) {
@@ -5775,7 +5781,7 @@ const fetchTargetHtmlInternal = async ({
       };
     }
 
-    const fetchRes = await fetchWithSafeRedirects(targetUrl, {
+    const fetchPage = () => fetchWithSafeRedirects(targetUrl, {
       maxRedirects: 5,
       timeoutMs: 8000,
       checkHop: async (hopUrl) => {
@@ -5800,6 +5806,20 @@ const fetchTargetHtmlInternal = async ({
       },
     });
 
+    const isLoginRedirect = ({ finalUrl }) =>
+      LOGIN_PATH_REGEX.test(finalUrl.pathname) && !LOGIN_PATH_REGEX.test(targetUrl.pathname);
+
+    let fetchRes = await fetchPage();
+    for (const delayMs of retryDelaysMs) {
+      if (fetchRes.blocked || fetchRes.response.status !== 429 || !isLoginRedirect(fetchRes)) break;
+      // 사이트가 더 오래 기다리라고 하면 다시 요청하지 않습니다.
+      const retryAfter = fetchRes.response.headers.get("Retry-After");
+      if (retryAfter && !(Number(retryAfter) * 1000 <= delayMs)) break;
+      fetchRes.response.body?.cancel?.().catch?.(() => {});
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      fetchRes = await fetchPage();
+    }
+
     if (fetchRes.blocked) {
       return {
         ok: false,
@@ -5810,8 +5830,7 @@ const fetchTargetHtmlInternal = async ({
     }
 
     const upstream = fetchRes.response;
-    const movedToLogin =
-      LOGIN_PATH_REGEX.test(fetchRes.finalUrl.pathname) && !LOGIN_PATH_REGEX.test(targetUrl.pathname);
+    const movedToLogin = isLoginRedirect(fetchRes);
     if (!upstream.ok) {
       upstream.body?.cancel?.().catch?.(() => {});
       const allowUrlContext =
@@ -5820,7 +5839,9 @@ const fetchTargetHtmlInternal = async ({
         !hasAiOptOutHeaders(upstream.headers);
       const shouldNegCache = NEGATIVE_CACHE_STATUS_CODES.has(upstream.status);
       if (shouldNegCache) {
-        await writeNegativeCache(cache, ctx, negCacheKey, negativeCacheTtl, {
+        const ttl =
+          upstream.status === 429 ? RATE_LIMIT_NEGATIVE_CACHE_SECONDS : negativeCacheTtl;
+        await writeNegativeCache(cache, ctx, negCacheKey, ttl, {
           error: `Upstream HTTP ${upstream.status}`,
           upstreamStatus: upstream.status,
           reason: "upstream_blocked",
@@ -6194,6 +6215,7 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
           env,
           ctx: null,
           blockedDomains,
+          retryDelaysMs: LOGIN_RATE_LIMIT_RETRY_DELAYS_MS,
         });
       },
     },
