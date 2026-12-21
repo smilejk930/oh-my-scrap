@@ -14,6 +14,7 @@ import {
   generateBasicTags,
   getServerMessage,
   getSiteMetadata,
+  isSkipNotice,
   resolveYoutubeAnalysisPlan,
   sanitizeHttpUrl,
   scrapeUrlOnServer,
@@ -112,7 +113,7 @@ import {
  * 1. 엄격한 Origin 화이트리스트 검증 (Origin 누락/미허용 요청 차단, 오픈 프록시 방지)
  * 2. Firebase Auth ID 토큰(RS256 JWT) 검증
  * 3. SSRF 방어 (사설 IP, 루프백, DNS 리바인딩 도메인, 클라우드 메타데이터 차단 및 리다이렉트 재검증)
- * 4. 공식 봇 식별(OhMyScrapBot/1.0), robots.txt 준수, AI/TDM 거부 신호(X-Robots-Tag/TDM-Reservation/meta) 및 관리자 도메인 차단 준수
+ * 4. 공식 봇 식별(OhMyScrapBot/1.0), robots.txt의 OhMyScrapBot 지정 규칙, AI/TDM 거부 신호(X-Robots-Tag/TDM-Reservation/meta) 및 관리자 도메인 차단 준수
  * 5. 원문 HTML/자막 미캐싱 원칙 (요약 생성 후 즉시 폐기; 단기 봇 차단 네거티브 캐시 및 robots.txt 캐시만 유지)
  * 6. 공식 YouTube oEmbed / Data API v3 메타데이터 조회 및 영상 길이별 분석 방식 서버 판정
  * 7. Gemini AI 콘텐츠 분석·질의응답 프록시 (POST /analyze, POST /ask, 미국 리전 Durable Object 릴레이 GeminiRelay 포함)
@@ -526,7 +527,7 @@ const readResponseBufferWithLimit = async (response, maxBytes) => {
 };
 
 /**
- * 대상 출처의 robots.txt 정책을 조회하고 Edge Cache에 단기 캐싱 (RFC 9309, OhMyScrapBot + * 존중)
+ * 대상 출처의 robots.txt 정책을 조회하고 Edge Cache에 단기 캐싱 (RFC 9309, OhMyScrapBot을 지정한 규칙만 적용)
  */
 const fetchRobotsTxtPolicy = async (targetUrl, origin, env, ctx = null) => {
   const robotsOriginUrl = `${targetUrl.origin}/robots.txt`;
@@ -3968,9 +3969,11 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
   const contentType = ALLOWED_CONTENT_TYPES.has(rawScrap.contentType)
     ? rawScrap.contentType
     : "general";
-  const fullSummary = stripChatBoundaryTags(
-    typeof rawScrap.fullSummary === "string" ? rawScrap.fullSummary.trim().slice(0, 10000) : ""
-  );
+  const rawSummary = typeof rawScrap.fullSummary === "string" ? rawScrap.fullSummary.trim() : "";
+  // 안내 문구를 근거로 답하고 크레딧을 차감하지 않도록 요약이 없는 것으로 봅니다.
+  const fullSummary = isSkipNotice(rawSummary)
+    ? ""
+    : stripChatBoundaryTags(rawSummary.slice(0, 10000));
   // 스크린샷 스크랩의 원본은 이미지이므로 함께 저장된 링크를 원문으로 보지 않습니다.
   const sourceUrl = rawScrap.sourceType === "image" ? "" : scrapUrl;
   const contextUnavailable = () =>
@@ -5937,12 +5940,12 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
         fields: {
           ...(outOfCredits
             ? {
-                fullSummary: getServerMessage(
+                fullSummary: "",
+                status: "ready",
+                errorMessage: getServerMessage(
                   language,
                   analysisRes.quotaType === "free_budget" ? "savedWhilePaused" : "savedWithoutAi"
                 ),
-                status: "ready",
-                errorMessage: null,
               }
             : {
                 status: "failed",
@@ -6156,9 +6159,10 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
         ...(thumbPatch ? { thumbnail: thumbPatch } : {}),
         tags: basicTags,
         contentType: fallbackContentType,
-        fullSummary: String(scraped.skipReason || "").slice(0, 15000),
+        // 요약을 만들지 못한 이유는 요약과 섞이지 않게 errorMessage에만 남깁니다.
+        fullSummary: "",
         status: "ready",
-        errorMessage: null,
+        errorMessage: String(scraped.skipReason || "").slice(0, 500) || null,
         updatedAt: createFirestoreTimestamp(),
       },
     });
@@ -6217,14 +6221,14 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
             contentType: fallbackContentType,
             ...(savedWithoutAi
               ? {
-                  fullSummary: getServerMessage(
+                  fullSummary: "",
+                  status: "ready",
+                  errorMessage: getServerMessage(
                     language,
                     analysisRes.quotaType === "free_budget"
                       ? "savedWhilePausedUrl"
                       : "savedWithoutAiUrl"
                   ),
-                  status: "ready",
-                  errorMessage: null,
                 }
               : { status: "failed", errorMessage }),
             updatedAt: createFirestoreTimestamp(),

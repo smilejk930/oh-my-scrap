@@ -357,6 +357,23 @@ workerTest("video: /youtube-duration is retired without a YouTube lookup", {}, a
   assert.deepEqual(h.youtubeLookups, []);
 });
 
+workerTest("ingest: only robots.txt rules naming the bot stop a save, and the reason is not a summary", {}, async (h) => {
+  const save = async (uid, url, robots) => {
+    h.page = pageWith(() => htmlPage("Body text. ".repeat(90)), robots);
+    await h.enqueue(uid, uid, { sourceType: "url", url, image: undefined });
+    await h.runIngest(uid);
+    return h.docs.get(uid);
+  };
+  const open = await save("u1", "https://open.example.com/x", "User-agent: *\nDisallow: /");
+  assert.deepEqual([open.status, open.errorMessage], ["ready", null]);
+  assert.ok(open.fullSummary);
+
+  const named = await save("u2", "https://named.example.com/x", "User-agent: OhMyScrapBot\nDisallow: /");
+  assert.deepEqual([named.status, named.fullSummary], ["ready", ""]);
+  assert.match(named.errorMessage, /robots\.txt/);
+  assert.deepEqual(h.usage("u2"), []);
+});
+
 // ---------- 4. 비동기 수집 환불
 
 const refundCount = (h) =>
@@ -653,7 +670,7 @@ workerTest("scrap chat: answers from the original page, never from the note or s
 });
 
 for (const [name, scrap, page] of [
-  ["robots.txt", { url: "https://a.example.com/x" }, pageWith(() => htmlPage("B".repeat(900)), "User-agent: *\nDisallow: /")],
+  ["robots.txt", { url: "https://a.example.com/x" }, pageWith(() => htmlPage("B".repeat(900)), "User-agent: OhMyScrapBot\nDisallow: /")],
   ["AI opt-out", { url: "https://b.example.com/x" }, pageWith(() => htmlPage("B".repeat(900), { "X-Robots-Tag": "noai" }))],
   ["thin page", { url: "https://c.example.com/x" }, pageWith(() => htmlPage("Sign in"))],
   ["private host", { url: "http://127.0.0.1/x" }],
@@ -676,6 +693,32 @@ workerTest("scrap chat: nothing to answer from is rejected without a charge", {}
   assert.deepEqual([res.status, res.body.code], [400, "SCRAP_CONTEXT_EMPTY"]);
   assert.equal(h.geminiPayloads.length, 0);
 });
+
+workerTest("scrap chat: the note value is the whole answer, not a shortened one", {}, async (h) => {
+  const answer = "- A long point.\n".repeat(200).trim();
+  h.gemini = () => geminiJson({ answer, noteSnippet: "Short" });
+  const { body } = await chat(h, {}, { turnId: turnId(1) });
+  assert.deepEqual([body.answer, body.noteSnippet], [answer, answer]);
+  assert.equal((await history(h, "u1")).turns[0].noteSnippet, answer);
+});
+
+workerTest("scrap chat: robots.txt rules for * do not block a user-requested page", {}, async (h) => {
+  h.page = pageWith(() => htmlPage("Body text. ".repeat(90)), "User-agent: Googlebot\nAllow: /\n\nUser-agent: *\nDisallow: /");
+  const res = await chat(h, { url: "https://f.example.com/x" });
+  assert.deepEqual([res.status, res.body.basis], [200, "source"]);
+});
+
+for (const notice of [
+  "이 사이트의 robots.txt 정책에 따라 자동 본문 수집을 건너뛰었습니다. 원문 링크를 직접 열거나 메모를 입력해 보세요.",
+  "요약에 활용할 공식 영상 설명이 없는 장시간 영상(61분 5초)이라 기본 정보만 저장했습니다.",
+]) {
+  workerTest(`scrap chat: a saved notice is not a summary (${notice.slice(0, 12)})`, {}, async (h) => {
+    h.page = pageWith(() => htmlPage("Sign in"));
+    const res = await chat(h, { url: "https://g.example.com/x", fullSummary: notice });
+    assert.deepEqual([res.status, res.body.code], [400, "SCRAP_CONTEXT_EMPTY"]);
+    assert.equal(h.geminiPayloads.length, 0);
+  });
+}
 
 for (const [duration, env, basis, credits, reason] of [
   ["PT2M", {}, "video", 5],
@@ -1179,7 +1222,8 @@ for (const source of ["url", "image"]) {
     await h.runIngest("u1");
     const doc = h.docs.get("s1");
     assert.equal(doc.status, "ready");
-    assert.match(doc.fullSummary, /AI credits/);
+    assert.equal(doc.fullSummary, "");
+    assert.match(doc.errorMessage, /AI credits/);
     if (source === "url") assert.equal(doc.title, "Video title");
     assert.equal(h.geminiPayloads.length, 0);
   });
@@ -1307,7 +1351,8 @@ workerTest("free budget: stops AI for every Free user but not Pro, keeps saving 
   assert.equal((await analyze(h, "pro1")).status, 200);
   await runIngestOnce(h, "u3", "s1");
   assert.equal(h.docs.get("s1").status, "ready");
-  assert.match(h.docs.get("s1").fullSummary, /paused on the Free plan/);
+  assert.equal(h.docs.get("s1").fullSummary, "");
+  assert.match(h.docs.get("s1").errorMessage, /paused on the Free plan/);
   assert.equal(h.geminiModels.length, calls + 1); // Pro 요청 1건
 
   const { body: state } = await h.request("boss", "GET", "/admin/policy");

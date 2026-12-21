@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { ChefHat, Code2, PlayCircle, MapPin, ShoppingBag, RotateCcw, Check, Loader2, AlertCircle } from "lucide-react";
+import { ChefHat, Code2, PlayCircle, MapPin, ShoppingBag, RotateCcw, Check, Loader2, AlertCircle, Info } from "lucide-react";
 import { extractYoutubeVideoId, openSafeUrl } from "../services/scraper";
 import { useScraps } from "../context/ScrapContext";
 import { getScrapStatusFlags } from "../utils/scrapStatus";
@@ -197,6 +197,17 @@ const SmartSummaryView = ({ scrap, compact = false }) => {
         <div className={`smart-summary-root ${compact ? "compact" : ""}`}>
           <div className="smart-summary-error-box" role="alert">
             <AlertCircle size={15} style={{ flexShrink: 0, marginTop: "1px" }} aria-hidden="true" />
+            <span>{errorMessage}</span>
+          </div>
+        </div>
+      );
+    }
+
+    if (errorMessage) {
+      return (
+        <div className={`smart-summary-root ${compact ? "compact" : ""}`}>
+          <div className="smart-summary-notice-box" role="note">
+            <Info size={15} style={{ flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         </div>

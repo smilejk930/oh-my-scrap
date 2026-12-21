@@ -266,7 +266,8 @@ export const hasAiOptOutMeta = (metaEntries = [], tdmReservationValue = "") => {
 const isOurBotAgent = (agent) => agent === "ohmyscrapbot" || agent.startsWith("ohmyscrapbot/");
 
 /**
- * RFC 9309 호환 robots.txt 파서 (OhMyScrapBot 전용 규칙 및 User-agent: * 규칙 모두 추출)
+ * RFC 9309 호환 robots.txt 파서. OhMyScrapBot을 지정한 규칙만 추출합니다.
+ * 사용자가 요청한 URL만 가져오므로 자동 크롤러 대상인 User-agent: * 규칙은 적용하지 않습니다(/bot 정책과 일치해야 함).
  */
 export const parseRobotsTxt = (text = "") => {
   const cleanedText = String(text || "").replace(/^\uFEFF/, "");
@@ -274,10 +275,7 @@ export const parseRobotsTxt = (text = "") => {
 
   let currentAgents = [];
   let sawDirectiveInGroup = false;
-  let hasSpecificGroup = false;
-  const specificRules = [];
-  const wildcardRules = [];
-  let ruleCount = 0;
+  const rules = [];
 
   for (const rawLine of lines) {
     const commentIdx = rawLine.indexOf("#");
@@ -298,9 +296,6 @@ export const parseRobotsTxt = (text = "") => {
       const agent = value.toLowerCase();
       if (agent) {
         currentAgents.push(agent);
-        if (isOurBotAgent(agent)) {
-          hasSpecificGroup = true;
-        }
       }
       continue;
     }
@@ -315,27 +310,16 @@ export const parseRobotsTxt = (text = "") => {
     }
 
     const pattern = value.startsWith("/") || value.startsWith("*") ? value : `/${value}`;
-    const rule = { type: field, pattern };
-
     if (currentAgents.some(isOurBotAgent)) {
-      specificRules.push(rule);
-      ruleCount += 1;
-    }
-    if (currentAgents.includes("*")) {
-      wildcardRules.push(rule);
-      ruleCount += 1;
+      rules.push({ type: field, pattern });
     }
 
-    if (ruleCount >= MAX_ROBOTS_RULES) {
+    if (rules.length >= MAX_ROBOTS_RULES) {
       break;
     }
   }
 
-  return {
-    hasSpecificGroup,
-    specificRules,
-    wildcardRules,
-  };
+  return { rules };
 };
 
 /**
@@ -375,14 +359,11 @@ export const matchRobotsPattern = (pattern, path) => {
 
 /**
  * 파싱된 robots.txt 규칙으로 경로 허용 여부를 판정합니다.
- * - OhMyScrapBot 전용 그룹이 있으면 해당 그룹만, 없으면 User-agent: * 그룹을 평가합니다.
+ * - OhMyScrapBot을 지정한 규칙이 없으면 허용합니다.
  * - 최장 패턴 일치 우선, 동률 시 Allow 우선(RFC 9309).
  */
 export const isPathAllowedByRobots = (parsedRobots, pathnameAndSearch = "/") => {
-  if (!parsedRobots) return true;
-  const rules = parsedRobots.hasSpecificGroup
-    ? parsedRobots.specificRules
-    : parsedRobots.wildcardRules;
+  const rules = parsedRobots?.rules;
   if (!Array.isArray(rules) || rules.length === 0) {
     return true;
   }

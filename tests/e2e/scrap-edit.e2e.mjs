@@ -509,6 +509,30 @@ for (const { name, options } of viewports) {
 }
 
 for (const { name, options } of viewports) {
+  test(`${name}: 요약하지 못한 이유는 AI 요약과 구분해 보여준다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    await context.route(`${WORKER_URL}/**`, (route) => route.fulfill({ status: 503, json: {} }));
+    const page = await context.newPage();
+    const email = `notice-${name}@example.com`;
+    await signIn(page, email);
+    await acceptTerms(page);
+    const scrapId = `e2e-notice-${name}`;
+    await createScrap(scrapId, await findUid(email), {
+      fullSummary: { stringValue: "" },
+      errorMessage: { stringValue: "본문을 읽지 않은 이유" },
+    });
+    await page.locator(`#scrap-item-${scrapId}`).click();
+    const notice = page.locator(".smart-summary-notice-box").filter({ visible: true });
+    await notice.getByText("본문을 읽지 않은 이유").waitFor();
+    assert.equal(await page.getByText("AI 자동 요약입니다").filter({ visible: true }).count(), 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-notice.png` });
+  });
+}
+
+for (const { name, options } of viewports) {
   test(`${name}: 약관 문서를 바꾸면 맨 위부터 보인다`, { timeout: 60_000 }, async (t) => {
     const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
     t.after(() => context.close());

@@ -194,7 +194,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. User-Triggered Fetcher Identity",
           paragraphs: [
             "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot) is NOT an autonomous bulk web crawler, search indexer, or AI model training scraper.",
-            "It fetches a single publicly accessible URL once—and only when a signed-in user explicitly requests to save and summarize that link in their private bookmark archive.",
+            "It fetches a single publicly accessible URL only when a signed-in user asks to save or re-analyze that link, or asks AI a question about a page they saved. It does not follow links on the page or revisit it on a schedule.",
           ],
         },
         {
@@ -207,7 +207,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. How to Block or Opt Out",
           paragraphs: [
-            "OhMyScrapBot strictly honors robots.txt rules for both User-agent: OhMyScrapBot and User-agent: *. To disallow fetching via robots.txt, add:",
+            "OhMyScrapBot honors robots.txt rules that name User-agent: OhMyScrapBot. Because each fetch is requested by a user, rules for User-agent: *, which are meant for automated crawlers, are not applied. To block OhMyScrapBot, add:",
             "We also honor HTTP X-Robots-Tag (noai, noimageai, nosnippet, none, max-snippet:0), W3C TDM-Reservation: 1, and HTML <meta name=\"robots\" content=\"noai\"> directives by skipping AI text processing.",
             "Publishers or copyright holders may also request immediate domain-wide opt-out at any time by emailing support@ohmyscrap.app.",
           ],
@@ -407,7 +407,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. 사용자 요청 대행 페처(User-Triggered Fetcher)",
           paragraphs: [
             "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)은 웹을 자동으로 대량 크롤링하거나 검색 색인·AI 학습 데이터를 수집하는 크롤러가 아닙니다.",
-            "로그인한 사용자가 자신의 비공개 보관함에 특정 URL을 직접 저장·요약하도록 요청한 경우에만 해당 공개 URL을 1회 조회합니다.",
+            "로그인한 사용자가 특정 URL의 저장이나 재분석을 요청하거나, 저장한 페이지에 대해 AI에게 질문할 때만 해당 공개 URL을 조회합니다. 페이지 안의 링크를 따라가거나 주기적으로 다시 방문하지 않습니다.",
           ],
         },
         {
@@ -420,7 +420,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. 수집 거부(Opt-Out) 및 차단 방법",
           paragraphs: [
-            "OhMyScrapBot은 User-agent: OhMyScrapBot과 User-agent: *의 robots.txt Disallow 지침을 모두 준수합니다. robots.txt로 수집을 차단하려면 아래 규칙을 추가해 주세요.",
+            "OhMyScrapBot은 robots.txt에서 User-agent: OhMyScrapBot을 지정한 규칙을 준수합니다. 모든 조회는 사용자의 요청으로 이루어지므로, 자동 크롤러를 대상으로 하는 User-agent: * 규칙은 적용하지 않습니다. OhMyScrapBot을 차단하려면 아래 규칙을 추가해 주세요.",
             "또한 HTTP X-Robots-Tag(noai, noimageai, nosnippet, none, max-snippet:0), W3C TDM-Reservation: 1, HTML <meta name=\"robots\" content=\"noai\"> 신호가 감지되면 본문 AI 요약을 수행하지 않습니다.",
             "언론사·블로거 등 권리자가 도메인 전체의 즉시 수집 중단을 원하시면 support@ohmyscrap.app으로 도메인을 알려주시기 바랍니다.",
           ],
@@ -620,7 +620,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. ユーザー操作に基づく単発フェッチャー",
           paragraphs: [
             "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot) は、自動巡回や検索インデックス作成、AI 学習データ収集を行うクローラーではありません。",
-            "ログイン済みユーザーが自身の非公開ブックマークに特定の URL を保存・要約するよう操作したときのみ、その公開 URL を 1 回だけ取得します。",
+            "ログイン済みユーザーが特定の URL の保存や再分析を依頼したとき、または保存したページについて AI に質問したときのみ、その公開 URL を取得します。ページ内のリンクをたどったり、定期的に再訪問したりすることはありません。",
           ],
         },
         {
@@ -633,7 +633,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. 取得拒否 (Opt-Out) の設定方法",
           paragraphs: [
-            "OhMyScrapBot は User-agent: OhMyScrapBot および User-agent: * の robots.txt Disallow 指定を尊重します。robots.txt で拒否する場合は以下を追記してください。",
+            "OhMyScrapBot は robots.txt で User-agent: OhMyScrapBot を指定したルールに従います。取得はすべてユーザーの依頼によるものであるため、自動クローラー向けの User-agent: * のルールは適用しません。OhMyScrapBot を拒否する場合は以下を追記してください。",
             "また、HTTP X-Robots-Tag（noai, noimageai, nosnippet, none, max-snippet:0）、W3C TDM-Reservation: 1、HTML <meta name=\"robots\" content=\"noai\"> を検知した場合も AI 本文処理を行いません。",
             "権利者・サイト運営者からのドメイン単位の即時停止依頼は support@ohmyscrap.app までご連絡ください。",
           ],
@@ -833,7 +833,7 @@ const LEGAL_DOCUMENTS = {
           heading: "1. 由用户触发的单次抓取器",
           paragraphs: [
             "OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot) 不是自动批量爬虫、搜索引擎索引器或 AI 模型训练采集器。",
-            "仅当已登录用户主动将某个公开链接保存到其个人私密收藏夹并请求摘要时，才会单次访问该 URL。",
+            "仅当已登录用户请求保存或重新分析某个链接，或就已保存的页面向 AI 提问时，才会访问该公开 URL。不会跟踪页面中的链接，也不会定期重复访问。",
           ],
         },
         {
@@ -846,7 +846,7 @@ const LEGAL_DOCUMENTS = {
         {
           heading: "3. 如何拒绝抓取 (Opt-Out)",
           paragraphs: [
-            "OhMyScrapBot 严格遵守针对 User-agent: OhMyScrapBot 与 User-agent: * 的 robots.txt 禁止规则。如需禁止抓取，请在 robots.txt 中添加：",
+            "OhMyScrapBot 遵守 robots.txt 中指定 User-agent: OhMyScrapBot 的规则。由于每次访问均由用户请求触发，面向自动爬虫的 User-agent: * 规则不适用。如需禁止 OhMyScrapBot，请添加：",
             "若页面包含 HTTP X-Robots-Tag（noai, noimageai, nosnippet, none, max-snippet:0）、W3C TDM-Reservation: 1 或 HTML <meta name=\"robots\" content=\"noai\"> 信号，系统也会跳过 AI 正文分析。",
             "站点管理员或版权方如需立即全域名屏蔽，请随时发送邮件至 support@ohmyscrap.app。",
           ],

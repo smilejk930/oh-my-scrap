@@ -74,7 +74,7 @@ const SERVER_MESSAGES = {
     contentRestrictedSkip:
       "This page restricts automated content access. Please open the original link directly or edit the note.",
     robotsDisallowedSkip:
-      "This site's robots.txt policy restricts automated fetching. Saved basic bookmark link—open the original page or add notes directly.",
+      "This site's robots.txt blocks Oh My Scrap, so the page was not read. Open the original link or add a note.",
     domainBlockedSkip:
       "Automated fetching is disabled for this domain at the publisher's or administrator's request. Saved basic link only.",
     aiOptOutSkip:
@@ -112,7 +112,7 @@ const SERVER_MESSAGES = {
     contentRestrictedSkip:
       "이 페이지는 자동화된 본문 접근이 제한되어 있습니다. 원문 링크를 직접 열거나 메모를 편집해 보세요.",
     robotsDisallowedSkip:
-      "이 사이트의 robots.txt 정책에 따라 자동 본문 수집을 건너뛰었습니다. 원문 링크를 직접 열거나 메모를 입력해 보세요.",
+      "이 사이트가 robots.txt에서 Oh My Scrap의 접근을 막아 본문을 읽지 않았습니다. 원문 링크를 직접 열거나 메모를 입력해 보세요.",
     domainBlockedSkip:
       "권리자 또는 관리자 요청으로 수집이 차단된 도메인입니다. 기본 북마크 정보만 저장되었습니다.",
     aiOptOutSkip:
@@ -150,7 +150,7 @@ const SERVER_MESSAGES = {
     contentRestrictedSkip:
       "このページは自動での本文取得が制限されています。元のリンクを直接開くか、メモを編集してください。",
     robotsDisallowedSkip:
-      "このサイトの robots.txt ポリシーにより自動取得をスキップしました。元のリンクを開くか、メモを直接入力してください。",
+      "このサイトは robots.txt で Oh My Scrap のアクセスを拒否しているため、本文を読み取りませんでした。元のリンクを開くか、メモを入力してください。",
     domainBlockedSkip:
       "権利者または管理者の要請により自動取得が停止されているドメインです。基本ブックマーク情報のみ保存しました。",
     aiOptOutSkip:
@@ -188,7 +188,7 @@ const SERVER_MESSAGES = {
     contentRestrictedSkip:
       "该页面限制自动获取正文内容。请直接打开原链接查看或编辑备注。",
     robotsDisallowedSkip:
-      "根据该网站的 robots.txt 策略已跳过自动抓取。已保存基础书签信息，可直接打开原链接或编辑备注。",
+      "该网站在 robots.txt 中禁止 Oh My Scrap 访问，因此未读取正文。请直接打开原链接或添加备注。",
     domainBlockedSkip:
       "应版权方或管理员要求，已停止抓取该域名。仅保存基础链接信息。",
     aiOptOutSkip:
@@ -226,6 +226,41 @@ const getMessage = (language, key, vars = {}) => {
     template = template.replaceAll(`{{${varKey}}}`, String(varVal ?? ""));
   }
   return template;
+};
+
+const NOTICE_KEYS = [
+  "contentRestrictedSkip",
+  "robotsDisallowedSkip",
+  "domainBlockedSkip",
+  "aiOptOutSkip",
+  "longVideoBasicOnlySkip",
+  "unknownDurationBasicOnlySkip",
+  "savedWithoutAi",
+  "savedWithoutAiUrl",
+  "savedWhilePaused",
+  "savedWhilePausedUrl",
+];
+// 예전에 저장된 스크랩에 남아 있는, 지금은 쓰지 않는 안내 문구
+const RETIRED_NOTICES = [
+  "This site's robots.txt policy restricts automated fetching. Saved basic bookmark link—open the original page or add notes directly.",
+  "이 사이트의 robots.txt 정책에 따라 자동 본문 수집을 건너뛰었습니다. 원문 링크를 직접 열거나 메모를 입력해 보세요.",
+  "このサイトの robots.txt ポリシーにより自動取得をスキップしました。元のリンクを開くか、メモを直接入力してください。",
+  "根据该网站的 robots.txt 策略已跳过自动抓取。已保存基础书签信息，可直接打开原链接或编辑备注。",
+];
+const NOTICE_TEXTS = new Set([
+  ...RETIRED_NOTICES,
+  ...Object.values(SERVER_MESSAGES).flatMap((dict) => NOTICE_KEYS.map((key) => dict[key])),
+]);
+
+/**
+ * 예전에는 요약을 만들지 못한 이유를 fullSummary에 저장했습니다. 그 안내 문구인지 확인합니다.
+ * 영상 길이가 들어간 문구는 숫자를 자리표시자로 되돌려 비교합니다.
+ */
+export const isSkipNotice = (text) => {
+  const clean = String(text || "").trim();
+  if (NOTICE_TEXTS.has(clean)) return true;
+  const values = ["{{min}}", "{{sec}}"];
+  return NOTICE_TEXTS.has(clean.replace(/\d+/g, (num) => values.shift() || num));
 };
 
 export const getServerMessage = getMessage;

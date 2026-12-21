@@ -108,7 +108,8 @@
   3. `> 1,200초`: 공식 YouTube Data API v3(`part=snippet,contentDetails`)의 영상 설명(`snippet.description` 80자 이상)이 있으면 텍스트 기반 요약, 없으면 `skipAi: true` 및 기본 태그 `["YouTube", "Video"]` 저장
   4. 길이를 모르거나(조회 실패) 0초(라이브 등): 영상 자체는 분석하지 않고 3번과 같은 규칙을 적용합니다. Data API가 준 제목·썸네일 주소는 30일 보관 제한이 있으므로 저장하지 않습니다(oEmbed·공유 제목·AI 제목·영상 ID로 만든 썸네일 사용). 판정은 `resolveYoutubeAnalysisPlan` 한 곳에서 하며 `/analyze`와 `/scraps/ingest`가 함께 사용하고, 클라이언트의 `lowResVideo`는 신뢰하지 않습니다.
 - 수집·캐싱 컴플라이언스(`workers/scrape-proxy/src/compliance.js`):
-  - 공식 `User-Agent` (`OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)`)를 사용하며, 관리자 도메인 차단(`blockedDomains`), `robots.txt`(`OhMyScrapBot` 및 `*`), 허용 `Content-Type`(`text/html`·`application/xhtml+xml`·`text/plain`), AI 거부 신호(`X-Robots-Tag`, `TDM-Reservation: 1`, `<meta name="robots|ohmyscrapbot|ai">`)를 준수합니다.
+  - 공식 `User-Agent` (`OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)`)를 사용하며, 관리자 도메인 차단(`blockedDomains`), `robots.txt`(`OhMyScrapBot`을 지정한 규칙만; 사용자가 요청한 URL만 가져오므로 `*` 규칙은 적용하지 않으며 `/bot` 정책 문구와 항상 일치해야 함), 허용 `Content-Type`(`text/html`·`application/xhtml+xml`·`text/plain`), AI 거부 신호(`X-Robots-Tag`, `TDM-Reservation: 1`, `<meta name="robots|ohmyscrapbot|ai">`)를 준수합니다.
+  - 요약을 만들지 못한 이유(수집 거부·크레딧 부족 등)는 `fullSummary`가 아니라 `status: "ready"` + `errorMessage`에 저장합니다. 요약으로 저장하면 AI 질문이 안내 문구를 근거로 답하고 크레딧을 차감합니다.
   - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트와 `/youtube-duration`은 `410 Gone`으로 차단).
 - AI 입력 제한: `/analyze` 본문 최대 12,000자, `/ask` 질문 최대 500자·스크랩 최대 120건·컨텍스트 최대 38,000자, `/scrap-chat` 원문 최대 30,000자.
 - `/scrap-chat`은 질문할 때마다 수집과 같은 안전 경로로 원문을 다시 읽어 원문만 근거로 답하고 저장하지 않습니다. YouTube는 `resolveYoutubeAnalysisPlan`이 영상 분석을 허용하거나(20분 이하) 길이가 50분 이하이면(`CHAT_LONG_VIDEO_MAX_SECONDS`, 0.1fps 저해상도) 영상을 직접 보고 답하며 영상 크레딧을 차감합니다. 볼 수 없거나 영상 크레딧이 부족하거나 스크린샷이면 요약으로 답하고 응답의 `basis`로 알립니다. 개인 메모는 보내지 않습니다.
