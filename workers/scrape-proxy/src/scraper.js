@@ -28,6 +28,7 @@ const GITHUB_RESERVED_SEGMENTS = new Set([
 ]);
 
 const DEFAULT_BODY_CHARS = 15000;
+const MIN_MAIN_TEXT_CHARS = 200;
 
 export const KNOWN_SITE_RULES = [
   { host: "search.shopping.naver.com", tag: "Naver", label: "Naver Shopping", contentTypeHint: "product" },
@@ -585,25 +586,34 @@ export const parseHtmlWithRewriter = async (html, targetUrl, maxBodyChars = DEFA
   let genericIconRaw = "";
   const robotsMetaEntries = [];
   let tdmReservation = "";
-  const preferredChunks = [];
-  let preferredLength = 0;
-  const fallbackChunks = [];
-  let fallbackLength = 0;
+  // all: 본문 전체, main: 사이트 메뉴·머리글·바닥글을 뺀 본문
+  const createBuffer = () => ({ chunks: [], length: 0 });
+  const preferred = { all: createBuffer(), main: createBuffer() };
+  const fallback = { all: createBuffer(), main: createBuffer() };
 
   let inTitle = false;
   let ignoredDepth = 0;
   let captureDepth = 0;
+  let contentDepth = 0;
+  let chromeDepth = 0;
 
-  const pushPreferred = (text) => {
-    if (!text || preferredLength >= maxBodyChars) return;
-    preferredChunks.push(text);
-    preferredLength += text.length;
+  const append = (buffer, text) => {
+    if (!text || buffer.length >= maxBodyChars) return;
+    buffer.chunks.push(text);
+    buffer.length += text.length;
   };
-
-  const pushFallback = (text) => {
-    if (!text || fallbackLength >= maxBodyChars) return;
-    fallbackChunks.push(text);
-    fallbackLength += text.length;
+  const push = (buffers, text) => {
+    append(buffers.all, text);
+    if (chromeDepth === 0) append(buffers.main, text);
+  };
+  const pushPreferred = (text) => push(preferred, text);
+  const pushFallback = (text) => push(fallback, text);
+  const enterChrome = (el) => {
+    if (el.selfClosing) return;
+    chromeDepth += 1;
+    el.onEndTag(() => {
+      chromeDepth = Math.max(0, chromeDepth - 1);
+    });
   };
 
   const rewriter = new globalThis.HTMLRewriter()
@@ -662,6 +672,22 @@ export const parseHtmlWithRewriter = async (html, targetUrl, maxBodyChars = DEFA
         });
       },
     })
+    .on("main, article", {
+      element(el) {
+        if (el.selfClosing) return;
+        contentDepth += 1;
+        el.onEndTag(() => {
+          contentDepth = Math.max(0, contentDepth - 1);
+        });
+      },
+    })
+    .on("nav", { element: enterChrome })
+    .on("header, footer", {
+      element(el) {
+        // 글 안의 머리글에는 제목이나 요약이 있으므로 남깁니다.
+        if (contentDepth === 0) enterChrome(el);
+      },
+    })
     .on("p, h1, h2, h3, li, blockquote, article", {
       element(el) {
         if (el.selfClosing || ignoredDepth > 0) return;
@@ -714,16 +740,16 @@ export const parseHtmlWithRewriter = async (html, targetUrl, maxBodyChars = DEFA
   const iconHref =
     sanitizeHttpUrl(decodeHtmlEntities((appleIconRaw || pngIconRaw || genericIconRaw).trim()), targetUrl) ||
     null;
-  const preferredText = decodeHtmlEntities(preferredChunks.join(""))
-    .replace(/\s+/g, " ")
-    .trim();
-  const fallbackText = decodeHtmlEntities(fallbackChunks.join(""))
-    .replace(/\s+/g, " ")
-    .trim();
-  const bodyText = (preferredText.length >= 40 ? preferredText : fallbackText || preferredText).slice(
-    0,
-    maxBodyChars
-  );
+  const toText = ({ chunks }) => decodeHtmlEntities(chunks.join("")).replace(/\s+/g, " ").trim();
+  const pickText = (key) => {
+    const preferredText = toText(preferred[key]);
+    return preferredText.length >= 40 ? preferredText : toText(fallback[key]) || preferredText;
+  };
+  const allText = pickText("all");
+  const mainText = pickText("main");
+  // 본문을 header 등에 넣은 사이트에서 내용을 잃지 않도록, 너무 적게 남으면 전체를 씁니다.
+  const isMainTextEnough = mainText.length >= Math.max(MIN_MAIN_TEXT_CHARS, allText.length * 0.1);
+  const bodyText = (isMainTextEnough ? mainText : allText).slice(0, maxBodyChars);
 
   return {
     metaTitle,
