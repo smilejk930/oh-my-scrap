@@ -230,7 +230,7 @@ const AskArchiveModal = ({
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <CreditPill />
+            <CreditPill task="ask" />
             <button
               type="button"
               onClick={onClose}

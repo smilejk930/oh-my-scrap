@@ -38,6 +38,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
   const safeUrl = sanitizeHttpUrl(scrap?.url) || "";
   const useAi = localUseAi || !safeUrl;
   const image = useAi ? selectedImage : null;
+  const creditTask = !image && extractYoutubeVideoId(scrap.url) ? "video" : "summary";
   const canAnalyze = !analyzing && !isProcessingImage && Boolean(safeUrl || image);
 
   useEffect(() => {
@@ -209,7 +210,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
               </button>
             </div>
           )}
-          <CreditPill />
+          <CreditPill task={creditTask} />
           <AnimatePresence initial={false}>
             {useAi && (
               <motion.div
@@ -255,7 +256,7 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
                 onRemove={() => setSelectedImage(null)}
               />
             </div>
-            <CreditNotice task={!image && extractYoutubeVideoId(scrap.url) ? "video" : "summary"} />
+            <CreditNotice task={creditTask} />
             <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
           </>
         )}

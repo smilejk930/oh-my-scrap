@@ -1,9 +1,10 @@
-import React, { useState } from "react";
-import { Bell, Loader2, PauseCircle, X } from "lucide-react";
+import React, { useCallback, useRef, useState } from "react";
+import { Bell, Info, Loader2, PauseCircle, X } from "lucide-react";
 import { formatResetTimeLocal, setProNotify } from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
+import CreditGuide from "./CreditGuide";
 
 const PAUSED_DISMISSED_KEY = "oms_ai_paused_dismissed";
 
@@ -64,21 +65,57 @@ export const AiPausedNote = () => {
   return aiQuota?.aiPaused ? <p className="profile-quota-blocked-note">{text}</p> : null;
 };
 
-/** 오늘 남은 AI 크레딧 배지 */
-export const CreditPill = ({ className = "" }) => {
+const isPlanBlocked = (aiQuota) => aiQuota.serviceMode === "paid_only" && aiQuota.plan !== "pro";
+
+/**
+ * 오늘 남은 AI 크레딧 배지. 누르면 이 작업의 차감 규칙을 안내합니다.
+ * task: CreditNotice와 같은 값(`ask`·`summary`·`organize`·`insight`·`video`·`videoChat`)
+ */
+export const CreditPill = ({ task, savesLink = false, className = "" }) => {
   const { aiQuota } = useAuth();
   const { t } = useTranslation();
+  const pausedText = useAiPausedText();
+  const [isOpen, setIsOpen] = useState(false);
+  const buttonRef = useRef(null);
+  const handleClose = useCallback(() => setIsOpen(false), []);
   if (!aiQuota?.creditCosts) return null;
   const { credits } = aiQuota.remaining;
+  const blockedText = isPlanBlocked(aiQuota)
+    ? t("quota.planRequired")
+    : aiQuota.aiPaused
+      ? pausedText
+      : "";
+  const label = aiQuota.aiPaused
+    ? t("aiPaused.badge")
+    : t("quota.remainingBadge", { remaining: credits, limit: aiQuota.limits.credits });
   return (
-    <span
-      className={`quota-pill ${className} ${credits === 0 ? "exhausted" : ""}`}
-      title={t("quota.sectionTitle")}
-    >
-      {aiQuota.aiPaused
-        ? t("aiPaused.badge")
-        : t("quota.remainingBadge", { remaining: credits, limit: aiQuota.limits.credits })}
-    </span>
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={`quota-pill ${className} ${credits === 0 ? "exhausted" : ""}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setIsOpen(true);
+        }}
+        title={t("credits.guideLabel")}
+        aria-label={`${label}, ${t("credits.guideLabel")}`}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+      >
+        <span>{label}</span>
+        <Info size={12} aria-hidden="true" />
+      </button>
+      {isOpen && (
+        <CreditGuide
+          anchorRef={buttonRef}
+          task={task}
+          savesLink={savesLink}
+          blockedText={blockedText}
+          onClose={handleClose}
+        />
+      )}
+    </>
   );
 };
 
@@ -119,41 +156,46 @@ export const ProNotifyButton = () => {
 };
 
 /**
- * 실행 전에 차감량을 알려주고, 크레딧이 부족하면 다시 채워지는 시각과 Pro 출시 알림을 보여줍니다.
- * task: 서버 `creditCosts`의 작업 이름. 길이를 미리 알 수 없는 영상은 "video"입니다.
+ * 실행 전에 보여주는 한 줄 차감량 안내. 자세한 규칙은 CreditPill 안내 창에 있습니다. 크레딧이 부족하면 안내와 Pro 출시 알림 신청을 보여줍니다.
+ * task: 작업 이름. 길이를 모르는 영상은 요약이면 `video`, 질문이면 `videoChat`. costKey: 기본 문구 대신 쓸 번역 키
  */
-export const CreditNotice = ({ task, costKey = "credits.cost", videoCostKey, savesLink = false }) => {
+export const CreditNotice = ({ task, costKey, savesLink = false }) => {
   const { aiQuota } = useAuth();
   const { t, language } = useTranslation();
   const pausedText = useAiPausedText();
   const costs = aiQuota?.creditCosts;
   if (!costs) return null;
 
-  const isVideo = task === "video";
-  const isPlanBlocked = aiQuota.serviceMode === "paid_only" && aiQuota.plan !== "pro";
-  // 긴 영상은 공식 설명으로 요약해 일반 요약만큼만 쓰므로, 그만큼도 없을 때만 부족으로 봅니다.
-  const isShort = aiQuota.remaining.credits < costs[isVideo ? "summary" : task];
+  const { credits, videoMultimodal: videoLeft } = aiQuota.remaining;
+  // 영상을 볼 수 없으면 질문은 요약으로 답하고, 긴 영상 요약은 공식 설명을 쓰므로 그만큼도 없을 때만 부족으로 봅니다.
+  const baseCost = { video: costs.summary, videoChat: costs.ask }[task] ?? costs[task];
 
-  if (!isShort && !isPlanBlocked) {
-    return (
-      <p className="ai-disclaimer-note credit-notice">
-        {isVideo
-          ? t(videoCostKey || (savesLink ? "credits.costVideoSave" : "credits.costVideo"), {
-              short: costs.videoShort,
-              long: costs.videoLong,
-              ask: costs.ask,
-              limit: aiQuota.limits.videoMultimodal,
-              left: aiQuota.remaining.videoMultimodal,
-            })
-          : t(costKey, { count: costs[task] })}
-      </p>
-    );
+  if (credits >= baseCost && !isPlanBlocked(aiQuota)) {
+    let text;
+    if (task === "videoChat" && (videoLeft < 1 || credits < costs.videoShort)) {
+      // 답변 근거가 달라지므로 안내 창에 숨기지 않습니다.
+      text = t("credits.costVideoChatSummary", { ask: costs.ask });
+    } else if (task === "video" || task === "videoChat") {
+      const range = [baseCost, costs.videoShort, costs.videoLong];
+      text = t(task === "video" ? "credits.costVideo" : "credits.costVideoChat", {
+        min: Math.min(...range),
+        max: Math.max(...range),
+      });
+      if (savesLink && (videoLeft < 1 || credits < costs.videoLong)) {
+        text = `${text} ${t("credits.noteSaveFallback")}`;
+      }
+    } else {
+      text = t(costKey || (task === "ask" ? "credits.costAsk" : "credits.costSummary"), {
+        count: baseCost,
+      });
+    }
+    return <p className="ai-disclaimer-note">{text}</p>;
   }
 
   return (
     <div className="credit-empty" role="status">
       <p>
-        {isPlanBlocked
+        {isPlanBlocked(aiQuota)
           ? t("quota.planRequired")
           : aiQuota.aiPaused
             ? pausedText

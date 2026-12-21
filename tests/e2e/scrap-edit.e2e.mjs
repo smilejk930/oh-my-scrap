@@ -636,11 +636,25 @@ for (const { name, options } of viewports) {
 
       await openDialog();
       await dialog.getByText("크레딧 20/30").waitFor();
-      await dialog.getByText("한 번에 1크레딧을 사용합니다.").waitFor();
+      await dialog.getByText("요약 1회에 1크레딧을 사용합니다.").waitFor();
       await dialog.locator('input:not([type="file"])').first().fill("https://youtu.be/abcdefghijk");
-      await dialog.getByText("3분 이하 5, 그보다 길면 10크레딧").waitFor();
+      await dialog.getByText("요약 1회에 1~10크레딧").waitFor();
       await page.waitForTimeout(500);
       await shot("1-video");
+
+      // 배지를 누르면 자세한 규칙이 열리고, Esc나 바깥을 누르면 안내만 닫힙니다.
+      const guide = page.locator(".credit-guide-panel");
+      const pill = dialog.locator(".quota-pill");
+      await pill.click();
+      await guide.getByText("20분 이하 영상").waitFor();
+      await shot("1-video-guide");
+      await page.keyboard.press("Escape");
+      await guide.waitFor({ state: "detached" });
+      await pill.click();
+      await guide.waitFor();
+      await page.mouse.click(4, 4);
+      await guide.waitFor({ state: "detached" });
+      assert.ok(await dialog.isVisible(), "안내를 닫아도 링크 추가 창은 남아야 함");
 
       quota.usage = { credits: 30, monthlyCredits: 70, videoMultimodal: 1 };
       quota.remaining = { credits: 0, monthlyCredits: 30, videoMultimodal: 4 };
@@ -774,16 +788,26 @@ for (const { name, options } of viewports) {
       const chat = page
         .locator(".scrap-right-pane-slot .scrap-chat-panel, .scrap-detail-overlay .scrap-chat-panel")
         .first();
-      const notice = chat.getByText("오늘 4회 남았습니다");
+      const notice = chat.getByText("질문 1회에 1~10크레딧");
       await notice.waitFor();
-      const chips = await chat.locator(".scrap-chat-chips-row").boundingBox();
-      assert.ok((await notice.boundingBox()).y < chips.y, "안내가 추천 질문보다 먼저 보여야 함");
+      const input = await chat.locator(".scrap-chat-input").boundingBox();
+      assert.ok((await notice.boundingBox()).y > input.y, "안내는 다른 화면처럼 입력란 아래에 있어야 함");
       await page.waitForTimeout(500);
       await shot("1-notice");
+      await chat.locator(".quota-pill").click();
+      const guide = page.locator(".credit-guide-panel");
+      await guide.getByText("오늘 4회 남았습니다").waitFor();
+      const box = await guide.boundingBox();
+      const { width, height } = options.viewport;
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, "안내 창이 화면 밖으로 나감");
+      await shot("1-guide");
+      await page.keyboard.press("Escape");
+      await guide.waitFor({ state: "detached" });
+      assert.ok(await chat.isVisible(), "안내를 닫아도 상세 화면은 남아야 함");
 
       await chat.locator(".scrap-chat-chip").first().click();
       await chat.getByText("영상을 보고 답했어요").waitFor();
-      await chat.getByText("요약만 보고 1크레딧으로 답합니다").waitFor();
+      await chat.getByText("횟수가 부족해 요약을 보고 답합니다").waitFor();
       assert.equal(asked[0].watchVideo, true);
       assert.ok(!JSON.stringify(asked[0]).includes("비밀 메모"), "메모를 보내지 않아야 함");
       await shot("2-limit");
@@ -798,8 +822,12 @@ for (const { name, options } of viewports) {
       await anyChat.getByText("영상 답변", { exact: true }).waitFor();
       assert.equal(await anyChat.getByText("예전 답변 1번", { exact: true }).count(), 0);
       await anyChat.scrollIntoViewIfNeeded();
+      const title = await anyChat.locator(".scrap-chat-title").filter({ visible: true }).boundingBox();
+      const pill = await anyChat.locator(".quota-pill").boundingBox();
+      assert.ok(Math.abs(title.y + title.height / 2 - pill.y - pill.height / 2) <= 2, "제목과 크레딧 배지의 줄이 맞아야 함");
       await page.waitForTimeout(500);
       await shot("3-restored");
+      await anyChat.screenshot({ path: `${SHOT_DIR}/${name}-video-chat-3-panel.png` });
       await anyChat.getByRole("button", { name: "이전 대화 더 보기" }).click();
       await anyChat.getByText("예전 답변 1번", { exact: true }).waitFor();
 

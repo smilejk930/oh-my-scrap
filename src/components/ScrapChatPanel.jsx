@@ -82,7 +82,7 @@ const recoverTurn = async (scrapId, turnId) => {
 };
 
 const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = false, onRevealed }) => {
-  const { aiQuota, preferredLanguage, updateAiQuota, syncAiQuotaAfterError } = useAuth();
+  const { preferredLanguage, updateAiQuota, syncAiQuotaAfterError } = useAuth();
   const { saveUserNote } = useScraps();
   const { toast, confirm } = useFeedback();
   const { t, language } = useTranslation();
@@ -127,10 +127,6 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
   const { isProcessing } = getScrapStatusFlags(scrap);
   const hasReadableSource = Boolean(scrap?.url) && scrap.sourceType !== "image";
   const isVideoChat = hasReadableSource && Boolean(extractYoutubeVideoId(scrap.url));
-  // 크레딧이나 하루 영상 한도가 모자라면 Worker가 요약으로 답합니다.
-  const canWatchVideo =
-    aiQuota?.remaining?.videoMultimodal >= 1 &&
-    aiQuota.remaining.credits >= aiQuota.creditCosts?.videoShort;
   const hasChatContext = Boolean(scrap?.fullSummary?.trim()) || hasReadableSource;
   const isDisabled = isProcessing || !hasChatContext;
 
@@ -412,7 +408,9 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
       <div className="scrap-chat-header">
         <div className="scrap-chat-header-left">
           <MessageSquare size={14} className="scrap-chat-header-icon" aria-hidden="true" />
-          <span className="scrap-chat-title">{t("chat.title")}</span>
+          {/* 폭이 좁으면 짧은 제목을 써서 크레딧 배지와 한 줄에 맞춥니다. */}
+          <span className="scrap-chat-title is-full">{t("chat.title")}</span>
+          <span className="scrap-chat-title is-short">{t("chat.titleShort")}</span>
           {hasDynamicChips && !isDisabled && (
             <span className="scrap-chat-ai-badge" title={t("chat.aiChipsTooltip")}>
               <Sparkles size={10} aria-hidden="true" />
@@ -422,7 +420,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
         </div>
 
         <div className="scrap-chat-header-right">
-          <CreditPill className="scrap-chat-quota" />
+          <CreditPill task={isVideoChat ? "videoChat" : "ask"} className="scrap-chat-quota" />
           {messages.length > 0 && (
             <button
               type="button"
@@ -456,15 +454,6 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
             <p className="scrap-chat-disabled-hint">{t("chat.disabledHint")}</p>
           ) : (
             <>
-              {/* 영상은 크레딧을 더 쓰므로 추천 질문을 누르기 전에 보이도록 위에 둡니다. */}
-              {isVideoChat && (
-                <CreditNotice
-                  task="video"
-                  videoCostKey={
-                    canWatchVideo ? "credits.costVideoChat" : "credits.costVideoChatSummary"
-                  }
-                />
-              )}
               <div className={`scrap-chat-chips-row ${compact ? "is-scroll" : ""}`}>
                 {chips.map((chip) => (
                   <button
@@ -660,7 +649,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                   )}
                 </button>
               </form>
-              {!isVideoChat && <CreditNotice task="ask" />}
+              <CreditNotice task={isVideoChat ? "videoChat" : "ask"} />
 
               <p className="scrap-chat-disclaimer">{t(isVideoChat ? "chat.disclaimerVideo" : "chat.disclaimer")} {t("chat.savedHint")}</p>
             </>

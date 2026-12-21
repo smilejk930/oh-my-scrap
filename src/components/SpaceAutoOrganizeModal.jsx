@@ -283,7 +283,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <CreditPill />
+            <CreditPill task="organize" />
             <button
               type="button"
               className="icon-circle-btn"

@@ -11,6 +11,7 @@ const ESCAPABLE_SELECTOR = [
   ".mobile-search-overlay",
   ".mobile-space-drawer.is-open",
   ".space-popover-menu",
+  ".credit-guide",
 ].join(", ");
 
 const handlers = [];

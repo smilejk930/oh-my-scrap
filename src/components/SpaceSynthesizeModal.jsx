@@ -394,7 +394,7 @@ const SpaceSynthesizeModal = ({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
-            <CreditPill />
+            <CreditPill task="insight" />
             <button
               type="button"
               onClick={handleClose}

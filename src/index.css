@@ -2727,6 +2727,11 @@ input:focus {
   .dialog-url-row {
     margin-top: auto;
   }
+
+  /* 입력란과 안내가 함께 아래에 있으므로, 가운데가 비지 않게 내용 높이에 맞춥니다. */
+  .dialog-box.add-scrap-dialog-box {
+    min-height: 0;
+  }
 }
 
 /* 공용 원형 아이콘 버튼 */
@@ -4959,11 +4964,99 @@ input:focus {
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
+  position: relative;
+  gap: 5px;
+  flex-shrink: 0;
+  border: none;
+  cursor: pointer;
 }
 
-.quota-pill.exhausted {
+/* 배지는 작게 두고 누르는 영역만 넓힙니다. */
+.quota-pill::after {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
+
+.quota-pill:hover {
+  background: var(--accent-tint-hover);
+}
+
+.quota-pill.exhausted,
+.quota-pill.exhausted:hover {
   background: var(--negative-tint);
   color: var(--negative);
+}
+
+/* 크레딧 안내 창: 상세 오버레이(220)와 모달 위, 튜토리얼(300) 아래 */
+.credit-guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+}
+
+.credit-guide-panel {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 241;
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-level-3);
+  outline: none;
+}
+
+.credit-guide-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.credit-guide-row small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-subtle);
+}
+
+.credit-guide-title strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.credit-guide-value {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.credit-guide-panel p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-subtle);
+  text-wrap: pretty;
+}
+
+.credit-guide-balance {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline-soft);
 }
 
 .dialog-error-banner {
@@ -4991,11 +5084,6 @@ input:focus {
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--text-subtle);
-}
-
-/* 번역문의 줄바꿈(\n)으로 비용·횟수·예외를 한 줄씩 나눕니다. */
-.credit-notice {
-  white-space: pre-line;
 }
 
 .ai-disclaimer-note.summary {
@@ -7809,6 +7897,7 @@ input:focus {
 }
 
 .scrap-chat-header {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -7820,7 +7909,6 @@ input:focus {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  flex-wrap: wrap;
 }
 
 .scrap-chat-header-icon {
@@ -7835,7 +7923,25 @@ input:focus {
   color: var(--text-primary);
 }
 
+.scrap-chat-title.is-short {
+  display: none;
+}
+
+/* 좁은 폭에서는 제목 줄이 두 줄로 어긋나지 않게 합니다. AI 추천 질문은 버튼의 반짝임 아이콘으로 구분됩니다. */
+@container (max-width: 460px) {
+  .scrap-chat-title.is-full,
+  .scrap-chat-header .scrap-chat-ai-badge {
+    display: none;
+  }
+
+  .scrap-chat-title.is-short {
+    display: inline;
+  }
+}
+
 .scrap-chat-ai-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 3px;

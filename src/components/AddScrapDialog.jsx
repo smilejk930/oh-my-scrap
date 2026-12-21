@@ -437,6 +437,8 @@ const AddScrapDialog = ({
 
   const hasCapturedShareMeta = Boolean(shareMeta.title || shareMeta.text);
 
+  const creditTask = inputMode === "url" && extractYoutubeVideoId(url) ? "video" : "summary";
+
   return (
     <>
       <Motion.div
@@ -538,7 +540,7 @@ const AddScrapDialog = ({
               </button>
             </div>
 
-            <CreditPill />
+            <CreditPill task={creditTask} savesLink />
           </div>
 
           {!useAi && scraps.length === 0 && (
@@ -548,16 +550,6 @@ const AddScrapDialog = ({
                 {t("welcome.aiOnBtn")}
               </button>
             </div>
-          )}
-
-          {useAi && (
-            <>
-              <CreditNotice
-                task={inputMode === "url" && extractYoutubeVideoId(url) ? "video" : "summary"}
-                savesLink
-              />
-              <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
-            </>
           )}
 
           {spaces.length > 0 && (
@@ -780,6 +772,13 @@ const AddScrapDialog = ({
                 )}
               </button>
             </form>
+          )}
+
+          {useAi && (
+            <>
+              <CreditNotice task={creditTask} savesLink />
+              <p className="ai-disclaimer-note">{t("legal.aiDisclosureHint")}</p>
+            </>
           )}
         </Motion.div>
       </Motion.div>
