@@ -3870,137 +3870,6 @@ const handleAsk = async (request, env, corsHeaders, authResult, ctx, receivedAt)
 const stripChatBoundaryTags = (str) =>
   String(str || "").replace(/<\/?(?:scrap_context|conversation_history|user_message)>/gi, "");
 
-const hasUnescapedChatPipe = (line) => {
-  const text = String(line || "");
-  let escaped = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (ch === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (ch === "|") return true;
-  }
-  return false;
-};
-
-const splitChatTableCells = (line) => {
-  const trimmed = String(line || "").trim();
-  if (!trimmed) return [];
-
-  const rawCells = [];
-  let current = "";
-  let escaped = false;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const ch = trimmed[i];
-    if (escaped) {
-      current += ch === "|" ? "|" : `\\${ch}`;
-      escaped = false;
-      continue;
-    }
-    if (ch === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (ch === "|") {
-      rawCells.push(current);
-      current = "";
-      continue;
-    }
-    current += ch;
-  }
-  if (escaped) current += "\\";
-  rawCells.push(current);
-
-  const hasLeadingPipe = trimmed.startsWith("|");
-  let trailingBackslashes = 0;
-  for (let i = trimmed.length - 2; i >= 0 && trimmed[i] === "\\"; i -= 1) {
-    trailingBackslashes += 1;
-  }
-  const hasTrailingPipe = trimmed.endsWith("|") && trailingBackslashes % 2 === 0;
-  if (hasLeadingPipe && rawCells.length > 0) rawCells.shift();
-  if (hasTrailingPipe && rawCells.length > 0) rawCells.pop();
-
-  return rawCells.map((cell) => cell.trim());
-};
-
-const isGfmSeparatorLine = (line) => {
-  const trimmed = String(line || "").trim();
-  if (!trimmed || !hasUnescapedChatPipe(trimmed)) return false;
-  const cells = splitChatTableCells(trimmed);
-  return cells.length > 0 && cells.every((cell) => /^:?-{1,}:?$/.test(cell));
-};
-
-const isGfmHeaderCandidate = (line) => {
-  const trimmed = String(line || "").trim();
-  if (!trimmed || /^(?:```|#{1,4}\s|>\s?)/.test(trimmed)) return false;
-  if (!hasUnescapedChatPipe(trimmed)) return false;
-  const cells = splitChatTableCells(trimmed);
-  return trimmed.startsWith("|") ? cells.length >= 1 : cells.length >= 2;
-};
-
-const hasGfmTable = (text) => {
-  if (typeof text !== "string" || !text.includes("|") || !text.includes("-")) {
-    return false;
-  }
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  for (let i = 0; i + 1 < lines.length; i += 1) {
-    if (isGfmHeaderCandidate(lines[i]) && isGfmSeparatorLine(lines[i + 1])) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const truncateMarkdownAtLine = (markdown, maxLength) => {
-  const text = String(markdown ?? "").replace(/\r\n?/g, "\n").trim();
-  if (!text || !Number.isFinite(maxLength) || maxLength <= 0) return "";
-  if (text.length <= maxLength) return text;
-
-  let candidate = text.slice(0, maxLength);
-  const lastNewline = candidate.lastIndexOf("\n");
-  if (lastNewline >= Math.floor(maxLength * 0.4)) {
-    candidate = candidate.slice(0, lastNewline).trimEnd();
-  }
-
-  let lines = candidate.split("\n");
-  let fenceCount = 0;
-  let lastFenceIdx = -1;
-  for (let i = 0; i < lines.length; i += 1) {
-    if (/^```/.test(lines[i].trim())) {
-      fenceCount += 1;
-      lastFenceIdx = i;
-    }
-  }
-  if (fenceCount % 2 === 1 && lastFenceIdx >= 0) {
-    if (lines.slice(0, lastFenceIdx).some((l) => l.trim())) {
-      lines = lines.slice(0, lastFenceIdx);
-    }
-  }
-
-  while (lines.length > 0 && !lines[lines.length - 1].trim()) {
-    lines.pop();
-  }
-
-  if (lines.length > 0 && isGfmSeparatorLine(lines[lines.length - 1])) {
-    lines.pop();
-    if (lines.length > 0 && isGfmHeaderCandidate(lines[lines.length - 1])) {
-      lines.pop();
-    }
-  }
-
-  while (lines.length > 0 && !lines[lines.length - 1].trim()) {
-    lines.pop();
-  }
-
-  const result = lines.join("\n").trim();
-  return result ? result.slice(0, maxLength) : text.slice(0, maxLength).trimEnd();
-};
-
 /**
  * 스크랩 대화의 근거로 쓸 웹페이지 원문을 다시 읽습니다. 읽은 내용은 답변 생성에만 쓰고 저장하지 않습니다.
  * 수집과 같은 경로를 거치므로 robots.txt·AI 거부 신호·도메인 차단·SSRF 검사가 그대로 적용됩니다.
@@ -4278,13 +4147,11 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
     If specific numbers, prices, specs, or ingredients are not stated there, state honestly that they are not confirmed in the source instead of guessing. If the original text was cut off, say the answer may be in the part you could not read.
     Explain in your own words. Do NOT reproduce long passages of the original text verbatim.
     Formatting rules:
-    - "answer": Use concise paragraphs and "- " bullets by default. When the user requests a table, comparison, checklist, or structured breakdown (or when a table clearly improves readability), use standard GFM Markdown (tables MUST include leading/trailing pipes \`| Col 1 | Col 2 |\` and a \`|---|---|\` separator line, kept within 2 to 4 columns for mobile readability; checklists use \`- [ ] \`). Never output raw HTML tags.
-    - "noteSnippet": Saved directly into the user's Markdown-enabled personal note field. Remove conversational intro/outro filler so the snippet is compact and self-contained, while PRESERVING structural Markdown from "answer" — especially GFM tables (\`| Col 1 | Col 2 |\` with \`|---|---|\`), checklists (\`- [ ] \`), bullet lists (\`- \`), and light Markdown (\`**bold**\`, headings) whenever "answer" uses them. NEVER flatten a Markdown table into plain bullets. Never output raw HTML tags. Keep within 1,500 chars.
+    - "answer": Start with the content itself, without greetings or closing remarks; the user may save it to a personal note as is. Use concise paragraphs and "- " bullets by default. When the user requests a table, comparison, checklist, or structured breakdown (or when a table clearly improves readability), use standard GFM Markdown (tables MUST include leading/trailing pipes \`| Col 1 | Col 2 |\` and a \`|---|---|\` separator line, kept within 2 to 4 columns for mobile readability; checklists use \`- [ ] \`). Never output raw HTML tags.
 
     Return ONLY a valid JSON object matching this exact schema:
     {
       "answer": "Clear, actionable response tailored to the user's message (supports GFM Markdown tables/lists when helpful; no raw HTML)",
-      "noteSnippet": "Compact, self-contained Markdown version without conversational filler suitable for saving directly into the user's personal note (preserves GFM tables, checklists, and lists from answer; max 1,500 chars; no raw HTML)",
       "followUpSuggestions": ["2 short relevant follow-up questions in the same language"]
     }
 
@@ -4330,21 +4197,14 @@ const handleScrapChat = async (request, env, corsHeaders, authResult, ctx, recei
         if (typeof parsed?.answer !== "string" || !parsed.answer.trim()) {
           return null;
         }
-        const MAX_NOTE_SNIPPET_LENGTH = 1500;
         const answer = parsed.answer.trim();
-        const parsedSnippet =
-          typeof parsed?.noteSnippet === "string" ? parsed.noteSnippet.trim() : "";
-        const rawSnippet =
-          !parsedSnippet || (hasGfmTable(answer) && !hasGfmTable(parsedSnippet))
-            ? answer
-            : parsedSnippet;
-        const noteSnippet = truncateMarkdownAtLine(rawSnippet, MAX_NOTE_SNIPPET_LENGTH);
         const followUpSuggestions = Array.isArray(parsed.followUpSuggestions)
           ? parsed.followUpSuggestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
           : [];
         return {
           answer,
-          noteSnippet,
+          // 이전 앱이 메모에 저장하는 값입니다. 화면에서 본 답변과 같아야 합니다.
+          noteSnippet: answer,
           followUpSuggestions,
         };
       },

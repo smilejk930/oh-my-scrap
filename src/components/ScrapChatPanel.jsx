@@ -63,11 +63,9 @@ const createChatMessage = (suffix, payload) => ({
   ...payload,
 });
 
-const getNoteSnippet = (msg) => {
-  const snippet = typeof msg?.noteSnippet === "string" ? msg.noteSnippet.trim() : "";
-  const answer = typeof msg?.text === "string" ? msg.text.trim() : "";
-  return hasMarkdownTable(answer) && !hasMarkdownTable(snippet) ? answer : snippet || answer;
-};
+/** 예전에는 답변 대신 줄인 문장(noteSnippet)을 메모에 저장했으므로 함께 확인합니다. */
+const isAnswerInNote = (msg, note = "") =>
+  [msg.text, msg.noteSnippet].some((text) => text?.trim() && note.includes(text.trim()));
 
 /** 응답을 받지 못했지만 서버에는 저장됐을 수 있는 답변을 찾습니다. 없으면 null입니다. */
 const recoverTurn = async (scrapId, turnId) => {
@@ -254,7 +252,6 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
           saved: res.saved,
           role: "assistant",
           text: res.answer,
-          noteSnippet: res.noteSnippet,
           basis: res.basis,
           basisReason: res.basisReason,
           followUps: Array.isArray(res.followUpSuggestions) ? res.followUpSuggestions : [],
@@ -315,11 +312,11 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
   const handleSaveToNote = async (msg) => {
     if (!msg || savingMessageId || !scrap?.id) return;
     const targetScrapId = scrap.id;
-    const snippet = getNoteSnippet(msg);
-    if (!snippet) return;
+    const answer = msg.text?.trim();
+    if (!answer) return;
 
     const existing = (scrap.userNote || "").trim();
-    const merged = existing ? `${existing}\n\n---\n\n${snippet}` : snippet;
+    const merged = existing ? `${existing}\n\n---\n\n${answer}` : answer;
 
     if (merged.length > MAX_USER_NOTE_LENGTH) {
       toast.error(t("chat.noteLimitExceeded"));
@@ -501,7 +498,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                   {messages.map((msg) => {
                     const isAssistantMarkdown = msg.role === "assistant" && !msg.error;
                     const isInNote =
-                      isAssistantMarkdown && (scrap.userNote || "").includes(getNoteSnippet(msg));
+                      isAssistantMarkdown && isAnswerInNote(msg, scrap.userNote || "");
                     const msgHasTable = isAssistantMarkdown && hasMarkdownTable(msg.text);
                     return (
                       <div key={msg.id} className={`scrap-chat-msg-row ${msg.role}`}>

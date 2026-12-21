@@ -370,7 +370,7 @@ for (const { name, options } of viewports) {
         return route.fulfill({ status: 202, headers, json: { accepted: 1 } });
       }
       if (pathname === "/scrap-chat") {
-        return route.fulfill({ status: 200, headers, json: { answer: "점검용 AI 답변", basis: "source" } });
+        return route.fulfill({ status: 200, headers, json: { answer: "점검용 AI 답변", noteSnippet: "줄인 답변", basis: "source" } });
       }
       if (pathname === "/ai-reports") {
         reports.push(request.postDataJSON());
@@ -471,6 +471,17 @@ for (const { name, options } of viewports) {
       ]);
       await page.waitForTimeout(400);
       await shot("5c-reported");
+
+      // 메모에는 줄인 문장이 아니라 화면에서 본 답변을 그대로 저장합니다.
+      await chat.getByRole("button", { name: "내 메모에 추가" }).click();
+      await chat.getByRole("button", { name: "메모에 저장됨" }).waitFor();
+      // 화면에 먼저 반영된 뒤 서버에 저장되므로 잠시 기다립니다.
+      let savedNote;
+      for (let i = 0; i < 20 && !savedNote; i += 1) {
+        await page.waitForTimeout(250);
+        savedNote = (await admin(`${DOCS_URL}/scraps/${scrapId}`)).fields.userNote?.stringValue;
+      }
+      assert.equal(savedNote, "점검용 AI 답변");
 
       await page.reload();
       await page.locator(`#scrap-item-${scrapId}`).waitFor();
