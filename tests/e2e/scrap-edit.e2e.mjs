@@ -60,6 +60,12 @@ const findUid = async (email) => {
   return userInfo.find((user) => user.email === email)?.localId;
 };
 
+const findScrapCount = async (email) => {
+  const uid = await findUid(email);
+  const { documents = [] } = await admin(`${DOCS_URL}/scraps?pageSize=300`);
+  return documents.filter((doc) => doc.fields?.userId?.stringValue === uid).length;
+};
+
 const createScrap = (id, uid, fields = {}) => {
   const now = { timestampValue: new Date().toISOString() };
   return admin(`${DOCS_URL}/scraps?documentId=${id}`, {
@@ -97,12 +103,18 @@ const signIn = async (page, email) => {
   await page.locator(".login-google-btn").waitFor({ state: "detached" });
 };
 
-const acceptTerms = async (page) => {
+const acceptTerms = async (page, { skipTour = true } = {}) => {
   const gate = page.locator(".consent-card");
   await gate.waitFor();
   for (const box of await gate.locator('input[type="checkbox"]').all()) await box.check();
   await gate.locator(".consent-submit").click();
   await gate.waitFor({ state: "detached" });
+  // 새로 가입하면 웹에서도 튜토리얼이 나옵니다. 다른 점검을 가리지 않도록 건너뜁니다.
+  if (skipTour) {
+    const tour = page.locator(".app-tour");
+    await tour.getByRole("button", { name: "건너뛰기" }).click();
+    await tour.waitFor({ state: "detached" });
+  }
 };
 
 const viewports = [
@@ -337,7 +349,7 @@ for (const { name, options } of viewports) {
 }
 
 for (const { name, options } of viewports) {
-  test(`${name}: 첫 저장 전에는 예시를 체험하고, 첫 요약이 끝나면 질문을 제안한다`, { timeout: 90_000 }, async (t) => {
+  test(`${name}: 새로 가입하면 튜토리얼을 보여주고, 첫 요약이 끝나면 질문을 제안한다`, { timeout: 90_000 }, async (t) => {
     const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
     t.after(() => context.close());
     context.setDefaultTimeout(20_000);
@@ -377,17 +389,37 @@ for (const { name, options } of viewports) {
 
       const email = `first-${name}@example.com`;
       await signIn(page, email);
-      await acceptTerms(page);
+      await acceptTerms(page, { skipTour: false });
+      assert.ok(events.includes("signup_completed"), "가입 이벤트가 바로 전송되어야 함");
+
+      // 새로 가입하면 실제 화면 위 튜토리얼이 나오고, 예시는 저장하거나 서버로 보내지 않습니다.
+      const tour = page.locator(".app-tour");
+      const next = tour.locator(".app-tour-next");
+      await tour.getByRole("heading", { name: "저장은 여기서" }).waitFor();
+      await next.click();
+      await tour.getByRole("heading", { name: "링크만 붙여넣으세요" }).waitFor();
+      await tour.getByText("북마클릿").waitFor();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${SHOT_DIR}/${name}-first-2-tour.png` });
+      await tour.getByRole("button", { name: "건너뛰기" }).click();
+      await tour.waitFor({ state: "detached" });
+      assert.deepEqual(workerCalls, [], "튜토리얼 예시는 서버를 호출하지 않아야 함");
+      assert.equal(await findScrapCount(email), 0, "튜토리얼 예시가 저장됨");
+
+      // 첫 화면의 "사용법 보기"로 다시 볼 수 있습니다.
       const welcome = page.locator(".first-save-welcome");
       await welcome.waitFor();
       await shot("1-welcome");
-      assert.ok(events.includes("signup_completed"), "가입 이벤트가 바로 전송되어야 함");
+      await welcome.getByRole("button", { name: "사용법 보기" }).click();
+      await tour.getByRole("heading", { name: "저장은 여기서" }).waitFor();
+      await tour.getByRole("button", { name: "건너뛰기" }).click();
+      await tour.waitFor({ state: "detached" });
 
-      await welcome.getByRole("button", { name: "예시로 체험하기" }).click();
-      await welcome.getByRole("button", { name: "질문해보기" }).click();
-      await welcome.locator(".onboarding-ask-answer").waitFor();
-      await page.screenshot({ path: `${SHOT_DIR}/${name}-first-2-sample.png`, fullPage: true });
-      assert.deepEqual(workerCalls, [], "예시는 서버를 호출하지 않아야 함");
+      // 튜토리얼은 새로고침하면 다시 나오지 않습니다(기존 웹 사용자에게는 자동으로 나오지 않음).
+      await page.reload();
+      await welcome.waitFor();
+      await page.waitForTimeout(500);
+      assert.equal(await tour.count(), 0, "닫은 튜토리얼이 다시 나옴");
 
       await welcome.getByRole("button", { name: "내 링크 붙여넣기" }).click();
       const aiHint = page.locator(".first-ai-hint");
@@ -451,11 +483,13 @@ for (const { name, options } of viewports) {
         await page.locator(".desktop-top-action-btn").first().click();
       }
       await page.locator(".tools-dialog-box").getByRole("button", { name: "보기", exact: true }).click();
-      await page.locator(".usage-guide-box .onboarding-scene").nth(2).waitFor();
+      // 도구 메뉴의 사용법도 웹에서 튜토리얼을 엽니다. 첫 단계에서 Escape를 누르면 닫힙니다.
+      const guideTour = page.locator(".app-tour");
+      await guideTour.getByRole("heading", { name: "저장은 여기서" }).waitFor();
       await page.waitForTimeout(600);
       await shot("6-guide");
       await page.keyboard.press("Escape");
-      await page.locator(".usage-guide-box").waitFor({ state: "detached" });
+      await guideTour.waitFor({ state: "detached" });
     } catch (error) {
       await shot("failure").catch(() => {});
       throw error;

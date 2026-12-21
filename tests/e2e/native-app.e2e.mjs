@@ -49,7 +49,11 @@ const installFakeBridge = () => {
     "FirebaseAuthentication.signInWithGoogle": () => ({
       // Auth 에뮬레이터는 서명 없는 JSON을 Google ID 토큰으로 받아들입니다.
       credential: {
-        idToken: JSON.stringify({ sub: "native-1", email: "native@example.com", email_verified: true }),
+        idToken: JSON.stringify({
+          sub: window.__e2eAccount || "native-1",
+          email: `${window.__e2eAccount || "native"}@example.com`,
+          email_verified: true,
+        }),
       },
     }),
     "ShareIntent.consumePending": () => {
@@ -266,6 +270,54 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
     }
   } catch (error) {
     await page.screenshot({ path: `${SHOT_DIR}/native-failure.png` }).catch(() => {});
+    throw error;
+  }
+});
+
+test("앱: 이미 쓰던 휴대폰에서 새로 가입해도 튜토리얼 표시", { timeout: 60_000 }, async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "ko-KR",
+  });
+  t.after(() => context.close());
+  context.setDefaultTimeout(20_000);
+  await context.route(`${WORKER_URL}/**`, (route) =>
+    route.fulfill({ status: 503, json: { error: "e2e" } })
+  );
+  await context.addInitScript(installFakeBridge);
+  await context.addInitScript(() => {
+    window.__e2eAccount = "native-rejoin";
+    // 이전 계정이 이 휴대폰에서 튜토리얼을 본 상태로 시작합니다.
+    if (!localStorage.getItem("e2e_started")) {
+      localStorage.setItem("e2e_started", "1");
+      localStorage.setItem("oms_app_tutorial_seen", "1");
+    }
+  });
+  const page = await context.newPage();
+  const tour = page.locator(".app-tour");
+
+  try {
+    await page.goto(APP_URL);
+    await page.locator(".login-google-btn").click();
+    const gate = page.locator(".consent-card");
+    await gate.waitFor();
+    for (const box of await gate.locator('input[type="checkbox"]').all()) await box.check();
+    await gate.locator(".consent-submit").click();
+    await tour.waitFor();
+
+    // 끝내기 전에 앱이 다시 시작되어도 이어서 안내하고, 닫은 뒤에는 다시 나오지 않습니다.
+    await page.waitForFunction(() => localStorage.getItem("oms_app_tutorial_seen") === null);
+    await page.reload();
+    await tour.getByRole("button", { name: "건너뛰기" }).click();
+    await tour.waitFor({ state: "detached" });
+    await page.reload();
+    await page.locator(".mobile-profile-btn").waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await tour.count(), 0, "닫은 튜토리얼이 다시 나옴");
+  } catch (error) {
+    await page.screenshot({ path: `${SHOT_DIR}/native-rejoin-failure.png` }).catch(() => {});
     throw error;
   }
 });

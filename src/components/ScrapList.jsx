@@ -96,6 +96,7 @@ const ScrapList = ({
   desktopHeaderActions,
   profile,
   onOpenTools,
+  onOpenGuide,
   onOpenProfile,
   onOpenPrivacy,
   onScrollToTop,
@@ -1230,7 +1231,7 @@ const ScrapList = ({
 
   const renderEmptyState = () => {
     if (scraps.length === 0) {
-      return <FirstSaveWelcome onAddClick={onAddClick} />;
+      return <FirstSaveWelcome onAddClick={onAddClick} onOpenGuide={onOpenGuide} />;
     }
     if (scopedScraps.length === 0 && activeSpaceFilter !== "all") {
       return (

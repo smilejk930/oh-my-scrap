@@ -7,7 +7,6 @@ import ScrapList from "./components/ScrapList";
 import AddScrapDialog from "./components/AddScrapDialog";
 import QuickToolsModal from "./components/QuickToolsModal";
 import AppTour from "./components/AppTour";
-import UsageGuideModal from "./components/UsageGuideModal";
 import ProfileModal from "./components/ProfileModal";
 import AdminPage from "./components/AdminPage";
 import PublicSpacePage from "./components/PublicSpacePage";
@@ -25,16 +24,15 @@ import { useTranslation } from "./i18n/useTranslation";
 import { getOrderedLanguageOptions } from "./i18n/translations";
 import { useScrollTopOnChange } from "./utils/useScrollTopOnChange";
 import { isNativePlatform } from "./utils/externalLink";
-import { TOUR_STEPS, getTourSample } from "./utils/appTour";
+import { TOUR_STEPS, TUTORIAL_SEEN_KEY, getTourSample } from "./utils/appTour";
 
 const SHARE_STORAGE_KEY = "oms_pending_share_url";
-const TUTORIAL_SEEN_KEY = "oms_app_tutorial_seen";
 const SHARE_META_STORAGE_KEY = "oms_pending_share_meta";
 const SHARE_IMAGE_FLAG_KEY = "oms_pending_share_image";
 const SHARE_CACHE_NAME = "oms-share-target-v1";
 const SHARED_IMAGE_CACHE_PATH = "/__oms_shared_image__";
 
-// 앱에서만 첫 사용 튜토리얼을 자동으로 보여줍니다. 웹은 로그인 전 화면에서 같은 내용을 안내합니다.
+// 앱은 이 휴대폰에서 처음 열 때 튜토리얼을 보여줍니다. 웹은 새로 가입했을 때만 보여줍니다(기존 웹 사용자에게는 기록이 없음).
 const shouldShowTutorial = () => {
   if (!isNativePlatform()) return false;
   try {
@@ -153,14 +151,15 @@ const getInitialPendingShare = () => {
 };
 
 const MainApp = () => {
-  const { user, profile, login, consentStatus, refreshAiQuota } = useAuth();
+  const { user, profile, login, consentStatus, isNewAccount, refreshAiQuota } = useAuth();
   const { toast } = useFeedback();
   const { language, setLanguage, t } = useTranslation();
   const [viewMode, setViewMode] = useState("list");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
-  const [isFirstTutorial, setIsFirstTutorial] = useState(shouldShowTutorial);
+  const [isFirstTutorial] = useState(shouldShowTutorial);
+  const [isTutorialClosed, setIsTutorialClosed] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [legalRoute, setLegalRoute] = useState(() => getLegalRouteFromPath());
@@ -455,10 +454,10 @@ const MainApp = () => {
     clearPendingShare();
   }, [clearPendingShare]);
 
-  // 앱 튜토리얼: 공유·복제로 들어온 작업이 있으면 끝난 뒤에 보여줍니다.
+  // 튜토리얼: 방금 가입했거나 앱을 이 휴대폰에서 처음 열면 자동으로, "사용법"을 누르면 다시 보여줍니다.
+  // 공유·복제로 들어온 작업이 있으면 끝난 뒤에 나옵니다.
   const isTourActive =
-    isNativePlatform() &&
-    (isGuideOpen || isFirstTutorial) &&
+    (isGuideOpen || ((isFirstTutorial || isNewAccount) && !isTutorialClosed)) &&
     !effectiveDialogOpen &&
     !pendingCloneShareId;
   const tourScene = isTourActive ? TOUR_STEPS[tourStep].scene : null;
@@ -469,7 +468,7 @@ const MainApp = () => {
 
   const handleCloseTutorial = useCallback(() => {
     setIsGuideOpen(false);
-    setIsFirstTutorial(false);
+    setIsTutorialClosed(true);
     setTourStep(0);
     window.scrollTo(0, 0);
     try {
@@ -725,6 +724,7 @@ const MainApp = () => {
             onOpenProfile={() => setIsProfileOpen(true)}
             onOpenPrivacy={() => setLegalModalDoc("privacy")}
             onScrollToTop={handleScrollToTop}
+            onOpenGuide={() => setIsGuideOpen(true)}
             tour={tour}
           />
         </div>
@@ -762,13 +762,6 @@ const MainApp = () => {
             }}
             onOpenLegal={(docType) => setLegalModalDoc(docType)}
           />
-        )}
-      </AnimatePresence>
-
-      {/* Usage Guide Modal */}
-      <AnimatePresence>
-        {isGuideOpen && !isNativePlatform() && (
-          <UsageGuideModal onClose={() => setIsGuideOpen(false)} />
         )}
       </AnimatePresence>
 

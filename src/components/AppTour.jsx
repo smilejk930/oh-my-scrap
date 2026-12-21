@@ -2,6 +2,7 @@ import React, { useEffect, useEffectEvent, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "../i18n/useTranslation";
 import { TOUR_STEPS } from "../utils/appTour";
+import { isNativePlatform } from "../utils/externalLink";
 
 const HOLE_PADDING = 6;
 const BUBBLE_GAP = 14;
@@ -172,7 +173,7 @@ const AppTour = ({ step, onStepChange, onClose }) => {
         tabIndex={-1}
       >
         <h2 id="app-tour-title">{t(`tutorial.${id}Title`)}</h2>
-        <p id="app-tour-desc">{t(`tutorial.${id}Desc`)}</p>
+        <p id="app-tour-desc">{t(`tutorial.${id}Desc${id === "link" && !isNativePlatform() ? "Web" : ""}`)}</p>
         <div className="app-tour-actions">
           <span className="app-tour-count">
             {step + 1} / {TOUR_STEPS.length}

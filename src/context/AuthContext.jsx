@@ -47,6 +47,7 @@ import {
 } from "../services/telemetry";
 import { clearAllScrapChatSessions } from "../utils/scrapChatSession";
 import { isNativePlatform } from "../utils/externalLink";
+import { TUTORIAL_SEEN_KEY } from "../utils/appTour";
 
 const LANGUAGE_STORAGE_KEY = "oms_language";
 const REDISCOVER_DISMISSED_KEY = "oms_rediscover_dismissed";
@@ -419,6 +420,12 @@ export const AuthProvider = ({ children }) => {
       { merge: true }
     ).then(() => {
       if (isSignup) {
+        // 탈퇴 후 재가입처럼 이 휴대폰에 이전 기록이 있어도 튜토리얼을 다시 보여줍니다.
+        try {
+          window.localStorage.removeItem(TUTORIAL_SEEN_KEY);
+        } catch {
+          // ignore storage failures
+        }
         trackEvent("signup_completed");
         void flushTelemetry();
       }

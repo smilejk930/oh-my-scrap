@@ -7554,20 +7554,21 @@ input:focus {
   background: var(--primary-hover);
 }
 
-.first-save-sample {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 28px;
-  text-align: left;
-}
-
-.first-save-sample-note {
+.first-save-guide-link {
+  margin-top: 14px;
+  padding: 8px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
   font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
-.first-save-sample > .first-save-btn {
-  align-self: center;
+.first-save-guide-link:hover {
+  color: var(--text-primary);
 }
 
 .first-ask-prompt {

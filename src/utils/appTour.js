@@ -1,5 +1,8 @@
 import { getOnboardingAskSample } from "../i18n/onboardingSamples";
 
+/** 이 휴대폰에서 튜토리얼을 봤다는 기록. 새로 가입하면 지워 다시 보여줍니다. */
+export const TUTORIAL_SEEN_KEY = "oms_app_tutorial_seen";
+
 export const TOUR_SCRAP_ID = "tour-sample";
 
 /**
