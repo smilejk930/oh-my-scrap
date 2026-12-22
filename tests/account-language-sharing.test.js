@@ -230,13 +230,24 @@ test("legal documents have the same sections in every language", () => {
   for (const [type, count] of [["terms", 11], ["privacy", 10]]) {
     for (const lang of ["en", "ja", "ko", "zh"]) {
       const { sections } = getLegalDocument(type, lang);
+      // 개인정보처리방침은 번호 없는 "변경 내역"이 맨 위에 옵니다.
+      const numbered = type === "privacy" ? sections.slice(1) : sections;
       assert.deepEqual(
-        sections.map((section) => section.heading.split(".")[0]),
+        numbered.map((section) => section.heading.split(".")[0]),
         Array.from({ length: count }, (_, i) => String(i + 1)),
         `${lang} ${type}`
       );
     }
   }
+});
+
+test("privacy change history comes first with the same dates, newest first, in every language", () => {
+  const dates = (lang) =>
+    getLegalDocument("privacy", lang).sections[0].paragraphs.map((p) => p.match(/^(\d{4}-\d{2}-\d{2})[:：]/)?.[1]);
+  const expected = dates("en");
+  assert.ok(expected.length > 0 && expected.every(Boolean));
+  assert.deepEqual(expected, [...expected].sort().reverse());
+  for (const lang of ["ja", "ko", "zh"]) assert.deepEqual(dates(lang), expected, lang);
 });
 
 test("thumbnails never load from the Google favicon service", () => {
