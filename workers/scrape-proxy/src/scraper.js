@@ -272,7 +272,7 @@ export const formatServerWorkerErrorMessage = (errResult, language = "en") => {
   const resetIso = String(errResult?.resetAt || "");
   // 하루 넘게 남았으면(월 한도) 날짜도 함께 적습니다.
   const isLaterThanDay = Date.parse(resetIso) - Date.now() > 24 * 60 * 60 * 1000;
-  const resetAt = `${isLaterThanDay ? `${resetIso.slice(0, 10)} ` : ""}${resetIso.slice(11, 16) || "00:00"} UTC`;
+  const resetAt = `${isLaterThanDay ? `${resetIso.slice(0, 10)} ` : ""}${resetIso.slice(11, 16) || "22:00"} UTC`;
   if (code === "DAILY_LIMIT_EXCEEDED") {
     if (errResult.quotaType === "free_budget") {
       return getMessage(language, "aiPaused", { resetTime: resetAt });

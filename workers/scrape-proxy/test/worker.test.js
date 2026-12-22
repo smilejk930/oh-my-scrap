@@ -79,14 +79,28 @@ workerTest("quota: cleanup alarm deletes only past days and reschedules while re
   await h.request("u1", "DELETE", "/account/quota");
 
   const firstAlarm = guard.record("user:u1").alarmAt;
-  assert.equal(firstAlarm, Date.UTC(2026, 10, 11, 0, 1));
+  assert.equal(firstAlarm, Date.UTC(2026, 10, 10, 22, 0));
 
-  // 알람 직전에 생긴 새 날짜의 사용량은 알람으로 지워지지 않아야 합니다.
+  // 초기화 직전에 쓴 지난 날짜 기록은 초기화 시각 정각에 지우고(24시간 이내),
+  // 아직 1분이 지나지 않은 분당 기록은 만료되는 대로 한 번 더 정리합니다.
   mock.timers.setTime(firstAlarm - 1000);
   await analyze(h, "u1");
   mock.timers.setTime(firstAlarm);
   await guard.runAlarm("user:u1");
+  assert.deepEqual(h.usage("u1"), []);
+  assert.equal(guard.rows("user:u1", "SELECT * FROM rate_hits").length, 1);
+  assert.equal(guard.record("user:u1").alarmAt, firstAlarm + 59_001);
+
+  // 초기화 뒤에 생긴 새 날짜의 사용량은 다음 초기화 시각까지 남아야 합니다.
+  mock.timers.setTime(firstAlarm + 30_000);
+  await analyze(h, "u1");
+  mock.timers.setTime(firstAlarm + 59_001);
+  await guard.runAlarm("user:u1");
   assert.deepEqual(h.usage("u1"), [{ day: "2026-11-11", credits: 1, video: 0 }]);
+  assert.equal(guard.record("user:u1").alarmAt, firstAlarm + 90_001);
+  mock.timers.setTime(firstAlarm + 90_001);
+  await guard.runAlarm("user:u1");
+  assert.deepEqual(guard.rows("user:u1", "SELECT * FROM rate_hits"), []);
   assert.equal(guard.record("user:u1").alarmAt, firstAlarm + DAY);
 
   mock.timers.setTime(firstAlarm + DAY);
@@ -95,7 +109,7 @@ workerTest("quota: cleanup alarm deletes only past days and reschedules while re
   assert.deepEqual(guard.rows("user:u1", "SELECT * FROM rate_hits"), []);
   // 월 사용량이 남아 있는 동안은 매일 확인하고, 다음 달이 되면 지운 뒤 멈춥니다.
   assert.equal(guard.record("user:u1").alarmAt, firstAlarm + 2 * DAY);
-  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  mock.timers.setTime(Date.UTC(2026, 10, 30, 22, 1));
   await guard.runAlarm("user:u1");
   assert.deepEqual(guard.rows("user:u1", "SELECT * FROM monthly_usage"), []);
   assert.equal(guard.record("user:u1").alarmAt, null);
@@ -132,7 +146,7 @@ workerTest(
     assert.equal((await analyze(h, "rejoin1d")).status, 200);
     assert.equal((await analyze(h, "rejoin1d")).body.quotaType, "monthly_credits");
 
-    mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+    mock.timers.setTime(Date.UTC(2026, 10, 30, 22, 1));
     assert.equal(await remaining(h, "rejoin1d"), 2);
   }
 );
@@ -181,7 +195,7 @@ workerTest("rejoin: kept usage has no raw IDs and is deleted by alarm", {}, asyn
   await guard.runAlarm("withdrawn:global");
   assert.deepEqual(rows().map((r) => r.period_key), ["2026-11"]);
 
-  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  mock.timers.setTime(Date.UTC(2026, 10, 30, 22, 1));
   await guard.runAlarm("withdrawn:global");
   assert.deepEqual(rows(), []);
   assert.equal(guard.record("withdrawn:global").alarmAt, null);
@@ -910,7 +924,7 @@ workerTest("refund: the count survives /account/quota and restarts the next day"
   await analyze(h, "u1");
   assert.equal(dailyRow(h, "u1").credits_used, 1);
 
-  mock.timers.setTime(Date.UTC(2026, 10, 11, 0, 1));
+  mock.timers.setTime(Date.UTC(2026, 10, 10, 22, 1));
   await h.env.QUOTA_GUARD.runAlarm("user:u1");
   assert.deepEqual(h.usage("u1"), []);
   await analyze(h, "u1");
@@ -1307,20 +1321,20 @@ workerTest("cost cap: switches to the cheap model at half, then stops AI until n
   const capped = await analyze(h, "u1");
   assert.deepEqual(
     [capped.status, capped.body.quotaType, capped.body.resetAt],
-    [429, "monthly_cost", "2026-12-01T00:00:00.000Z"]
+    [429, "monthly_cost", "2026-11-30T22:00:00.000Z"]
   );
   const { body: quota } = await h.request("u1", "GET", "/quota");
-  assert.deepEqual([quota.remaining.credits, quota.creditsResetAt], [0, "2026-12-01T00:00:00.000Z"]);
+  assert.deepEqual([quota.remaining.credits, quota.creditsResetAt], [0, "2026-11-30T22:00:00.000Z"]);
 
   // 탈퇴 API로 월 한도를 초기화할 수 없고, 링크는 계속 저장됩니다.
   await h.request("u1", "DELETE", "/account/quota");
-  mock.timers.setTime(Date.UTC(2026, 10, 11, 0, 1));
+  mock.timers.setTime(Date.UTC(2026, 10, 10, 22, 1));
   await h.env.QUOTA_GUARD.runAlarm("user:u1");
   assert.equal((await analyze(h, "u1")).body.quotaType, "monthly_cost");
   await runIngestOnce(h, "u1", "s1");
   assert.equal(h.docs.get("s1").status, "ready");
 
-  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  mock.timers.setTime(Date.UTC(2026, 10, 30, 22, 1));
   assert.equal((await analyze(h, "u1")).status, 200);
   assert.equal(h.geminiModels.at(-1), "gemini-helium");
 });
@@ -1340,12 +1354,12 @@ workerTest("free budget: stops AI for every Free user but not Pro, keeps saving 
   const refused = await analyze(h, "u3");
   assert.deepEqual(
     [refused.status, refused.body.quotaType, refused.body.resetAt],
-    [429, "free_budget", "2026-12-01T00:00:00.000Z"]
+    [429, "free_budget", "2026-11-30T22:00:00.000Z"]
   );
   const { body: quota } = await h.request("u3", "GET", "/quota");
   assert.deepEqual(
     [quota.aiPaused, quota.remaining.credits, quota.usage.credits, quota.creditsResetAt],
-    [true, 0, 0, "2026-12-01T00:00:00.000Z"]
+    [true, 0, 0, "2026-11-30T22:00:00.000Z"]
   );
   assert.equal((await h.request("pro1", "GET", "/quota")).body.aiPaused, false);
   assert.equal((await analyze(h, "pro1")).status, 200);
@@ -1374,7 +1388,7 @@ workerTest("free budget: stops AI for every Free user but not Pro, keeps saving 
   assert.deepEqual([reset.freeTotalCostMicros, reset.effectivePolicy.isFreePaused], [450_000, true]);
   assert.equal((await analyze(h, "u3")).body.quotaType, "free_budget");
 
-  mock.timers.setTime(Date.UTC(2026, 11, 1, 0, 1));
+  mock.timers.setTime(Date.UTC(2026, 10, 30, 22, 1));
   assert.equal((await analyze(h, "u3")).status, 200);
 });
 
@@ -1400,7 +1414,7 @@ workerTest("credits: the monthly limit spans days, is refunded on failure and re
   const refused = await analyze(h, "u1");
   assert.deepEqual(
     [refused.body.quotaType, refused.body.limit, refused.body.used, refused.body.resetAt],
-    ["monthly_credits", 4, 4, "2026-12-01T00:00:00.000Z"]
+    ["monthly_credits", 4, 4, "2026-11-30T22:00:00.000Z"]
   );
   mock.timers.setTime(Date.UTC(2026, 11, 1, 12));
   assert.equal((await analyze(h, "u1")).status, 200);

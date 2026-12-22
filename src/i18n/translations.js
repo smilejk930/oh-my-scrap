@@ -376,7 +376,7 @@ export const TRANSLATIONS = {
     "account.deleteWarningProfile": "Your Spaces, AI Insights, share links, profile, and language settings",
     "account.deleteWarningAuth": "Your Firebase authentication link to Oh My Scrap",
     "account.deleteRetentionNotice":
-      "Some records remain: today's AI usage is kept to prevent limits from being reset and is deleted automatically shortly after the next midnight UTC. Copies of your shared Spaces that others have already saved also remain. See Section 4 of the Privacy Policy for details.",
+      "Some records remain: today's AI usage is kept to prevent limits from being reset and is deleted automatically within 24 hours. Copies of your shared Spaces that others have already saved also remain. See Section 4 of the Privacy Policy for details.",
     "account.deleteSubscriptionNotice":
       "Note: If you have an active App Store or Google Play subscription, deleting your account does not automatically cancel store billing. Cancel recurring billing in your store settings.",
     "account.deleteConfirmCheckbox": "I understand the data listed above will be permanently deleted.",
@@ -1404,7 +1404,7 @@ export const TRANSLATIONS = {
     "account.deleteWarningProfile": "スペース、AI インサイト、共有リンク、プロフィール、言語設定",
     "account.deleteWarningAuth": "Oh My Scrap の認証アカウント情報",
     "account.deleteRetentionNotice":
-      "一部の記録は残ります。当日の AI 利用記録は上限のリセットを防ぐために保持され、次の UTC 午前 0 時の直後に自動削除されます。他のユーザーがすでに複製した共有スペースのコピーも残ります。詳しくはプライバシーポリシー第 4 条をご覧ください。",
+      "一部の記録は残ります。当日の AI 利用記録は上限のリセットを防ぐために保持され、24 時間以内に自動削除されます。他のユーザーがすでに複製した共有スペースのコピーも残ります。詳しくはプライバシーポリシー第 4 条をご覧ください。",
     "account.deleteSubscriptionNotice":
       "ご注意: App Store または Google Play で定期購読をご利用中の場合、アカウントを削除してもストア課金は自動解約されません。各ストア設定から解約してください。",
     "account.deleteConfirmCheckbox": "上記のデータが完全に削除されることを理解しました。",
@@ -2433,7 +2433,7 @@ export const TRANSLATIONS = {
     "account.deleteWarningProfile": "공간, AI 인사이트, 공유 링크, 프로필 및 언어 설정",
     "account.deleteWarningAuth": "Oh My Scrap 로그인 인증 계정",
     "account.deleteRetentionNotice":
-      "일부 기록은 남습니다. 당일 AI 사용 기록은 한도 초기화를 막기 위해 보관하며 다음 UTC 자정 직후 자동 삭제됩니다. 다른 사용자가 이미 복제한 공유 공간의 사본도 남습니다. 자세한 내용은 개인정보처리방침 4절을 확인하세요.",
+      "일부 기록은 남습니다. 당일 AI 사용 기록은 한도 초기화를 막기 위해 보관하며 24시간 이내에 자동 삭제됩니다. 다른 사용자가 이미 복제한 공유 공간의 사본도 남습니다. 자세한 내용은 개인정보처리방침 4절을 확인하세요.",
     "account.deleteSubscriptionNotice":
       "안내: App Store 또는 Google Play 정기 구독이 활성 상태인 경우, 계정을 삭제해도 스토어 결제가 자동 해지되지 않습니다. 스토어 구독 관리에서 직접 해지해주세요.",
     "account.deleteConfirmCheckbox": "위 데이터가 영구 삭제되며 복구할 수 없음을 확인했습니다.",
@@ -3460,7 +3460,7 @@ export const TRANSLATIONS = {
     "account.deleteWarningProfile": "空间、AI 洞察、分享链接、个人资料与语言偏好",
     "account.deleteWarningAuth": "Oh My Scrap 的身份验证账号",
     "account.deleteRetentionNotice":
-      "部分记录会保留：为防止重置限额，当日的 AI 使用记录会保留到下一个 UTC 零点后不久自动删除；其他用户已复制的分享空间副本也会保留。详情请参阅隐私政策第 4 节。",
+      "部分记录会保留：为防止重置限额，当日的 AI 使用记录会在 24 小时内自动删除；其他用户已复制的分享空间副本也会保留。详情请参阅隐私政策第 4 节。",
     "account.deleteSubscriptionNotice":
       "注意：如果您在 App Store 或 Google Play 开通了自动续费订阅，删除账号不会自动取消商店扣费，请前往应用商店订阅设置中取消。",
     "account.deleteConfirmCheckbox": "我已了解上述数据将被永久删除且无法恢复。",

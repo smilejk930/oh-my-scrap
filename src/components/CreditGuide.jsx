@@ -107,7 +107,7 @@ const CreditGuide = ({ anchorRef, task, savesLink, blockedText, onClose }) => {
   const guide = blockedText
     ? { title: t("quota.sectionTitle"), rows: [], notes: [blockedText] }
     : buildGuide(task, savesLink, aiQuota, t);
-  const resetTime = formatResetTimeLocal(aiQuota.creditsResetAt, language) || "00:00 UTC";
+  const resetTime = formatResetTimeLocal(aiQuota.creditsResetAt, language) || "22:00 UTC";
   const stop = (e) => e.stopPropagation();
 
   return createPortal(

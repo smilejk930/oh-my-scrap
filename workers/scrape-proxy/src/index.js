@@ -1143,29 +1143,29 @@ const mergePolicyOverride = (basePolicy, overrideObj) => {
   return next;
 };
 
-// 자정 직전 1분의 분당 기록까지 만료된 뒤 실행되도록 자정보다 1분 늦게 정리합니다.
-const QUOTA_CLEANUP_DELAY_MS = 60 * 1000;
+// 분당 기록은 1분이 지나야 지울 수 있습니다(분당 제한 우회 방지).
+const RATE_HIT_WINDOW_MS = 60 * 1000;
+
+// 크레딧 하루는 UTC 22:00(한국 07:00)에 시작합니다. 출퇴근 시간대(07~09시)에 스크랩을 시작하는 사용자가
+// 많아서 업무 시작 시각인 09:00보다 2시간 앞당겼습니다. 날짜·월 키와 초기화 시각은 이 경계를 기준으로 합니다.
+const QUOTA_DAY_START_UTC_HOUR = 22;
+const QUOTA_DAY_SHIFT_MS = (24 - QUOTA_DAY_START_UTC_HOUR) * 60 * 60 * 1000;
 
 const getUtcDayInfo = (nowMs = Date.now()) => {
-  const nowDate = new Date(nowMs);
-  const dayKey = nowDate.toISOString().slice(0, 10);
-  const nextMidnightMs = Date.UTC(
-    nowDate.getUTCFullYear(),
-    nowDate.getUTCMonth(),
-    nowDate.getUTCDate() + 1,
-    0,
-    0,
-    0,
-    0
-  );
-  const cutoffDate = new Date(nowMs - 7 * 24 * 60 * 60 * 1000);
+  // 경계를 UTC 자정으로 옮긴 시각으로 계산한 뒤 초기화 시각만 다시 되돌립니다.
+  const shifted = new Date(nowMs + QUOTA_DAY_SHIFT_MS);
+  const dayKey = shifted.toISOString().slice(0, 10);
+  const nextDayMs =
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate() + 1) -
+    QUOTA_DAY_SHIFT_MS;
+  const nextMonthMs =
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 1) - QUOTA_DAY_SHIFT_MS;
+  const cutoffDate = new Date(nowMs + QUOTA_DAY_SHIFT_MS - 7 * 24 * 60 * 60 * 1000);
   return {
     dayKey,
-    resetAt: new Date(nextMidnightMs).toISOString(),
+    resetAt: new Date(nextDayMs).toISOString(),
     monthKey: dayKey.slice(0, 7),
-    monthResetAt: new Date(
-      Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() + 1, 1)
-    ).toISOString(),
+    monthResetAt: new Date(nextMonthMs).toISOString(),
     cutoffDayKey: cutoffDate.toISOString().slice(0, 10),
   };
 };
@@ -1468,27 +1468,31 @@ export class QuotaGuard extends DurableObject {
     const { dayKey, monthKey } = getUtcDayInfo(now);
     this.sql.exec("DELETE FROM daily_usage WHERE day_key < ?", dayKey);
     this.sql.exec("DELETE FROM monthly_usage WHERE month_key < ?", monthKey);
-    this.sql.exec("DELETE FROM rate_hits WHERE ts_ms < ?", now - 60000);
+    this.sql.exec("DELETE FROM rate_hits WHERE ts_ms < ?", now - RATE_HIT_WINDOW_MS);
     pruneWithdrawnUsage(this.sql, { dayKey, monthKey });
   }
 
+  // 당일 기록이 탈퇴 후 24시간 안에 지워지도록 초기화 시각 정각에 정리합니다.
   async scheduleUsageCleanup(now) {
-    await this.ctx.storage.setAlarm(
-      Date.parse(getUtcDayInfo(now).resetAt) + QUOTA_CLEANUP_DELAY_MS
-    );
+    await this.ctx.storage.setAlarm(Date.parse(getUtcDayInfo(now).resetAt));
   }
 
   // /wipe를 받은 사용자 인스턴스와 `withdrawn:global`에서만 예약됩니다(전역 정책·지표·IP 인스턴스는 알람을 쓰지 않음).
   async alarm() {
     const now = Date.now();
     this.deletePastUsage(now);
-    const remaining = this.sql
+    const [row] = this.sql
       .exec(
         `SELECT (SELECT COUNT(*) FROM daily_usage) + (SELECT COUNT(*) FROM monthly_usage)
-              + (SELECT COUNT(*) FROM rate_hits) + (SELECT COUNT(*) FROM withdrawn_usage) AS cnt`
+              + (SELECT COUNT(*) FROM withdrawn_usage) AS cnt,
+                (SELECT MAX(ts_ms) FROM rate_hits) AS newest_hit`
       )
       .toArray();
-    if (Number(remaining[0]?.cnt) > 0) {
+    const newestHit = Number(row?.newest_hit) || 0;
+    if (newestHit) {
+      // 초기화 직전 1분 안의 분당 기록은 아직 지울 수 없으므로 만료되는 대로 한 번 더 정리합니다.
+      await this.ctx.storage.setAlarm(newestHit + RATE_HIT_WINDOW_MS + 1);
+    } else if (Number(row?.cnt) > 0) {
       await this.scheduleUsageCleanup(now);
     }
   }

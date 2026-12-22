@@ -47,7 +47,7 @@ export const formatResetTimeLocal = (resetAtIso, language = "en") => {
 export const formatAiQuotaErrorMessage = (error, language = "en") => {
   const normalizedLang = normalizeLanguage(language);
   if (!error) return translate(normalizedLang, "detail.analyzeError");
-  const resetTime = formatResetTimeLocal(error.resetAt, normalizedLang) || "00:00 UTC";
+  const resetTime = formatResetTimeLocal(error.resetAt, normalizedLang) || "22:00 UTC";
 
   switch (error.code) {
     case "DAILY_LIMIT_EXCEEDED": {

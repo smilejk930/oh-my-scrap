@@ -12,7 +12,7 @@ const useAiPausedText = () => {
   const { aiQuota } = useAuth();
   const { t, language } = useTranslation();
   return t("aiPaused.body", {
-    time: formatResetTimeLocal(aiQuota?.creditsResetAt, language) || "00:00 UTC",
+    time: formatResetTimeLocal(aiQuota?.creditsResetAt, language) || "22:00 UTC",
   });
 };
 
@@ -200,7 +200,7 @@ export const CreditNotice = ({ task, costKey, savesLink = false }) => {
           : aiQuota.aiPaused
             ? pausedText
             : t(savesLink ? "credits.emptySave" : "credits.empty", {
-              time: formatResetTimeLocal(aiQuota.creditsResetAt, language) || "00:00 UTC",
+              time: formatResetTimeLocal(aiQuota.creditsResetAt, language) || "22:00 UTC",
             })}
       </p>
       <ProNotifyButton />

@@ -599,7 +599,7 @@ const AdminPage = ({ onBack }) => {
   const freeBudgetCents = effectivePolicy?.freeTotalMonthlyCostCents ?? 0;
   const updatedTimeLabel = formatDateTimeLocal(policyState?.updatedAt, language);
   const selectedUserResetLabel = selectedUser?.quota?.resetAt
-    ? formatResetTimeLocal(selectedUser.quota.resetAt, language) || "00:00 UTC"
+    ? formatResetTimeLocal(selectedUser.quota.resetAt, language) || "22:00 UTC"
     : "";
 
   const handleMetricsDaysChange = (nextDays) => {
