@@ -10,6 +10,7 @@ import { normalizeUrlForDedup } from "../services/scraper";
 import { sanitizeSnapshotHttpUrl } from "../utils/sharedSpaceSnapshot";
 import { MAX_SPACES, getSpaceColorTheme } from "../utils/spaceMeta";
 import SpaceIcon from "./SpaceIcon";
+import { getRequestErrorKey } from "../utils/requestError";
 
 const CloneSpaceModal = ({ shareId, preloadedSpace = null, onClose, onCloned }) => {
   const { findDuplicateScrap } = useScraps();
@@ -106,7 +107,7 @@ const CloneSpaceModal = ({ shareId, preloadedSpace = null, onClose, onCloned }) 
       if (err?.code === "SPACE_LIMIT_REACHED") {
         toast.error(t("space.limitReached", { max: MAX_SPACES }));
       } else {
-        toast.error(err?.message || t("clone.error"));
+        toast.error(t(getRequestErrorKey(err, "clone.error")));
       }
     } finally {
       setCloning(false);

@@ -9,10 +9,10 @@ import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import {
   classifyUnassignedScraps,
-  isAiQuotaError,
-  formatAiQuotaErrorMessage,
+  formatRequestErrorMessage,
 } from "../services/gemini";
 import SpaceIcon from "./SpaceIcon";
+import { getRequestErrorKey } from "../utils/requestError";
 import { MAX_SPACES, getSpaceColorTheme } from "../utils/spaceMeta";
 
 const SpaceAutoOrganizeModal = ({ onClose }) => {
@@ -140,9 +140,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
         return;
       }
       syncAiQuotaAfterError(error);
-      const message = isAiQuotaError(error)
-        ? formatAiQuotaErrorMessage(error, preferredLanguage)
-        : error?.message || t("space.organizeError");
+      const message = formatRequestErrorMessage(error, preferredLanguage, "space.organizeError");
       setErrorMsg(message);
       setPhase("idle");
     } finally {
@@ -244,7 +242,7 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
       onClose();
     } catch (error) {
       console.error(error);
-      setErrorMsg(error?.message || t("space.organizeApplyError"));
+      setErrorMsg(t(getRequestErrorKey(error, "space.organizeApplyError")));
       setPhase("preview");
     }
   };

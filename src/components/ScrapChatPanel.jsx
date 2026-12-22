@@ -19,8 +19,7 @@ import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import {
   chatWithScrap,
-  isAiQuotaError,
-  formatAiQuotaErrorMessage,
+  formatRequestErrorMessage,
 } from "../services/gemini";
 import { extractYoutubeVideoId } from "../services/scraper";
 import {
@@ -275,9 +274,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
           }));
           return;
         }
-        const errorText = isAiQuotaError(error)
-          ? formatAiQuotaErrorMessage(error, preferredLanguage)
-          : error?.message || t("chat.sendError");
+        const errorText = formatRequestErrorMessage(error, preferredLanguage, "chat.sendError");
 
         const errorMsg = createChatMessage("e", {
           turnId,
@@ -305,7 +302,6 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
       preferredLanguage,
       updateAiQuota,
       syncAiQuotaAfterError,
-      t,
     ]
   );
 

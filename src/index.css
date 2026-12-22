@@ -4759,6 +4759,28 @@ input:focus {
   color: var(--on-primary);
 }
 
+a.tool-action-btn {
+  text-decoration: none;
+}
+
+.feedback-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 0;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-12-5);
+  cursor: pointer;
+}
+
+.feedback-copy-btn:hover {
+  color: var(--text-primary);
+}
+
 .bookmarklet-pill {
   display: inline-flex;
   align-items: center;
@@ -5016,16 +5038,16 @@ input:focus {
   pointer-events: auto;
 }
 
-.mobile-scroll-top-btn {
+.mobile-ask-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: calc(38px * var(--control-scale));
   padding: 0 14px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--hairline);
-  background: var(--surface);
-  color: var(--text-primary);
+  border: 1px solid rgba(1, 106, 113, 0.18);
+  background: var(--accent-tint);
+  color: var(--accent-color);
   box-shadow: var(--shadow-level-2);
   font-weight: 500;
   font-size: var(--fs-13);
@@ -5034,12 +5056,11 @@ input:focus {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.mobile-scroll-top-btn:hover {
-  background: var(--surface-subtle);
-  color: var(--accent-color);
+.mobile-ask-btn:hover {
+  background: var(--accent-tint-hover);
 }
 
-.mobile-scroll-top-btn:focus-visible {
+.mobile-ask-btn:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: 2px;
 }
@@ -5306,6 +5327,48 @@ input:focus {
   justify-content: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.public-space-report-btn {
+  align-self: center;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: var(--fs-13);
+}
+
+.admin-report-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-report-links button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.admin-metrics-error-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.admin-metrics-error-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-metrics-error-list code {
+  overflow-wrap: anywhere;
 }
 
 .admin-report {

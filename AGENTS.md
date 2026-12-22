@@ -96,7 +96,7 @@
 - 클라이언트 크기 제한(Firestore 규칙과 일치): `title`/`originalTitle` ≤ 500자, `url`/`thumbnail` ≤ 2,048자(`http(s)://`), `tags` ≤ 10개, `fullSummary` ≤ 15,000자, `userNote` ≤ 5,000자, `checkedItems` ≤ 100개.
 
 ### 4.3 Worker 보안·SSRF·프롬프트 인젝션 방어
-- `GET /health`와 `OPTIONS`를 제외한 모든 Worker 엔드포인트는 `ALLOWED_ORIGINS` 검증 + 유효한 Firebase Auth ID 토큰(`Authorization: Bearer <token>`, RS256 JWT) 검증을 통과해야 합니다.
+- `GET /health`, `OPTIONS`와 비로그인 공유 페이지용 `POST /telemetry/public`·`POST /share-reports`(Origin 검증과 IP 제한만 적용)를 제외한 모든 Worker 엔드포인트는 `ALLOWED_ORIGINS` 검증 + 유효한 Firebase Auth ID 토큰(`Authorization: Bearer <token>`, RS256 JWT) 검증을 통과해야 합니다.
 - 외부 URL 요청은 `validateTargetUrl` 및 `fetchWithSafeRedirects`(최대 5홉, 매 홉 호스트 재검증, 사설 IP·루프백·메타데이터·DNS 리바인딩 차단)를 우회하지 않습니다.
 - AI 프롬프트는 `systemInstruction`과 `<document>`(또는 `<archive>`/`<question>`) 경계 태그로 사용자 입력을 분리하며, `videoUrl`은 `YT_ID_REGEX`로 정규화해 임의 `fileUri` 주입을 차단합니다.
 - 클라이언트에서 외부 링크를 열 때는 반드시 `src/services/scraper.js`의 `sanitizeHttpUrl` / `openSafeUrl`을 사용합니다(`javascript:` URL 금지; 북마클릿 `href`는 `QuickToolsModal`처럼 DOM ref를 통해 설정).
@@ -129,6 +129,7 @@
 
 - **ESLint 규칙 (`eslint.config.js`)**: `@eslint/js` recommended, `eslint-plugin-react-hooks`(flat recommended), `eslint-plugin-react-refresh`가 적용됩니다. `no-unused-vars`는 `^[A-Z_]|^motion$` 패턴만 예외이므로 미사용 변수·임포트를 남기지 마세요.
 - **다국어(i18n) 동기화**: 지원 언어는 `en`, `ja`, `ko`, `zh`입니다(`src/i18n/translations.js`). UI 텍스트나 에러 메시지를 추가·변경할 때는 반드시 `en`, `ja`, `ko`, `zh` 4개 사전을 모두 업데이트하세요. 새 언어를 추가할 경우 `firestore.rules`의 `users/{userId}` `language` 허용 목록 및 Worker 프롬프트/자막 언어 처리도 함께 검토해야 합니다.
+- **오류 문구**: 화면에 `error.message`를 직접 보여주지 않고 `formatRequestErrorMessage`(`gemini.js`) 또는 `getRequestErrorKey`(`requestError.js`)로 번역된 문구를 씁니다. 관리자 화면은 예외입니다.
 - **스타일 및 반응형 UI**:
   - **디자인 가이드 우선 확인 (`DESIGN.md`)**: 로컬 워크스페이스 루트에 `DESIGN.md`(Git 추적 제외, `.worktreeinclude`로 워크트리 복사)가 존재하면, 신규 기능 구현이나 UI·레이아웃·스타일 변경 작업 전 반드시 먼저 읽고 정의된 디자인 토큰·타이포그래피·컴포넌트 규칙을 따릅니다.
   - Tailwind 등 유틸리티 프레임워크 없이 `src/index.css`와 CSS 변수로 스타일링합니다.

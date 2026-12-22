@@ -1562,7 +1562,7 @@ workerTest("AI reports: saved for admins only, handled, limited and wiped with t
   const mine = body.reports.find((item) => item.content === "bad answer");
   assert.equal(mine.note, "why");
   // 신고자를 알 수 있는 값은 내보내지 않습니다.
-  assert.deepEqual(Object.keys(mine).sort(), ["content", "createdAt", "id", "note", "reason", "surface"]);
+  assert.deepEqual(Object.keys(mine).sort(), ["content", "createdAt", "id", "note", "reason", "shareId", "surface"]);
   assert.equal(body.reports.find((item) => item.id !== mine.id).content.length, 4000);
 
   const handled = await h.request("boss", "DELETE", `/admin/ai-reports?id=${mine.id}`);
@@ -1577,6 +1577,61 @@ workerTest("AI reports: saved for admins only, handled, limited and wiped with t
 
   h.env.QUOTA_GUARD.record("metrics:global").db.exec("UPDATE ai_reports SET created_at = created_at - 91 * 86400000");
   assert.equal((await h.request("boss", "GET", "/admin/ai-reports")).body.total, 0);
+});
+
+workerTest("share reports: accepted without sign-in, checked against the shared document and limited", { ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  const shareId = "AbCdEfGhIjKlMnOpQrStUv";
+  h.sharedSpaces.set(shareId, "공유 제목");
+  const send = (body, ip = "198.51.100.1") =>
+    h.request("anyone", "POST", "/share-reports", body, { Authorization: "", "CF-Connecting-IP": ip });
+  const report = { shareId, reason: "illegal", note: " why ", title: "forged", content: "forged" };
+
+  assert.equal((await send(report)).status, 201);
+  for (const bad of [{ shareId: "x" }, { shareId: "../users/abcdefghijkl" }, { reason: "inaccurate" }]) {
+    assert.equal((await send({ ...report, ...bad })).status, 400);
+  }
+  assert.equal((await send({ ...report, shareId: "Z".repeat(22) })).status, 404);
+  assert.equal((await h.request("u1", "GET", "/share-reports")).status, 405);
+  assert.equal((await h.request("u1", "POST", "/share-reports", report, { Origin: "https://evil.example" })).status, 403);
+
+  const list = async () => (await h.request("boss", "GET", "/admin/ai-reports")).body;
+  const { total, reports } = await list();
+  assert.equal(total, 1);
+  const { surface, reason, note, content } = reports[0];
+  assert.deepEqual(
+    { surface, reason, note, content, shareId: reports[0].shareId },
+    { surface: "share", reason: "illegal", note: "why", content: "공유 제목", shareId }
+  );
+  assert.equal("uid_hash" in reports[0], false);
+
+  // 같은 IP는 분당 5건까지입니다.
+  const statuses = [];
+  for (let i = 0; i < 6; i += 1) statuses.push((await send(report, "198.51.100.2")).status);
+  assert.deepEqual(statuses, [201, 201, 201, 201, 201, 429]);
+  // 공간별 하루 한도를 넘으면 저장하지 않지만 신고자에게는 접수된 것으로 답합니다.
+  for (let i = 0; i < 20; i += 1) assert.equal((await send(report, `203.0.113.${i}`)).status, 201);
+  assert.equal((await list()).total, 20);
+
+  h.sharedSpaces.set(shareId, new Response("{}", { status: 500 }));
+  assert.equal((await send(report, "198.51.100.3")).status, 503);
+
+  assert.equal((await h.request("boss", "DELETE", `/admin/ai-reports?id=${reports[0].id}`)).body.total, 19);
+});
+
+workerTest("client errors: counted by type and location for admins", { ADMIN_EMAILS: "boss@example.com" }, async (h) => {
+  const events = [
+    { name: "client_error", subKey: "r-typeerror-index-1-2" },
+    { name: "client_error", subKey: "r-typeerror-index-1-2" },
+    { name: "client_error", subKey: "e-error-index-3-4" },
+  ];
+  assert.equal((await h.request("u1", "POST", "/telemetry/events", { events })).status, 202);
+  const { body } = await h.request("boss", "GET", "/admin/metrics?days=7");
+  assert.deepEqual(body.clientErrors, [
+    { subKey: "r-typeerror-index-1-2", count: 2 },
+    { subKey: "e-error-index-3-4", count: 1 },
+  ]);
+  // 오류는 이용한 것이 아니므로 재방문 집계에 넣지 않습니다.
+  assert.deepEqual(h.env.QUOTA_GUARD.rows("metrics:global", "SELECT * FROM metric_user_cohort"), []);
 });
 
 // ---------- 앱 최소 버전

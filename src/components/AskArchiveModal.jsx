@@ -8,8 +8,7 @@ import { CreditNotice, CreditPill } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import {
   askMyScraps,
-  isAiQuotaError,
-  formatAiQuotaErrorMessage,
+  formatRequestErrorMessage,
 } from "../services/gemini";
 import { useTranslation } from "../i18n/useTranslation";
 import { hasMarkdownTable } from "../utils/markdown";
@@ -172,9 +171,7 @@ const AskArchiveModal = ({
         ]);
       } catch (err) {
         syncAiQuotaAfterError(err);
-        const errorText = isAiQuotaError(err)
-          ? formatAiQuotaErrorMessage(err, preferredLanguage)
-          : err.message || t("ask.queryFailed");
+        const errorText = formatRequestErrorMessage(err, preferredLanguage, "ask.queryFailed");
         setMessages((prev) => [
           ...prev,
           {
@@ -187,7 +184,7 @@ const AskArchiveModal = ({
         setLoading(false);
       }
     },
-    [loading, scraps, preferredLanguage, scrapMap, effectiveScopeId, spaceMap, t, updateAiQuota, syncAiQuotaAfterError]
+    [loading, scraps, preferredLanguage, scrapMap, effectiveScopeId, spaceMap, updateAiQuota, syncAiQuotaAfterError]
   );
 
   const handleFormSubmit = (e) => {

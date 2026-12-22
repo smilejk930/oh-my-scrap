@@ -16,8 +16,7 @@ import {
 } from "../services/scraper";
 import {
   ingestScrap,
-  isAiQuotaError,
-  formatAiQuotaErrorMessage,
+  formatRequestErrorMessage,
 } from "../services/gemini";
 import {
   extractImageFileFromClipboardData,
@@ -255,11 +254,30 @@ const AddScrapDialog = ({
     }
   };
 
-  const formatIngestError = (error) => {
+  const reportIngestFailure = (scrapId, error) => {
+    console.error(error);
     syncAiQuotaAfterError(error);
-    return isAiQuotaError(error)
-      ? formatAiQuotaErrorMessage(error, preferredLanguage)
-      : error?.message || t("detail.analyzeError");
+    const message = formatRequestErrorMessage(error, preferredLanguage);
+    void updateScrap(scrapId, { status: "failed", errorMessage: message.slice(0, 500) }).catch(() => {});
+    toast.error(message);
+  };
+
+  /** 오프라인에서 저장한 스크랩은 창을 먼저 닫고, 서버에 저장되면 분석을 접수합니다. */
+  const ingestAfterSync = async ({ id, synced }, requestIngest) => {
+    toast.info(t("dialog.toastSavedOffline"));
+    onClose();
+    try {
+      await synced;
+    } catch (error) {
+      console.error(error);
+      toast.error(t("dialog.saveRejected"));
+      return;
+    }
+    try {
+      await requestIngest();
+    } catch (error) {
+      reportIngestFailure(id, error);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -298,8 +316,8 @@ const AddScrapDialog = ({
       const created = await createScrap(pendingDoc);
       createdId = created.id;
 
-      await ingestScrap({
-        scrapId: createdId,
+      const requestIngest = () => ingestScrap({
+        scrapId: created.id,
         sourceType: "url",
         url: targetUrl,
         shareContext: effectiveShareMeta,
@@ -311,22 +329,23 @@ const AddScrapDialog = ({
         mode: "create",
       });
 
+      if (!created.isSynced) {
+        void ingestAfterSync(created, requestIngest);
+        return;
+      }
+      await requestIngest();
+
       toast.success(useAi ? t("dialog.toastQueuedAi") : t("dialog.toastQueuedBasic"));
       onClose();
     } catch (error) {
-      console.error(error);
-      const message = formatIngestError(error);
       if (createdId) {
-        await updateScrap(createdId, {
-          status: "failed",
-          errorMessage: String(message).slice(0, 500),
-        }).catch(() => {});
-        toast.error(message);
+        reportIngestFailure(createdId, error);
         onClose();
         return;
       }
+      console.error(error);
       if (isMountedRef.current) {
-        setErrorMsg(message);
+        setErrorMsg(formatRequestErrorMessage(error, preferredLanguage, "dialog.saveRejected"));
         setLoading(false);
       }
     }
@@ -400,8 +419,8 @@ const AddScrapDialog = ({
       const created = await createScrap(pendingDoc);
       createdId = created.id;
 
-      await ingestScrap({
-        scrapId: createdId,
+      const requestIngest = () => ingestScrap({
+        scrapId: created.id,
         sourceType: "image",
         url: safeSourceUrl,
         titleHint: cleanTitleInput,
@@ -414,22 +433,23 @@ const AddScrapDialog = ({
         mode: "create",
       });
 
+      if (!created.isSynced) {
+        void ingestAfterSync(created, requestIngest);
+        return;
+      }
+      await requestIngest();
+
       toast.success(t("dialog.toastQueuedAi"));
       onClose();
     } catch (error) {
-      console.error(error);
-      const message = formatIngestError(error);
       if (createdId) {
-        await updateScrap(createdId, {
-          status: "failed",
-          errorMessage: String(message).slice(0, 500),
-        }).catch(() => {});
-        toast.error(message);
+        reportIngestFailure(createdId, error);
         onClose();
         return;
       }
+      console.error(error);
       if (isMountedRef.current) {
-        setErrorMsg(message);
+        setErrorMsg(formatRequestErrorMessage(error, preferredLanguage, "dialog.saveRejected"));
         setLoading(false);
       }
     }

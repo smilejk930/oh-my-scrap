@@ -309,6 +309,8 @@ export const createHarness = (envOverrides = {}) => {
   const harness = {
     env,
     docs: new Map(),
+    /** shareId => 공유 공간 제목 또는 Response */
+    sharedSpaces: new Map(),
     /** uid => ID 토큰에 덧씌울 클레임 */
     claims: () => ({}),
     /** uid => users 문서의 termsVersion. null이면 문서 없음, Response면 그대로 반환 */
@@ -336,6 +338,12 @@ export const createHarness = (envOverrides = {}) => {
       if (version instanceof Response) return version;
       if (version === null) return json({ error: { message: "not found" } }, 404);
       return json({ fields: version ? { termsVersion: { stringValue: version } } : {} });
+    }
+    if (url.pathname.includes("/documents/sharedSpaces/")) {
+      const title = harness.sharedSpaces.get(url.pathname.split("/").pop());
+      if (title instanceof Response) return title;
+      if (title === undefined) return json({ error: { message: "not found" } }, 404);
+      return json({ fields: { title: { stringValue: title } } });
     }
     const scrapId = url.pathname.split("/").pop();
     const doc = harness.docs.get(scrapId);

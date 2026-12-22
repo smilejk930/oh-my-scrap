@@ -45,6 +45,7 @@ export const ALLOWED_CLIENT_METRIC_EVENTS = new Set([
   "share_revoked",
   "public_share_cloned",
   "signup_completed",
+  "client_error",
 ]);
 
 export const ALLOWED_PUBLIC_METRIC_EVENTS = new Set(["public_share_viewed"]);
@@ -510,7 +511,7 @@ export const dispatchMetricEvents = (
 };
 
 export const isCohortEligibleEvent = (eventName, outcome = "ok") =>
-  eventName !== "quota_exceeded" && outcome !== "error" && outcome !== "blocked";
+  eventName !== "quota_exceeded" && eventName !== "client_error" && outcome !== "error" && outcome !== "blocked";
 
 export const isCoreValueEvent = (eventName, outcome = "ok") => {
   if (!isCohortEligibleEvent(eventName, outcome)) return false;
@@ -1346,6 +1347,13 @@ const queryAppCheck = (sql, win) => {
   );
 };
 
+/** 앱 화면 오류의 종류·코드 위치별 횟수를 많은 순서로 반환합니다. */
+const queryClientErrors = (sql, win) =>
+  Object.entries(countBySubKey(sql, win, "client_error", []))
+    .map(([subKey, count]) => ({ subKey, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 20);
+
 const queryAccountDeletions = (sql, win) => {
   return {
     total: countBySubKey(sql, win, ACCOUNT_DELETION_EVENTS.total, [""])[""],
@@ -1879,6 +1887,7 @@ export const buildMetricsSummary = ({
     proInterest: queryProInterest(sql, win),
     accountDeletions: queryAccountDeletions(sql, win),
     appCheck: queryAppCheck(sql, win),
+    clientErrors: queryClientErrors(sql, win),
     aiUsage: queryAiUsage(sql, win),
     dailySeries,
     cohorts,

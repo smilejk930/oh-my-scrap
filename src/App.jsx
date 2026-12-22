@@ -483,18 +483,6 @@ const MainApp = () => {
     }
   }, []);
 
-  const handleScrollToTop = useCallback(() => {
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const behavior = prefersReducedMotion ? "auto" : "smooth";
-
-    window.scrollTo({ top: 0, behavior });
-    if (mainContentRef.current && mainContentRef.current.scrollTop > 0) {
-      mainContentRef.current.scrollTo({ top: 0, behavior });
-    }
-  }, []);
-
   // 페이지가 바뀌면 이전 페이지의 스크롤 위치를 물려받지 않게 합니다.
   useScrollTopOnChange(
     (requiredUpdateUrl && "update") ||
@@ -729,7 +717,6 @@ const MainApp = () => {
             onOpenTools={() => setIsToolsOpen(true)}
             onOpenProfile={() => setIsProfileOpen(true)}
             onOpenPrivacy={() => setLegalModalDoc("privacy")}
-            onScrollToTop={handleScrollToTop}
             onOpenGuide={() => setIsGuideOpen(true)}
             tour={tour}
           />

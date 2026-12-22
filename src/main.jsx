@@ -16,6 +16,8 @@ import "@fontsource/jetbrains-mono/latin-500.css";
 import "@fontsource-variable/noto-serif-kr";
 import "./index.css";
 import App from "./App.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import { watchUnhandledErrors } from "./services/errorReport";
 import { isNativePlatform } from "./utils/externalLink";
 
 // PWA 설치 및 모바일 Share Target 지원을 위한 Service Worker 등록 (네이티브 WebView 제외)
@@ -31,8 +33,12 @@ if (isNativePlatform()) {
   });
 }
 
+watchUnhandledErrors();
+
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );

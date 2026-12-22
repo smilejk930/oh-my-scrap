@@ -11,9 +11,12 @@ import {
   FileText,
   Sparkles,
   StickyNote,
+  Flag,
 } from "lucide-react";
+import { AnimatePresence } from "framer-motion";
 import { getSharedSpace } from "../services/sharedSpaces";
 import { openSafeUrl } from "../services/scraper";
+import { SHARE_REPORT_REASONS, sendShareReport } from "../services/aiReports";
 import { trackPublicShareView } from "../services/telemetry";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
@@ -21,6 +24,7 @@ import { getSpaceColorTheme } from "../utils/spaceMeta";
 import SpaceIcon from "./SpaceIcon";
 import SpaceArtifactView from "./SpaceArtifactView";
 import MarkdownContent from "./MarkdownContent";
+import ReportDialog from "./ReportDialog";
 
 const CONTENT_TYPE_LABEL_KEYS = {
   recipe: "summary.typeRecipe",
@@ -106,6 +110,8 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
   const [selectedArtifactIdx, setSelectedArtifactIdx] = useState(0);
   const [localChecked, setLocalChecked] = useState({});
   const [jumpedItemId, setJumpedItemId] = useState(null);
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [reportedShareId, setReportedShareId] = useState(null);
   const jumpOriginRef = useRef(null);
   const trackedViewsRef = useRef(new Set());
 
@@ -469,9 +475,35 @@ const PublicSpacePage = ({ shareId, user, onRequestClone, onGoHome }) => {
                 </div>
               )}
             </section>
+
+            <button
+              type="button"
+              className="ai-report-link public-space-report-btn"
+              disabled={reportedShareId === shareId}
+              onClick={() => setIsReportOpen(true)}
+            >
+              <Flag size={13} aria-hidden="true" />
+              <span>{t(reportedShareId === shareId ? "report.sentBtn" : "report.shareBtn")}</span>
+            </button>
           </div>
         )}
       </main>
+
+      <AnimatePresence>
+        {isReportOpen && sharedSpace && (
+          <ReportDialog
+            title={t("report.shareTitle")}
+            reasons={SHARE_REPORT_REASONS}
+            privacyNote={t("report.sharePrivacyNote")}
+            onSubmit={(report) => sendShareReport({ shareId, ...report })}
+            onClose={() => setIsReportOpen(false)}
+            onSent={() => {
+              setReportedShareId(shareId);
+              setIsReportOpen(false);
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       {sharedSpace && (
         <div className="public-space-bottom-cta">

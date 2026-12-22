@@ -4,8 +4,7 @@ import { Loader2, X, Globe, ChevronDown, AlertCircle } from "lucide-react";
 import { extractYoutubeVideoId, sanitizeHttpUrl } from "../services/scraper";
 import {
   ingestScrap,
-  isAiQuotaError,
-  formatAiQuotaErrorMessage,
+  formatRequestErrorMessage,
 } from "../services/gemini";
 import {
   extractImageFileFromClipboardData,
@@ -125,12 +124,10 @@ const ReAnalyzeDialog = ({ scrap, onClose, onSuccess }) => {
     } catch (error) {
       console.error(error);
       syncAiQuotaAfterError(error);
-      const message = isAiQuotaError(error)
-        ? formatAiQuotaErrorMessage(error, localLang)
-        : error?.message || t("detail.analyzeError");
-      await updateScrap(scrap.id, {
+      const message = formatRequestErrorMessage(error, localLang);
+      void updateScrap(scrap.id, {
         status: "failed",
-        errorMessage: String(message).slice(0, 500),
+        errorMessage: message.slice(0, 500),
       }).catch(() => {});
       setErrorMsg(message);
       setAnalyzing(false);

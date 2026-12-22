@@ -1,7 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { db } from "../firebase/firebase";
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -10,6 +9,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -17,6 +17,7 @@ import {
 import { useAuth } from "./AuthContext";
 import { useScraps } from "./ScrapContext";
 import { isLeavingSession } from "../services/localUserData";
+import { confirmOrQueue } from "../services/pendingWrite";
 import { trackEvent } from "../services/telemetry";
 import { deleteArtifactsForSpace } from "../services/spaceArtifacts";
 import {
@@ -192,18 +193,21 @@ export const SpaceProvider = ({ children }) => {
           ? Math.max(0, Number(sortOrder))
           : spaces.reduce((max, s) => Math.max(max, Number(s?.sortOrder) || 0), 0) + 1;
 
-      const docRef = await addDoc(collection(db, "spaces"), {
-        userId: uid,
-        name: cleanName,
-        description: cleanDescription,
-        icon: safeIcon,
-        color: safeColor,
-        autoClassify: Boolean(autoClassify),
-        shareId: null,
-        sortOrder: Math.min(1000000, computedSortOrder),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const docRef = doc(collection(db, "spaces"));
+      await confirmOrQueue(
+        setDoc(docRef, {
+          userId: uid,
+          name: cleanName,
+          description: cleanDescription,
+          icon: safeIcon,
+          color: safeColor,
+          autoClassify: Boolean(autoClassify),
+          shareId: null,
+          sortOrder: Math.min(1000000, computedSortOrder),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
 
       trackEvent("space_created", { subKey: safeIcon });
       return { id: docRef.id };
@@ -247,10 +251,12 @@ export const SpaceProvider = ({ children }) => {
 
       if (Object.keys(updates).length === 0) return;
 
-      await updateDoc(doc(db, "spaces", spaceId), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
+      await confirmOrQueue(
+        updateDoc(doc(db, "spaces", spaceId), {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        })
+      );
     },
     [uid]
   );

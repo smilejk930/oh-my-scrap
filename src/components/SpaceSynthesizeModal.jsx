@@ -19,8 +19,7 @@ import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 import { useTranslation } from "../i18n/useTranslation";
 import {
   synthesizeSpace,
-  isAiQuotaError,
-  formatAiQuotaErrorMessage,
+  formatRequestErrorMessage,
 } from "../services/gemini";
 import {
   MAX_ARTIFACTS_PER_SPACE,
@@ -35,6 +34,7 @@ import {
 import { trackEvent } from "../services/telemetry";
 import { getSpaceColorTheme } from "../utils/spaceMeta";
 import SpaceIcon from "./SpaceIcon";
+import { getRequestErrorKey } from "../utils/requestError";
 import SpaceArtifactView from "./SpaceArtifactView";
 import ScrapDetailOverlay from "./ScrapDetailOverlay";
 
@@ -259,9 +259,7 @@ const SpaceSynthesizeModal = ({
         return;
       }
       syncAiQuotaAfterError(err);
-      const message = isAiQuotaError(err)
-        ? formatAiQuotaErrorMessage(err, preferredLanguage)
-        : err?.message || t("synthesize.failed");
+      const message = formatRequestErrorMessage(err, preferredLanguage, "synthesize.failed");
       setErrorMsg(message);
     } finally {
       if (generateAbortRef.current === controller) {
@@ -301,7 +299,7 @@ const SpaceSynthesizeModal = ({
       if (err?.code === "ARTIFACT_LIMIT_REACHED") {
         toast.error(t("synthesize.savedLimitReached", { max: MAX_ARTIFACTS_PER_SPACE }));
       } else {
-        toast.error(err?.message || t("synthesize.failed"));
+        toast.error(t(getRequestErrorKey(err, "synthesize.failed")));
       }
     } finally {
       setSaving(false);
@@ -322,7 +320,7 @@ const SpaceSynthesizeModal = ({
       }
     } catch (err) {
       console.error("Failed to delete artifact:", err);
-      toast.error(err?.message || t("synthesize.failed"));
+      toast.error(t(getRequestErrorKey(err, "synthesize.failed")));
     } finally {
       setDeletingId(null);
     }

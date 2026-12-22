@@ -49,7 +49,6 @@ import {
   Wand2,
   FileText,
   Share2,
-  ArrowUp,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { subDays, startOfDay } from "date-fns";
@@ -99,7 +98,6 @@ const ScrapList = ({
   onOpenGuide,
   onOpenProfile,
   onOpenPrivacy,
-  onScrollToTop,
   tour = null,
 }) => {
   // 앱 튜토리얼 중에는 사용자의 상태를 바꾸지 않고, 단계에 맞는 화면과 예시만 덧씌웁니다.
@@ -988,7 +986,7 @@ const ScrapList = ({
     [setActiveSpaceFilter]
   );
 
-  const handleDrawerOpenAskAi = useCallback(() => {
+  const handleOpenAskAi = useCallback(() => {
     setIsMobileDrawerOpen(false);
     setAskInitialQuestion("");
     setIsAskOpen(true);
@@ -1692,7 +1690,7 @@ const ScrapList = ({
         onEditSpace={handleDrawerEditSpace}
         onOpenAutoOrganize={handleDrawerAutoOrganize}
         onOpenSearch={handleDrawerOpenSearch}
-        onOpenAskAi={handleDrawerOpenAskAi}
+        onOpenAskAi={handleOpenAskAi}
         onOpenTools={handleDrawerOpenTools}
         viewMode={viewMode}
         setViewMode={setViewMode}
@@ -1839,13 +1837,12 @@ const ScrapList = ({
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}
-            onClick={() => onScrollToTop?.()}
-            className="mobile-scroll-top-btn"
-            title={t("nav.scrollToTopTitle")}
-            aria-label={t("nav.scrollToTopTitle")}
+            onClick={handleOpenAskAi}
+            className="mobile-ask-btn"
+            title={t("list.askAiTitle")}
           >
-            <ArrowUp size={15} />
-            <span>{t("nav.scrollToTop")}</span>
+            <Sparkles size={15} aria-hidden="true" />
+            <span>{t("list.askAi")}</span>
           </motion.button>
 
           {onAddClick && (

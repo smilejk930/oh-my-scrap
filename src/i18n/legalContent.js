@@ -1,6 +1,6 @@
 import { normalizeLanguage } from "./translations.js";
 
-export const LEGAL_EFFECTIVE_DATE = "2026-12-21";
+export const LEGAL_EFFECTIVE_DATE = "2026-12-23";
 
 const LEGAL_DOCUMENTS = {
   en: {
@@ -42,6 +42,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. Prohibited Conduct",
           paragraphs: [
             "You may not use automated scripts to abuse AI quotas, circumvent rate limits or authentication checks, probe internal infrastructure, or attempt unauthorized access to another user's archive.",
+            "You may not use shared spaces to distribute illegal content, sexual exploitation, hate or threats, scams or malware, or content that violates another person's copyright or privacy. Anyone can report a shared space from its page. If we confirm a violation, we may stop sharing that space.",
             "If we confirm abuse, we may restrict or delete the account after telling you the reason by email or in the app. If we must act quickly to prevent harm to the service or other users, we may restrict the account first and then tell you. If you disagree, you can appeal through the contact below, and we will review it and tell you the result.",
           ],
         },
@@ -100,9 +101,10 @@ const LEGAL_DOCUMENTS = {
             "Agreement Record: The version of the Terms and Privacy Policy you agreed to, when you agreed, and your confirmation that you are 18 or older. We do not collect your date of birth.",
             "Archive Data: URLs you save, extracted titles/thumbnails, reduced-size images of screenshots you add, AI summaries, tags, personal notes, pin/read states, recipe checklist progress, Spaces, and saved AI Insights.",
             "AI Conversations: Your questions to AI about individual scraps, the answers, and when they were created.",
-            "Usage Data: We record the use of features such as opening the app, saving, searching, AI features, and sharing. Per-user records contain the date, feature, plan, and number of uses, and are stored under a value converted (hashed) from your UID. They do not include your search terms, saved content, or URLs.",
+            "Usage Data: We record the use of features such as opening the app, saving, searching, AI features, and sharing. Per-user records contain the date, feature, plan, and number of uses, and are stored under a value converted (hashed) from your UID. They do not include your search terms, saved content, or URLs. If a screen in the app fails, we record only the type of error and its location in our code, not the error text.",
             "Pro Launch Notice: If you ask to be notified when Pro launches, we keep the time of your request with your email address in the user list and use it only to send one launch email. We delete the request when you cancel it, delete your account, or after the email has been sent.",
             "AI Result Reports: When you report an AI result, we collect the reported result, the reason, and any note you add. We use them to review the problem and improve AI features. They are stored under a value converted (hashed) from your UID and deleted when the review is finished, when you delete your account, or after 90 days at the latest.",
+            "Shared Space Reports: When someone reports a shared space, we collect its address and title, the reason, and any note. We use them to review the problem and do not store who sent the report. They are deleted when the review is finished, or after 90 days at the latest.",
             "Request Records for Abuse Prevention: To limit excessive requests, we record request times for each user and for each value converted (hashed) from an IP address. The IP-based records also apply to people who view a public share page without signing in.",
             "Access Logs: When you connect to the app or our server, the systems of our hosting providers, Google (Firebase Hosting) and Cloudflare, record information such as your IP address, the address requested, the time, and browser information. This also applies to visitors who are not signed in.",
             "How We Use It: Account information is used for sign-in, identity checks, user support, and plan management; profile and preferences for display and settings; the agreement record to confirm your agreement; and archive data for saving, searching, sharing, and the AI features you request. Usage data is used to understand usage and improve the service. Request records and access logs are used to prevent abuse, maintain security, and investigate errors.",
@@ -257,6 +259,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. 금지 행위",
           paragraphs: [
             "자동화 스크립트를 통한 AI 쿼터 남용, 속도 제한 또는 인증·보안 경계 우회, 비정상적인 프록시 호출, 타인의 데이터에 대한 무단 접근 시도는 금지됩니다.",
+            "불법 콘텐츠, 성착취물, 혐오·협박, 사기·악성코드, 타인의 저작권이나 개인정보를 침해하는 내용을 공유 공간으로 퍼뜨리는 행위는 금지됩니다. 공유 페이지에서 누구나 신고할 수 있으며, 위반이 확인되면 해당 공간의 공유를 중단할 수 있습니다.",
             "부정 이용이 확인되면 사유를 이메일이나 앱으로 알리고 이용을 제한하거나 계정을 삭제할 수 있습니다. 서비스나 다른 이용자의 피해를 급히 막아야 할 때는 먼저 이용을 제한한 뒤 알립니다. 조치에 동의하지 않으면 아래 문의처로 이의를 제기할 수 있으며, 확인 후 결과를 알려 드립니다.",
           ],
         },
@@ -315,9 +318,10 @@ const LEGAL_DOCUMENTS = {
             "동의 기록: 동의한 이용약관·개인정보처리방침의 버전, 동의한 시각, 만 18세 이상이라는 확인 여부. 생년월일은 수집하지 않습니다.",
             "보관함 데이터: 저장한 URL, 추출된 제목·썸네일, 직접 추가한 스크린샷의 축소 이미지, AI 요약 내용, 태그, 개인 메모, 핀/읽음 상태, 레시피 체크리스트 기록, 공간 및 저장한 AI 인사이트.",
             "AI 대화: 개별 스크랩에 대해 AI에게 한 질문과 답변, 작성 시각.",
-            "이용 기록: 앱 열기, 저장, 검색, AI 기능, 공유 등 기능을 이용한 기록을 남깁니다. 사용자별 기록에는 날짜, 이용한 기능, 플랜, 이용 횟수가 포함되며, UID를 변환(해시)한 값으로 구분해 보관합니다. 검색어, 저장한 내용, URL은 포함하지 않습니다.",
+            "이용 기록: 앱 열기, 저장, 검색, AI 기능, 공유 등 기능을 이용한 기록을 남깁니다. 사용자별 기록에는 날짜, 이용한 기능, 플랜, 이용 횟수가 포함되며, UID를 변환(해시)한 값으로 구분해 보관합니다. 검색어, 저장한 내용, URL은 포함하지 않습니다. 앱 화면에서 오류가 나면 오류 종류와 코드 위치만 함께 기록하며, 오류 문구는 수집하지 않습니다.",
             "Pro 출시 알림: 출시 알림을 신청하면 신청 시각을 이메일 주소와 함께 사용자 목록에 보관하고, 출시 안내 이메일을 한 번 보내는 데에만 이용합니다. 신청을 취소하거나 계정을 삭제하면, 또는 안내를 보낸 뒤에 신청 기록을 삭제합니다.",
             "AI 결과 신고: AI 결과를 신고하면 신고한 결과, 사유, 직접 작성한 내용을 수집해 문제 확인과 AI 기능 개선에 이용합니다. UID를 변환(해시)한 값으로 구분해 보관하며, 확인을 마치거나 계정을 삭제하면 삭제하고 늦어도 90일 뒤에는 삭제합니다.",
+            "공유 공간 신고: 공유 공간을 신고하면 공간 주소와 제목, 사유, 직접 작성한 내용을 수집해 문제 확인에 이용합니다. 신고한 사람의 정보는 저장하지 않으며, 확인을 마치면 삭제하고 늦어도 90일 뒤에는 삭제합니다.",
             "남용 방지를 위한 요청 기록: 과도한 요청을 제한하기 위해 사용자별, 그리고 IP 주소를 변환(해시)한 값별로 요청 시각을 기록합니다. IP 기반 기록은 로그인하지 않고 공개 공유 페이지를 보는 사람에게도 적용됩니다.",
             "접속 기록: 앱과 서버에 접속하면 호스팅 회사인 Google(Firebase Hosting)과 Cloudflare의 시스템에 IP 주소, 요청한 주소, 접속 시각, 브라우저 정보 등이 기록됩니다. 로그인하지 않은 방문자에게도 적용됩니다.",
             "이용 목적: 계정 정보는 로그인, 본인 확인, 이용자 지원과 플랜 관리에, 프로필과 설정은 화면 표시와 기능 설정에, 동의 기록은 동의 사실 확인에, 보관함 데이터는 저장·검색·공유와 요청한 AI 기능 제공에 이용합니다. 이용 기록은 이용 현황 파악과 서비스 개선에, 요청 기록과 접속 기록은 남용 방지, 보안과 오류 확인에 이용합니다.",
@@ -472,6 +476,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. 禁止事項",
           paragraphs: [
             "自動化スクリプトによる AI クォータの悪用、レート制限や認証チェックの回避、内部システムの探索、他のユーザーのデータへの不正アクセスの試みは禁止します。",
+            "違法な内容、性的搾取、憎悪・脅迫、詐欺・マルウェア、他人の著作権やプライバシーを侵害する内容を共有スペースで広めることは禁止します。共有ページから誰でも報告でき、違反が確認された場合はそのスペースの共有を停止することがあります。",
             "不正利用が確認された場合は、理由をメールまたはアプリでお知らせしたうえで、利用を制限するかアカウントを削除することがあります。サービスや他のユーザーへの被害を急いで防ぐ必要がある場合は、先に利用を制限してからお知らせします。措置に同意できない場合は下記の窓口に異議を申し立てることができ、確認後に結果をお知らせします。",
           ],
         },
@@ -530,9 +535,10 @@ const LEGAL_DOCUMENTS = {
             "同意の記録：同意した利用規約・プライバシーポリシーのバージョン、同意日時、18歳以上であることの確認。生年月日は収集しません。",
             "アーカイブデータ: 保存した URL、タイトル・サムネイル、追加したスクリーンショットの縮小画像、AI 要約、タグ、個人メモ、ピン留め・既読状態、レシピチェックリスト、スペース、保存した AI インサイト。",
             "AI との会話: 個々のスクラップについて AI にした質問と回答、作成日時。",
-            "利用記録: アプリの起動、保存、検索、AI 機能、共有などの機能の利用を記録します。ユーザーごとの記録には日付、利用した機能、プラン、利用回数が含まれ、UID を変換（ハッシュ化）した値で区別して保管します。検索語、保存した内容、URL は含みません。",
+            "利用記録: アプリの起動、保存、検索、AI 機能、共有などの機能の利用を記録します。ユーザーごとの記録には日付、利用した機能、プラン、利用回数が含まれ、UID を変換（ハッシュ化）した値で区別して保管します。検索語、保存した内容、URL は含みません。アプリの画面でエラーが起きた場合は、エラーの種類とコードの位置だけを記録し、エラー本文は収集しません。",
             "Pro 提供開始のお知らせ: お知らせを申請すると、申請時刻をメールアドレスとともにユーザー一覧に保管し、提供開始のメールを1回送る目的にのみ利用します。申請を取り消したとき、アカウントを削除したとき、またはメールの送信後に申請記録を削除します。",
             "AI 結果の報告: AI の結果を報告すると、報告された結果、理由、入力した内容を収集し、問題の確認と AI 機能の改善に利用します。UID を変換（ハッシュ化）した値で区別して保管し、確認が終わったとき、アカウントを削除したとき、または遅くとも 90 日後に削除します。",
+            "共有スペースの報告：共有スペースを報告すると、スペースのアドレスとタイトル、理由、入力した内容を収集し、問題の確認に利用します。報告した人の情報は保存せず、確認が終わったとき、または遅くとも 90 日後に削除します。",
             "不正利用防止のためのリクエスト記録: 過剰なリクエストを制限するため、ユーザーごと、および IP アドレスを変換（ハッシュ化）した値ごとにリクエスト時刻を記録します。IP ベースの記録は、ログインせずに公開共有ページを閲覧する人にも適用されます。",
             "アクセス記録: アプリやサーバーに接続すると、ホスティング会社である Google（Firebase Hosting）と Cloudflare のシステムに、IP アドレス、リクエスト先のアドレス、接続日時、ブラウザ情報などが記録されます。ログインしていない訪問者にも適用されます。",
             "利用目的: アカウント情報はログイン、本人確認、ユーザーサポート、プラン管理に、プロフィールと設定は画面表示と機能の設定に、同意の記録は同意の事実の確認に、アーカイブデータは保存・検索・共有とご要望の AI 機能の提供に利用します。利用記録は利用状況の把握とサービス改善に、リクエスト記録とアクセス記録は不正利用の防止、セキュリティ、エラーの確認に利用します。",
@@ -687,6 +693,7 @@ const LEGAL_DOCUMENTS = {
           heading: "5. 禁止行为",
           paragraphs: [
             "禁止使用自动化脚本刷取 AI 配额、绕过速率限制或身份验证、探测后台基础设施或未经授权访问他人数据。",
+            "禁止通过共享空间传播违法内容、性剥削内容、仇恨或威胁、诈骗或恶意软件，以及侵犯他人版权或隐私的内容。任何人都可以在共享页面进行举报；如确认违规，我们可能停止共享该空间。",
             "如确认存在滥用行为，我们会通过邮件或应用告知原因，并可能限制使用或删除账号。如需紧急防止服务或其他用户受到损害，我们可能先限制使用，再行通知。如对处理有异议，您可以通过下方联系方式提出申诉，我们会在核实后告知结果。",
           ],
         },
@@ -745,9 +752,10 @@ const LEGAL_DOCUMENTS = {
             "同意记录：您同意的服务条款和隐私政策版本、同意时间，以及已年满 18 周岁的确认。我们不收集出生日期。",
             "收藏数据：您保存的 URL、抓取的标题与缩略图、您添加的截图的缩小图像、AI 摘要、标签、个人笔记、置顶/已读状态、食谱清单勾选状态、空间以及保存的 AI 洞察。",
             "AI 对话：您就单条收藏向 AI 提出的问题、回答及创建时间。",
-            "使用记录：我们会记录打开应用、保存、搜索、AI 功能、分享等功能的使用情况。按用户保存的记录包含日期、所用功能、方案和使用次数，并以 UID 转换（哈希）后的值加以区分。其中不包含搜索词、收藏内容或 URL。",
+            "使用记录：我们会记录打开应用、保存、搜索、AI 功能、分享等功能的使用情况。按用户保存的记录包含日期、所用功能、方案和使用次数，并以 UID 转换（哈希）后的值加以区分。其中不包含搜索词、收藏内容或 URL。应用界面出错时，我们只记录错误类型和代码位置，不收集错误文本。",
             "Pro 推出通知：您申请推出通知后，我们会将申请时间与您的邮箱地址一同保存在用户列表中，仅用于发送一封推出通知邮件。您取消申请、删除账号，或邮件发送完成后，我们会删除该申请记录。",
             "AI 结果举报：您举报 AI 结果时，我们会收集被举报的结果、原因和您填写的内容，用于核查问题和改进 AI 功能。这些信息以 UID 转换（哈希）后的值加以区分，并在核查完成或您删除账号时删除，最迟在 90 天后删除。",
+            "共享空间举报：举报共享空间时，我们会收集空间的地址和标题、原因以及填写的内容，用于核查问题。我们不保存举报人的信息，并在核查完成时删除，最迟在 90 天后删除。",
             "用于防止滥用的请求记录：为限制过量请求，我们会按用户以及按 IP 地址转换（哈希）后的值记录请求时间。基于 IP 的记录也适用于未登录而查看公开分享页面的人。",
             "访问日志：当您连接应用或服务器时，托管服务商 Google（Firebase Hosting）和 Cloudflare 的系统会记录 IP 地址、请求的地址、访问时间和浏览器信息等。未登录的访问者也同样适用。",
             "使用目的：账号信息用于登录、身份验证、用户支持和方案管理；个人资料与偏好用于界面显示和功能设置；同意记录用于确认您已同意；收藏数据用于保存、搜索、分享以及提供您请求的 AI 功能。使用记录用于了解使用情况和改进服务；请求记录和访问日志用于防止滥用、保障安全和排查错误。",

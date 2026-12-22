@@ -5,6 +5,7 @@ import { useSpaces } from "../context/SpaceContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { useTranslation } from "../i18n/useTranslation";
 import SpaceIcon from "./SpaceIcon";
+import { getRequestErrorKey } from "../utils/requestError";
 import {
   MAX_SPACES,
   SPACE_COLOR_KEYS,
@@ -80,7 +81,7 @@ const SpaceModal = ({ space = null, onClose, onSaved }) => {
       if (error?.code === "SPACE_LIMIT_REACHED") {
         setErrorMsg(t("space.limitReached", { max: MAX_SPACES }));
       } else {
-        setErrorMsg(error?.message || t("space.saveError"));
+        setErrorMsg(t(getRequestErrorKey(error, "space.saveError")));
       }
     } finally {
       setSaving(false);

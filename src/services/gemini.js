@@ -2,6 +2,7 @@ import { getProxyBaseUrl, getAuthHeaders, fetchWithTimeout } from "./scraper";
 import { normalizeLanguage, translate } from "../i18n/translations";
 import { selectAdaptiveAskContext } from "../utils/ragRetriever";
 import { requestAccountCleanup } from "./accountDeletion";
+import { getRequestErrorKey } from "../utils/requestError";
 
 const ANALYZE_TIMEOUT_MS = 80000;
 const IMAGE_ANALYZE_TIMEOUT_MS = 85000;
@@ -84,6 +85,12 @@ export const formatAiQuotaErrorMessage = (error, language = "en") => {
       return error.message || translate(normalizedLang, "detail.analyzeError");
   }
 };
+
+/** 저장·AI 요청 오류를 화면에 보여줄 번역된 문구로 바꿉니다. 원문은 호출한 곳에서 콘솔에 남깁니다. */
+export const formatRequestErrorMessage = (error, language, fallbackKey = "detail.analyzeError") =>
+  isAiQuotaError(error)
+    ? formatAiQuotaErrorMessage(error, language)
+    : translate(normalizeLanguage(language), getRequestErrorKey(error, fallbackKey));
 
 const createWorkerError = (status, errBody, fallbackReason) => {
   const err = new Error(errBody?.error || fallbackReason);

@@ -43,7 +43,9 @@ import { checkTermsConsent, forgetConsent } from "./consent.js";
 import {
   addAiReport,
   deleteAiReport,
+  addShareReport,
   ensureAiReportsSchema,
+  normalizeShareReport,
   listAiReports,
   normalizeAiReport,
   pruneAiReports,
@@ -2258,7 +2260,10 @@ export class QuotaGuard extends DurableObject {
     if (reqUrl.pathname === "/ai-reports") {
       pruneAiReports(this.sql, now);
       if (request.method === "POST") {
-        const result = addAiReport(this.sql, await request.json(), now);
+        const body = await request.json();
+        const result = body.shareReport
+          ? addShareReport(this.sql, body.shareReport, now)
+          : addAiReport(this.sql, body, now);
         return jsonResponse({ result }, 200);
       }
       if (request.method === "DELETE") {
@@ -4548,6 +4553,50 @@ const handleAiReport = async (request, env, corsHeaders, authResult) => {
     return jsonResponse({ ok: true }, 201, corsHeaders);
   } catch (err) {
     logWorkerEvent("error", "ai_report_error", { message: err?.name || "Error" });
+    return jsonResponse({ error: "Failed to save the report" }, 503, corsHeaders);
+  }
+};
+
+/** 공개된 공유 문서의 제목을 읽습니다. 문서가 없으면 null입니다. */
+const fetchSharedSpaceTitle = async (env, shareId) => {
+  const projectId = (env?.FIREBASE_PROJECT_ID || "oh-my-scrap").trim();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/(default)/documents/sharedSpaces/${shareId}?mask.fieldPaths=title`,
+    { signal: AbortSignal.timeout(5000) }
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Shared space lookup failed: HTTP ${res.status}`);
+  return (await res.json()).fields?.title?.stringValue || "";
+};
+
+/**
+ * 공유 공간 신고를 저장합니다 (POST /share-reports). 링크를 받은 사람은 로그인하지 않았을 수 있어 인증 없이 받습니다.
+ */
+const handleShareReport = async (request, env, corsHeaders) => {
+  const report = normalizeShareReport(await request.json().catch(() => null));
+  if (!report) {
+    return jsonResponse({ error: "Invalid report", code: "INVALID_REPORT" }, 400, corsHeaders);
+  }
+  const ipRate = await checkIpRateLimit(request, env, { ipRpm: 5 }, { bucketPrefix: "ip-report" });
+  if (!ipRate.allowed) {
+    return jsonResponse({ error: "Too many reports", code: "RATE_LIMITED" }, 429, corsHeaders);
+  }
+  try {
+    const title = await fetchSharedSpaceTitle(env, report.shareId);
+    if (title === null) {
+      return jsonResponse({ error: "Shared space not found", code: "SHARE_NOT_FOUND" }, 404, corsHeaders);
+    }
+    const { result } = await callAiReports(env, {
+      method: "POST",
+      body: JSON.stringify({ shareReport: { ...report, title } }),
+    });
+    // 한도를 넘었으면 이미 충분히 신고된 공간이므로, 신고자에게는 접수된 것으로 답합니다.
+    if (result === "invalid") throw new Error("Share report was not saved");
+    return jsonResponse({ ok: true }, 201, corsHeaders);
+  } catch (err) {
+    logWorkerEvent("error", "share_report_error", { message: err?.name || "Error" });
     return jsonResponse({ error: "Failed to save the report" }, 503, corsHeaders);
   }
 };
@@ -7205,6 +7254,12 @@ export default {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
       return handlePublicTelemetry(request, env, corsHeaders, ctx);
+    }
+    if (reqUrl.pathname === "/share-reports") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
+      }
+      return handleShareReport(request, env, corsHeaders);
     }
 
     // 4. Firebase Auth ID 토큰 검증

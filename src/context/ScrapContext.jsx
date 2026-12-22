@@ -24,6 +24,7 @@ import {
   isLeavingSession,
   SCRAP_SYNC_STORAGE_PREFIX,
 } from "../services/localUserData";
+import { confirmOrQueue } from "../services/pendingWrite";
 import { applyRemovedScraps } from "../services/scrapRemovals";
 import {
   cancelScrapChatDeletion,
@@ -399,6 +400,10 @@ export const ScrapProvider = ({ children }) => {
     [normalizedUrlMap]
   );
 
+  /**
+   * 기기에 저장한 뒤 `{ id, isSynced, synced }`를 반환합니다. 서버 확인이 늦어지면(오프라인) `isSynced`가 false이고,
+   * `synced`는 서버가 저장을 확인하면 끝나고 거절하면 실패합니다. Worker 접수는 서버에 문서가 있어야 하므로 그 뒤에 합니다.
+   */
   const createScrap = useCallback(
     async (fields) => {
       const targetUid = activeUidRef.current;
@@ -420,20 +425,19 @@ export const ScrapProvider = ({ children }) => {
       prevStatusMapRef.current.set(docRef.id, optimisticDoc.status || null);
       commitMapToState(targetUid);
 
-      try {
-        await setDoc(docRef, {
-          ...fields,
-          userId: fields.userId || targetUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        return { id: docRef.id };
-      } catch (error) {
+      const synced = setDoc(docRef, {
+        ...fields,
+        userId: fields.userId || targetUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }).catch((error) => {
         itemsMapRef.current.delete(docRef.id);
         prevStatusMapRef.current.delete(docRef.id);
         commitMapToState(targetUid);
         throw error;
-      }
+      });
+      const isSynced = await confirmOrQueue(synced);
+      return { id: docRef.id, isSynced, synced };
     },
     [commitMapToState]
   );
@@ -456,19 +460,19 @@ export const ScrapProvider = ({ children }) => {
         commitMapToState(targetUid);
       }
 
-      try {
-        await updateDoc(doc(db, "scraps", id), {
+      await confirmOrQueue(
+        updateDoc(doc(db, "scraps", id), {
           ...fields,
           updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        if (prevEntry && targetUid) {
-          itemsMapRef.current.set(id, prevEntry);
-          prevStatusMapRef.current.set(id, prevEntry.status || null);
-          commitMapToState(targetUid);
-        }
-        throw error;
-      }
+        }).catch((error) => {
+          if (prevEntry && targetUid) {
+            itemsMapRef.current.set(id, prevEntry);
+            prevStatusMapRef.current.set(id, prevEntry.status || null);
+            commitMapToState(targetUid);
+          }
+          throw error;
+        })
+      );
     },
     [commitMapToState]
   );
@@ -670,19 +674,22 @@ export const ScrapProvider = ({ children }) => {
         commitMapToState(targetUid);
       }
       if (targetUid) queueScrapChatDeletion(targetUid, id);
-      try {
-        await deleteDoc(doc(db, "scraps", id));
-        clearScrapChatSession(id);
-        if (targetUid) void flushScrapChatDeletions(targetUid);
-      } catch (error) {
-        if (targetUid) cancelScrapChatDeletion(targetUid, id);
-        if (prevEntry && targetUid) {
-          itemsMapRef.current.set(id, prevEntry);
-          prevStatusMapRef.current.set(id, prevEntry.status || null);
-          commitMapToState(targetUid);
+      const removeScrap = async () => {
+        try {
+          await deleteDoc(doc(db, "scraps", id));
+          clearScrapChatSession(id);
+          if (targetUid) void flushScrapChatDeletions(targetUid);
+        } catch (error) {
+          if (targetUid) cancelScrapChatDeletion(targetUid, id);
+          if (prevEntry && targetUid) {
+            itemsMapRef.current.set(id, prevEntry);
+            prevStatusMapRef.current.set(id, prevEntry.status || null);
+            commitMapToState(targetUid);
+          }
+          throw error;
         }
-        throw error;
-      }
+      };
+      await confirmOrQueue(removeScrap());
     },
     [commitMapToState]
   );

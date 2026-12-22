@@ -28,6 +28,7 @@ import {
 import { getSpaceColorTheme } from "../utils/spaceMeta";
 import { getPublicOrigin } from "../utils/externalLink";
 import SpaceIcon from "./SpaceIcon";
+import { getRequestErrorKey } from "../utils/requestError";
 import { writeClipboardText } from "../utils/clipboard";
 
 const toMillis = (val) => {
@@ -253,7 +254,7 @@ const ShareSpaceModal = ({
       toast.success(t("share.publishedToast"));
     } catch (err) {
       console.error("Failed to publish share:", err);
-      toast.error(err?.message || t("share.error"));
+      toast.error(t(getRequestErrorKey(err, "share.error")));
     } finally {
       setSubmitting(false);
     }
@@ -279,7 +280,7 @@ const ShareSpaceModal = ({
       toast.success(t("share.refreshedToast"));
     } catch (err) {
       console.error("Failed to refresh share:", err);
-      toast.error(err?.message || t("share.error"));
+      toast.error(t(getRequestErrorKey(err, "share.error")));
     } finally {
       setSubmitting(false);
     }

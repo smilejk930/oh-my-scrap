@@ -585,7 +585,7 @@ test("계정 확인이 늦어지면 앱을 열지 않고 안내한다", { timeou
 });
 
 for (const { name, options } of viewports) {
-  test(`${name}: 관리자가 AI 신고를 확인하고 처리한다`, { timeout: 60_000 }, async (t) => {
+  test(`${name}: 관리자가 신고를 확인하고 처리한다`, { timeout: 60_000 }, async (t) => {
     const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
     t.after(() => context.close());
     context.setDefaultTimeout(20_000);
@@ -620,12 +620,12 @@ for (const { name, options } of viewports) {
     await acceptTerms(page);
     await page.locator(".first-save-welcome").waitFor();
     await page.goto(`${APP_URL}/admin`);
-    await page.getByRole("tab", { name: "AI 신고" }).click();
+    await page.getByRole("tab", { name: "신고", exact: true }).click();
     const items = page.locator(".admin-report");
     await items.nth(1).waitFor();
     await page.screenshot({ path: `${SHOT_DIR}/${name}-admin-reports.png` });
     await items.first().getByRole("button", { name: "처리 완료" }).click();
-    await page.getByRole("heading", { name: "AI 신고 (1건)" }).waitFor();
+    await page.getByRole("heading", { name: "신고 (1건)" }).waitFor();
     assert.equal(await items.count(), 1);
   });
 }
@@ -1230,5 +1230,166 @@ for (const viewport of viewports) {
     } finally {
       await context.close();
     }
+  });
+}
+
+/** 모의 Worker 응답. `handle`이 값을 반환하지 않으면 503으로 답합니다. */
+const mockWorker = (context, handle) =>
+  context.route(`${WORKER_URL}/**`, async (route) => {
+    const request = route.request();
+    const headers = {
+      "Access-Control-Allow-Origin": APP_URL,
+      "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "*",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const result = handle(new URL(request.url()).pathname, request);
+    if (result === "disconnect") return route.abort("connectionfailed");
+    return route.fulfill({ status: 503, json: { error: "e2e" }, ...result, headers });
+  });
+
+const findScrap = async (email) => {
+  const uid = await findUid(email);
+  const { documents = [] } = await admin(`${DOCS_URL}/scraps?pageSize=300`);
+  return documents.find((doc) => doc.fields?.userId?.stringValue === uid)?.fields;
+};
+
+for (const { name, options } of viewports) {
+  const addButton = name === "mobile" ? ".mobile-add-btn" : '[data-tour="add"]:visible';
+
+  test(`${name}: 오프라인에서 저장하면 창이 닫히고, 연결되면 요약을 접수한다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(15_000);
+    const ingested = [];
+    await mockWorker(context, (path, request) => {
+      if (path !== "/scraps/ingest") return undefined;
+      ingested.push(request.postDataJSON());
+      return { status: 202, json: { queued: true } };
+    });
+    const page = await context.newPage();
+    const email = `offline-save-${name}@example.com`;
+    await signIn(page, email);
+    await acceptTerms(page);
+    await page.locator(addButton).first().click();
+    const dialog = page.locator(".add-scrap-dialog-box");
+    await dialog.locator(".dialog-url-row input").fill("https://example.com/offline");
+    await context.setOffline(true);
+    await dialog.locator(".dialog-submit-btn").click();
+    await page.getByText("연결되면 저장하고 요약합니다").waitFor();
+    await dialog.waitFor({ state: "detached" });
+    await page.locator('[id^="scrap-item-"]').first().waitFor();
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-offline-save.png` });
+    assert.equal(ingested.length, 0, "서버에 저장되기 전에는 접수하지 않아야 함");
+
+    await context.setOffline(false);
+    for (let i = 0; i < 60 && ingested.length === 0; i += 1) await page.waitForTimeout(250);
+    assert.equal(ingested.length, 1);
+    assert.equal(ingested[0].url, "https://example.com/offline");
+    assert.equal((await findScrap(email)).status.stringValue, "pending");
+  });
+
+  test(`${name}: 서버에 연결하지 못하면 번역된 문구를 보여주고 저장한다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(15_000);
+    await mockWorker(context, (path) => (path === "/scraps/ingest" ? "disconnect" : undefined));
+    const page = await context.newPage();
+    const email = `disconnect-${name}@example.com`;
+    await signIn(page, email);
+    await acceptTerms(page);
+    await page.locator(addButton).first().click();
+    await page.locator(".dialog-url-row input").fill("https://example.com/down");
+    await page.locator(".dialog-submit-btn").click();
+    await page.getByText("연결하지 못했습니다").first().waitFor();
+    await page.locator(".add-scrap-dialog-box").waitFor({ state: "detached" });
+    let saved;
+    for (let i = 0; i < 40 && saved?.status.stringValue !== "failed"; i += 1) {
+      await page.waitForTimeout(250);
+      saved = await findScrap(email);
+    }
+    assert.match(saved.errorMessage.stringValue, /^연결하지 못했습니다/);
+    assert.equal(await page.getByText("Failed to fetch").count(), 0);
+  });
+
+  test(`${name}: 로그인하지 않아도 공유 공간을 신고할 수 있다`, { timeout: 60_000 }, async (t) => {
+    const shareId = `e2eShareReport_${name}`;
+    await admin(`${DOCS_URL}/sharedSpaces?documentId=${shareId}`, {
+      method: "POST",
+      body: JSON.stringify({ fields: { title: { stringValue: "신고 점검" }, items: { arrayValue: {} } } }),
+    });
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(15_000);
+    const reports = [];
+    await mockWorker(context, (path, request) => {
+      if (path !== "/share-reports") return undefined;
+      reports.push(request.postDataJSON());
+      return reports.length > 1 ? { status: 201, json: { ok: true } } : undefined;
+    });
+    const page = await context.newPage();
+    await page.goto(`${APP_URL}/s/${shareId}`);
+    await page.getByRole("button", { name: "이 공간 신고" }).click();
+    const dialog = page.getByRole("dialog", { name: "공유 공간 신고" });
+    await dialog.getByLabel("저작권·개인정보 침해").check();
+    await dialog.locator("textarea").fill("내 글을 허락 없이 공유함");
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-share-report.png` });
+    // 첫 시도는 서버 오류: 창을 닫지 않고 다시 보낼 수 있어야 합니다.
+    await dialog.getByRole("button", { name: "신고하기" }).click();
+    await dialog.getByRole("alert").waitFor();
+    await dialog.getByRole("button", { name: "신고하기" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.deepEqual(reports[1], { shareId, reason: "rights", note: "내 글을 허락 없이 공유함" });
+    assert.ok(await page.getByRole("button", { name: "신고됨" }).isDisabled());
+  });
+
+  test(`${name}: 화면 오류가 나면 안내를 보여주고, 의견을 보낼 수 있다`, { timeout: 60_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(15_000);
+    const events = [];
+    await mockWorker(context, (path, request) => {
+      if (path !== "/telemetry/events") return undefined;
+      events.push(...request.postDataJSON().events);
+      return { status: 202, json: { accepted: 1 } };
+    });
+    const page = await context.newPage();
+    const email = `crash-${name}@example.com`;
+    await signIn(page, email);
+    await acceptTerms(page);
+
+    if (name === "mobile") {
+      await page.locator(".mobile-ask-btn").click();
+      const ask = page.locator(".ask-modal-box");
+      await ask.waitFor();
+      await page.keyboard.press("Escape");
+      await ask.waitFor({ state: "detached" });
+      await page.screenshot({ path: `${SHOT_DIR}/mobile-ask-button.png` });
+      await page.locator(".mobile-drawer-trigger-btn").first().click();
+      await page.locator(".mobile-space-drawer.is-open").getByRole("button", { name: /도구/ }).click();
+    } else {
+      await page.getByRole("button", { name: "언어 설정, 빠른 수집 및 PWA" }).click();
+    }
+    const mail = page.getByRole("link", { name: "메일 쓰기" });
+    await mail.scrollIntoViewIfNeeded();
+    assert.match(await mail.getAttribute("href"), /^mailto:support@ohmyscrap\.app\?subject=/);
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-feedback.png` });
+    await page.keyboard.press("Escape");
+
+    // 규칙으로는 만들 수 없는 잘못된 문서로 화면 오류를 일으킵니다.
+    await createScrap(`e2e-crash-${name}`, await findUid(email), {
+      errorMessage: { mapValue: { fields: { broken: { stringValue: "저장한 내용" } } } },
+      status: { stringValue: "failed" },
+      title: { mapValue: { fields: { broken: { stringValue: "저장한 내용" } } } },
+    });
+    await page.getByRole("heading", { name: "화면을 표시하지 못했습니다" }).waitFor();
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-crash.png` });
+    let crash;
+    for (let i = 0; i < 40 && !crash; i += 1) {
+      await page.waitForTimeout(250);
+      crash = events.find((event) => event.name === "client_error");
+    }
+    assert.match(crash.subKey, /^r-[a-z0-9]+/);
+    assert.ok(!JSON.stringify(events).includes("저장한 내용"));
   });
 }

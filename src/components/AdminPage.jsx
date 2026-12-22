@@ -2559,6 +2559,26 @@ const AdminPage = ({ onBack }) => {
                       })()}
                     </section>
 
+                    {/* Client Errors (kind and code location only) */}
+                    <section className="admin-card">
+                      <div className="admin-card-head">
+                        <h2>{t("admin.metricsErrorsTitle")}</h2>
+                        <p>{t("admin.metricsErrorsDesc")}</p>
+                      </div>
+                      {metricsData.clientErrors?.length > 0 ? (
+                        <ul className="admin-metrics-error-list">
+                          {metricsData.clientErrors.map(({ subKey, count }) => (
+                            <li key={subKey}>
+                              <code>{subKey}</code>
+                              <span>{count.toLocaleString()}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="admin-field-default">{t("admin.metricsErrorsEmpty")}</p>
+                      )}
+                    </section>
+
                     {/* Phase Conversion Funnels */}
                     <section className="admin-card">
                       <div className="admin-card-head">

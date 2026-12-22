@@ -21,8 +21,7 @@ import {
 } from "../services/scraper";
 import {
   ingestScrap,
-  isAiQuotaError,
-  formatAiQuotaErrorMessage,
+  formatRequestErrorMessage,
 } from "../services/gemini";
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
@@ -170,12 +169,10 @@ const ScrapItem = ({
     } catch (error) {
       console.error(error);
       syncAiQuotaAfterError(error);
-      const message = isAiQuotaError(error)
-        ? formatAiQuotaErrorMessage(error, preferredLanguage)
-        : error?.message || t("detail.analyzeError");
-      await updateScrap(scrap.id, {
+      const message = formatRequestErrorMessage(error, preferredLanguage);
+      void updateScrap(scrap.id, {
         status: "failed",
-        errorMessage: String(message).slice(0, 500),
+        errorMessage: message.slice(0, 500),
       }).catch(() => {});
       toast.error(message);
     } finally {
@@ -207,12 +204,10 @@ const ScrapItem = ({
     } catch (error) {
       console.error(error);
       syncAiQuotaAfterError(error);
-      const message = isAiQuotaError(error)
-        ? formatAiQuotaErrorMessage(error, preferredLanguage)
-        : error?.message || t("detail.analyzeError");
-      await updateScrap(scrap.id, {
+      const message = formatRequestErrorMessage(error, preferredLanguage);
+      void updateScrap(scrap.id, {
         status: "failed",
-        errorMessage: String(message).slice(0, 500),
+        errorMessage: message.slice(0, 500),
       }).catch(() => {});
       toast.error(message);
     } finally {

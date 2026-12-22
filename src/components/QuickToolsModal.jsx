@@ -1,17 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { X, Smartphone, Bookmark, Copy, Check, CircleHelp, Download, Globe, FileText, ShieldCheck, Bot } from "lucide-react";
+import { X, Smartphone, Bookmark, Copy, Check, CircleHelp, Download, Globe, FileText, Mail, ShieldCheck, Bot } from "lucide-react";
 import { useTranslation } from "../i18n/useTranslation";
 import { useFeedback } from "../context/FeedbackContext";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { getPublicOrigin, isNativePlatform } from "../utils/externalLink";
 import { writeClipboardText } from "../utils/clipboard";
+import { buildFeedbackMailto, SUPPORT_EMAIL } from "../utils/feedbackMail";
 
 const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenGuide, onOpenLegal }) => {
   const { language, setLanguage, t } = useTranslation();
   const { toast } = useFeedback();
   const bookmarkletRef = useRef(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedText, setCopiedText] = useState("");
+  const [appVersion, setAppVersion] = useState("");
   const [isStandalone] = useState(() => {
     if (typeof window === "undefined") return false;
     return (
@@ -39,11 +41,20 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenGuide, o
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
+  // 의견 메일에 넣을 앱 버전입니다. 읽지 못하면 버전 없이 보냅니다.
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    import("@capacitor/app")
+      .then(({ App }) => App.getInfo())
+      .then(({ version, build }) => setAppVersion(`Android ${version} (${build})`))
+      .catch(() => {});
+  }, []);
+
   const handleCopy = async (text) => {
     try {
       await writeClipboardText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setCopiedText(text);
+      setTimeout(() => setCopiedText(""), 1800);
     } catch {
       toast.error(t("tools.clipboardDenied"));
     }
@@ -130,6 +141,37 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenGuide, o
           </div>
         </div>
 
+        <div className="tool-card">
+          <div className="tool-card-header">
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+              <span className="tool-icon-badge">
+                <Mail size={16} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <h3 className="tool-card-title">{t("feedback.title")}</h3>
+                <p className="tool-card-sub">{t("feedback.sub")}</p>
+              </div>
+            </div>
+            <a
+              className="tool-action-btn"
+              href={buildFeedbackMailto({
+                subject: t("feedback.mailSubject"),
+                context: [appVersion || "Web", window.navigator.userAgent].join("\n"),
+              })}
+            >
+              {t("feedback.open")}
+            </a>
+          </div>
+          <button
+            type="button"
+            className="feedback-copy-btn"
+            onClick={() => handleCopy(SUPPORT_EMAIL)}
+          >
+            {copiedText === SUPPORT_EMAIL ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copiedText === SUPPORT_EMAIL ? t("common.copied") : SUPPORT_EMAIL}</span>
+          </button>
+        </div>
+
         {/* PWA 설치와 북마클릿은 앱 안에서는 쓸 수 없으므로 웹에서만 보여줍니다. */}
         {!isNativePlatform() && (
           <>
@@ -193,8 +235,8 @@ const QuickToolsModal = ({ onClose, deferredPrompt, onInstallPwa, onOpenGuide, o
                   className="tool-action-btn"
                   onClick={() => handleCopy(bookmarkletCode)}
                 >
-                  {copied ? <Check size={13} /> : <Copy size={13} />}
-                  <span>{copied ? t("common.copied") : t("tools.copyCode")}</span>
+                  {copiedText === bookmarkletCode ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiedText === bookmarkletCode ? t("common.copied") : t("tools.copyCode")}</span>
                 </button>
               </div>
             </div>
