@@ -710,7 +710,7 @@ for (const { name, options } of viewports) {
       await page.locator(".dialog-box").waitFor({ state: "detached" });
       await page.locator(".desktop-profile-btn, .mobile-profile-btn").filter({ visible: true }).click();
       const card = page.locator(".profile-quota-card");
-      await card.getByText("30/30").waitFor();
+      await card.getByText("0/30").waitFor(); // 내 정보도 남은 크레딧 기준
       await card.scrollIntoViewIfNeeded();
       await page.waitForTimeout(500);
       await shot("3-profile");

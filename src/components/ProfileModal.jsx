@@ -337,7 +337,7 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
   };
 
   const resetTimeLabel = aiQuota?.resetAt
-    ? formatResetTimeLocal(aiQuota.resetAt, language) || "00:00 UTC"
+    ? formatResetTimeLocal(aiQuota.resetAt, language) || "22:00 UTC"
     : "";
 
   return (
@@ -552,7 +552,7 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
           )}
         </div>
 
-        {/* Daily AI Quota Overview */}
+        {/* 남은 AI 크레딧: 배지·안내 창과 같은 remaining 기준으로 보여줍니다 */}
         {aiQuota && (
           <div className="profile-quota-card">
             <div className="profile-quota-header">
@@ -566,21 +566,21 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
             </div>
             <div className="profile-quota-grid">
               <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.creditsLabel")}</span>
+                <span className="profile-quota-label">{t("quota.leftToday")}</span>
                 <span className="profile-quota-value">
-                  {aiQuota.usage?.credits ?? 0}/{aiQuota.limits?.credits ?? 0}
+                  {aiQuota.remaining?.credits ?? 0}/{aiQuota.limits?.credits ?? 0}
                 </span>
               </div>
               <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.monthlyCreditsLabel")}</span>
+                <span className="profile-quota-label">{t("quota.leftMonth")}</span>
                 <span className="profile-quota-value">
-                  {aiQuota.usage?.monthlyCredits ?? 0}/{aiQuota.limits?.monthlyCredits ?? 0}
+                  {aiQuota.remaining?.monthlyCredits ?? 0}/{aiQuota.limits?.monthlyCredits ?? 0}
                 </span>
               </div>
               <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.videoLabel")}</span>
+                <span className="profile-quota-label">{t("quota.leftVideo")}</span>
                 <span className="profile-quota-value">
-                  {aiQuota.usage?.videoMultimodal ?? 0}/{aiQuota.limits?.videoMultimodal ?? 0}
+                  {aiQuota.remaining?.videoMultimodal ?? 0}/{aiQuota.limits?.videoMultimodal ?? 0}
                 </span>
               </div>
             </div>

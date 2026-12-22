@@ -321,6 +321,9 @@ export const TRANSLATIONS = {
     "quota.remainingBadge": "{{remaining}}/{{limit}} credits",
     "quota.resetsAt": "Resets daily at {{time}}",
     "quota.creditsLabel": "Today",
+    "quota.leftToday": "Left today",
+    "quota.leftMonth": "Left this month",
+    "quota.leftVideo": "Video summaries left",
     "quota.monthlyCreditsLabel": "This month",
     "quota.creditsExceeded":
       "Not enough AI credits left (needs {{cost}}, {{remaining}} left). Resets at {{resetTime}}.",
@@ -1350,6 +1353,9 @@ export const TRANSLATIONS = {
     "quota.resetsAt": "毎日 {{time}} にリセット",
     "quota.creditsLabel": "今日",
     "quota.monthlyCreditsLabel": "今月",
+    "quota.leftToday": "今日の残り",
+    "quota.leftMonth": "今月の残り",
+    "quota.leftVideo": "動画要約の残り",
     "quota.creditsExceeded":
       "AI クレジットが不足しています（必要 {{cost}}、残り {{remaining}}）。{{resetTime}} に補充されます。",
     "credits.costAsk": "質問1回につき {{count}} クレジットを使用します。",
@@ -2378,6 +2384,9 @@ export const TRANSLATIONS = {
     "quota.remainingBadge": "크레딧 {{remaining}}/{{limit}}",
     "quota.resetsAt": "매일 {{time}} 초기화",
     "quota.creditsLabel": "오늘",
+    "quota.leftToday": "오늘 남음",
+    "quota.leftMonth": "이번 달 남음",
+    "quota.leftVideo": "영상 요약 남음",
     "quota.monthlyCreditsLabel": "이번 달",
     "quota.creditsExceeded":
       "남은 AI 크레딧이 부족합니다(필요 {{cost}}, 남음 {{remaining}}). {{resetTime}}에 다시 채워집니다.",
@@ -3406,6 +3415,9 @@ export const TRANSLATIONS = {
     "quota.resetsAt": "每日 {{time}} 重置",
     "quota.creditsLabel": "今日",
     "quota.monthlyCreditsLabel": "本月",
+    "quota.leftToday": "今日剩余",
+    "quota.leftMonth": "本月剩余",
+    "quota.leftVideo": "视频摘要剩余",
     "quota.creditsExceeded":
       "剩余 AI 积分不足（需要 {{cost}}，剩余 {{remaining}}），将于 {{resetTime}} 重新发放。",
     "credits.costAsk": "每次提问使用 {{count}} 积分。",
