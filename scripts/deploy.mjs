@@ -16,14 +16,19 @@ import readline from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { inspectPackageDependencies, formatDependencyIssues } from './deps-utils.mjs'
 import {
+  UPLOAD_KEY_PROPERTIES,
   buildReleaseNotes,
+  getBundleBuildCommand,
   isAndroidAppFile,
   isBumpKind,
+  readAndroidPackageName,
   readAndroidVersion,
   resolveAndroidSetup,
   verifyAndroidApk,
+  verifyAndroidBundle,
   writeAndroidVersionBump,
 } from './android-utils.mjs'
+import { DEFAULT_PLAY_TRACK, resolvePlayServiceAccount, uploadBundleToPlay } from './play-upload.mjs'
 
 const USE_COLOR = process.stdout.isTTY && !process.env.NO_COLOR
 const color = {
@@ -67,7 +72,9 @@ ${color.bold('배포 대상 (미지정 시 마지막 배포 이후 변경된 대
   --rules               Firestore Rules 만 배포 (firestore:rules)
   --indexes             Firestore Indexes 만 배포 (firestore:indexes)
   --workers             Cloudflare Workers (workers/scrape-proxy) 만 배포
-  --android             위 대상에 더해 Android 앱을 빌드하고 App Distribution 테스터에게 전달
+  --android             위 대상에 더해 Android 앱을 빌드하고 App Distribution 테스터에게 전달,
+                        업로드 키가 있으면 앱 번들(AAB)도 만들어 Google Play 내부 테스트에 올림
+                        (서비스 계정 키가 없으면 번들만 만들고 업로드는 직접)
   --bump-android [자리] 배포 없이 앱 버전만 올림: patch | minor | major (기본: patch, 커밋 전 실행)
   --preview [채널명]    Firebase Hosting 프리뷰 채널 배포 (기본 채널: preview)
   --expires <기간>      프리뷰 채널 만료 기간 (기본: 7d, 예: 24h, 7d)
@@ -541,13 +548,17 @@ function bumpAndroid(repoRoot, deployState, options) {
 /**
  * 테스터에게 APK 를 전달합니다. 릴리스 노트는 셸 해석을 피하려고 파일로 넘깁니다.
  */
-function distributeAndroid({ repoRoot, setup, version, lastCommit, firebaseProject }) {
+function getAndroidReleaseNotes(repoRoot, version, lastCommit) {
   const range = lastCommit ? [`${lastCommit}..HEAD`] : ['-1']
   const log = runGit(['log', '--no-merges', '--format=%s', ...range], { cwd: repoRoot })
+  return buildReleaseNotes(version, log.stdout.split('\n'))
+}
+
+function distributeAndroid({ repoRoot, setup, version, lastCommit, firebaseProject }) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oms-android-'))
   const notesPath = path.join(tempDir, 'notes.txt')
   try {
-    fs.writeFileSync(notesPath, buildReleaseNotes(version, log.stdout.split('\n')), 'utf8')
+    fs.writeFileSync(notesPath, getAndroidReleaseNotes(repoRoot, version, lastCommit), 'utf8')
     return runShellCommand(
       `npx firebase-tools appdistribution:distribute "${setup.apkPath}" --app ${setup.appId}` +
         ` --project ${firebaseProject} --testers "${setup.testers}" --release-notes-file "${notesPath}"`,
@@ -915,8 +926,19 @@ async function main() {
   }
 
   let androidSetup = null
+  // Play 번들은 업로드 키가 있을 때만 만들고, 서비스 계정 키까지 있으면 내부 테스트에 올립니다.
+  const playPlan = { bundle: false, keyFile: null }
   if (selected.android) {
     androidSetup = resolveAndroidSetup(repoRoot)
+    playPlan.bundle = fs.existsSync(UPLOAD_KEY_PROPERTIES)
+    playPlan.keyFile = playPlan.bundle ? resolvePlayServiceAccount() : null
+    if (!playPlan.bundle) {
+      console.log(color.yellow(`  ! 업로드 키(${UPLOAD_KEY_PROPERTIES})가 없어 Google Play 번들은 건너뜁니다.`))
+    } else if (!playPlan.keyFile) {
+      console.log(
+        color.yellow('  ! Play 서비스 계정 키가 없어 번들만 만듭니다 (~/.config/oh-my-scrap/play-service-account.json).')
+      )
+    }
     const problems = [...androidSetup.problems]
     if (androidVersion.code <= releasedCode) {
       problems.unshift(
@@ -1067,6 +1089,23 @@ async function main() {
       verifyAndroidApk(repoRoot, androidSetup, androidVersion)
       console.log(color.green('  ✔ APK 버전과 서명 확인 완료'))
     }
+    if (playPlan.bundle) {
+      const bundleRes = runShellCommand(getBundleBuildCommand(androidSetup), {
+        cwd: androidDir,
+        env,
+        label: `Google Play 앱 번들 빌드 (${androidVersion.name}, ${androidVersion.code})`,
+        dryRun: options.dryRun,
+      })
+      if (!options.dryRun) {
+        spawnSync(stopCommand, { cwd: androidDir, env, stdio: 'ignore', shell: true })
+        if (!bundleRes.ok) {
+          console.error(color.red('✖ 앱 번들 빌드에 실패해 배포를 중단합니다.'))
+          process.exit(bundleRes.status || 1)
+        }
+        playPlan.built = verifyAndroidBundle(repoRoot, androidSetup)
+        console.log(color.green(`  ✔ 앱 번들 서명 확인 완료 (업로드 키 SHA-1 ${playPlan.built.sha1})`))
+      }
+    }
   }
 
   if (options.check) {
@@ -1097,6 +1136,9 @@ async function main() {
     plannedSteps.push(
       `Android 앱 ${androidVersion.name} (${androidVersion.code}) 테스터 전달 (Firebase App Distribution)`
     )
+    if (playPlan.keyFile) {
+      plannedSteps.push(`Google Play ${DEFAULT_PLAY_TRACK} 트랙에 앱 번들 업로드`)
+    }
   }
 
   if (options.dryRun) {
@@ -1128,8 +1170,8 @@ async function main() {
         dryRun: true,
       })
     }
-    if (selected.android) {
-      console.log(color.dim(`  [DRY-RUN] ${plannedSteps.at(-1)}`))
+    for (const step of plannedSteps.filter((text) => /Android 앱|Google Play/.test(text))) {
+      console.log(color.dim(`  [DRY-RUN] ${step}`))
     }
     console.log('')
     console.log(color.cyan('✔ 드라이런 완료 (실제 원격 변경 없음).'))
@@ -1250,6 +1292,34 @@ async function main() {
       })
     }
     deployedSummary.push(`Android 앱 ${androidVersion.name} (${androidVersion.code})`)
+
+    if (playPlan.built && playPlan.keyFile) {
+      console.log(color.bold(`▸ Google Play ${DEFAULT_PLAY_TRACK} 트랙에 앱 번들 업로드`))
+      try {
+        const result = await uploadBundleToPlay({
+          keyFile: playPlan.keyFile,
+          packageName: readAndroidPackageName(repoRoot),
+          bundlePath: playPlan.built.bundlePath,
+          mappingPath: playPlan.built.mappingPath,
+          versionCode: androidVersion.code,
+          versionName: androidVersion.name,
+          releaseNotes: getAndroidReleaseNotes(repoRoot, androidVersion, analysis.android.lastCommit),
+        })
+        const draft = result.status === 'draft'
+        console.log(
+          color.green(`  ✔ Google Play ${result.track} 트랙에 올림${draft ? ' (초안: Play Console에서 출시 필요)' : ''}`)
+        )
+        deployedSummary.push(`Google Play ${result.track}${draft ? ' 초안' : ''}`)
+      } catch (err) {
+        console.error(color.red(`✖ Google Play 업로드 실패: ${err.message}`))
+        console.error(
+          color.dim('  앞선 배포와 App Distribution 전달은 완료됐습니다. 다시 올리려면 `npm run android:bundle -- --upload`')
+        )
+        process.exit(1)
+      }
+    } else if (playPlan.built) {
+      console.log(color.yellow(`  ! Play Console에 직접 올리세요: ${playPlan.built.bundlePath}`))
+    }
   }
 
   const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1)

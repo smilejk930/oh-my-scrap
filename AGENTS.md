@@ -51,8 +51,9 @@
 ### Android 앱
 - `npm run android:sync`: 웹 빌드 후 `android/`로 복사 (Node 24 이상 필요, 준비물은 [android/README.md](./android/README.md) 참고)
 - `npm run android:open`: Android Studio에서 열기
-- `npm run android:bundle`: Google Play 업로드용 서명된 AAB 생성 (업로드 키는 저장소 밖 `~/.config/oh-my-scrap/`, 업로드는 Play Console에서 직접)
-- `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`: APK 빌드 후 테스터에게 전달 (`.env`의 `ANDROID_TESTERS` 필요, [scripts/README.md](./scripts/README.md) 참고)
+- `npm run android:promote`: Play 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 운영 트랙에 출시 (`--list`, `--rollout <퍼센트>`, `-n`, `-f`; `ship-deploy`에 포함하지 않고 직접 실행)
+- `npm run android:bundle`: Google Play 업로드용 서명된 AAB 생성, `-- --upload`면 Play 내부 테스트 트랙에 업로드 (업로드 키·서비스 계정 키 `play-service-account.json`은 저장소 밖 `~/.config/oh-my-scrap/`)
+- `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`: APK 빌드 후 테스터에게 전달하고 같은 버전 AAB를 Google Play 내부 테스트에 업로드 (`.env`의 `ANDROID_TESTERS` 필요, [scripts/README.md](./scripts/README.md) 참고)
 
 ### 통합 운영 배포 스크립트 (권장)
 - `.agents/skills/deploy/SKILL.md` 절차를 따릅니다.

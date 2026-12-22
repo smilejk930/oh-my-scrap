@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "android:sync": "vite build && cap sync android",
     "android:bundle": "node scripts/android-bundle.mjs",
+    "android:promote": "node scripts/android-promote.mjs",
     "android:open": "cap open android",
     "sync-branches": "node scripts/sync-branches.mjs",
     "sync-branches:dry": "node scripts/sync-branches.mjs --dry-run",

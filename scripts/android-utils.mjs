@@ -184,3 +184,30 @@ export function buildReleaseNotes(version, subjects) {
   const lines = items.length > 0 ? items.map((s) => `- ${s}`) : ['- 내부 개선']
   return [`${version.name} (${version.code})`, ...lines].join('\n')
 }
+
+const BUNDLE_PATH = path.join('android', 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab')
+const MAPPING_PATH = path.join('android', 'app', 'build', 'outputs', 'mapping', 'release', 'mapping.txt')
+export const UPLOAD_KEY_PROPERTIES = path.join(os.homedir(), '.config', 'oh-my-scrap', 'keystore.properties')
+
+export function readAndroidPackageName(repoRoot) {
+  const text = fs.readFileSync(path.join(repoRoot, GRADLE_FILE), 'utf8')
+  const id = text.match(/^\s*applicationId\s+"([\w.]+)"\s*$/m)?.[1]
+  if (!id) throw new Error(`${GRADLE_FILE} 에서 applicationId 를 찾을 수 없습니다.`)
+  return id
+}
+
+/** Google Play 용 번들 빌드 명령. 웹 복사(android:sync)는 먼저 해 두어야 합니다. */
+export function getBundleBuildCommand(setup) {
+  return setup.buildCommand.replace(':app:assembleDebug', ':app:bundleRelease')
+}
+
+/** 빌드된 번들이 업로드 키로 서명되었는지 확인하고 경로와 SHA-1 을 돌려줍니다. */
+export function verifyAndroidBundle(repoRoot, setup) {
+  const bundlePath = path.join(repoRoot, BUNDLE_PATH)
+  const keytool = path.join(setup.env.JAVA_HOME, 'bin', IS_WINDOWS ? 'keytool.exe' : 'keytool')
+  const cert = execFileSync(keytool, ['-printcert', '-jarfile', bundlePath], { encoding: 'utf8' })
+  const sha1 = cert.match(/SHA1:\s*([0-9A-F:]+)/i)?.[1]
+  if (!sha1) throw new Error('앱 번들에 서명이 없습니다.')
+  const mappingPath = path.join(repoRoot, MAPPING_PATH)
+  return { bundlePath, mappingPath: fs.existsSync(mappingPath) ? mappingPath : null, sha1 }
+}

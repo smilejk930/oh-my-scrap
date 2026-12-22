@@ -1,6 +1,6 @@
 ---
 name: ship-deploy
-description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. -a 옵션으로 Android 앱 빌드와 테스터 전달까지, -t 옵션으로 할 일 문서(todo-list) 현행화와 워크트리 전파까지 포함한다. ship-deploy, /ship-deploy, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
+description: git-commit → sync-branches → deploy 3개 스킬을 순차 실행해 변경사항 커밋, 전 브랜치·워크트리 main 수렴 동기화, 사전 검증 및 운영 배포를 한 번에 처리한다. -a 옵션으로 Android 앱 빌드와 테스터 전달·Google Play 내부 테스트 업로드까지, -t 옵션으로 할 일 문서(todo-list) 현행화와 워크트리 전파까지 포함한다. ship-deploy, /ship-deploy, 일괄 출하, 커밋 후 동기화 및 배포 요청 시 사용하며 -f 또는 -y 옵션 전달 시 3단계 전체를 대화형 승인 없이 순차 자동 실행한다.
 ---
 
 # 일괄 출하 파이프라인 (`ship-deploy`: Commit → Sync Branches → Deploy)
@@ -23,7 +23,7 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 | --- | --- | --- |
 | `-f` (`-y`) | `--yes` | 확인 질문 없이 끝까지 실행 |
 | `-p` | `--push` | 동기화한 브랜치 중 원격에 같은 이름이 있는 것을 모두 push |
-| `-a` | `--android` | 앱 버전을 올리고 빌드해 테스터에게 전달 (앱에 담기는 변경이 있을 때만) |
+| `-a` | `--android` | 앱 버전을 올리고 빌드해 App Distribution 테스터에게 전달 + Google Play 내부 테스트에 번들 업로드 (앱에 담기는 변경이 있을 때만) |
 | `-t` | `--todo` | 배포까지 끝난 뒤 `docs/private/todo-list`를 현행화하고 `main`과 모든 워크트리에 전파 |
 | `-n` | `--dry-run` | 아무것도 바꾸지 않고 예정 작업만 표시 |
 
@@ -131,7 +131,8 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
    - 배포 대상에 따라 운영 엔드포인트 HTTP 200 응답을 확인합니다:
      - Workers 포함 시: `https://api.ohmyscrap.app/health` (`{"status":"ok","service":"oh-my-scrap-proxy"}`)
      - Hosting 포함 시: `https://ohmyscrap.app`
-     - Android 포함 시: 출력의 `uploaded new release`와 `distributed to testers` 확인
+     - Android 포함 시: 출력의 `uploaded new release`와 `distributed to testers`, `Google Play internal 트랙에 올림` 확인 (`초안`이면 Play Console에서 출시가 필요하다고 보고, 서비스 계정 키가 없어 번들만 만들었다면 AAB 경로를 보고)
+     - Play 업로드만 실패했다면 앞선 배포는 성공으로 보고하고 `main`에서 `npm run android:bundle -- --upload` 재실행을 안내
 
 ---
 
@@ -177,6 +178,6 @@ description: git-commit → sync-branches → deploy 3개 스킬을 순차 실�
 - **Stage 1 (커밋)**: 커밋 해시·제목(또는 `Skipped: 변경사항 없음`)
 - **Stage 2 (브랜치 동기화)**: 동기화된 브랜치 목록, 최종 `main` HEAD, 원격 푸시 여부
 - **Stage 3 (운영 배포)**: 배포 대상, 서비스/API URL 및 헬스체크 결과(또는 `Skipped: 변경 타겟 없음`)
-- **Android 앱**: 전달한 버전과 설치 링크, 또는 `재빌드 필요(-a 미지정)` / `변경 없음`
+- **Android 앱**: 전달한 버전과 설치 링크, Google Play 업로드 결과(출시/초안/직접 업로드 필요), 또는 `재빌드 필요(-a 미지정)` / `변경 없음`
 - **할 일 문서 (`-t` 지정 시)**: 바뀐 문서, 전파된 워크트리, 확인이 필요해 남겨둔 항목
 - **중단 시(해당하는 경우)**: 실패한 단계, 원인, 현재 Git/워크트리 상태, 수동 조치 후 이어서 실행할 단일 스킬(`/sync-branches`, `/deploy` 또는 `/sync-todo`) 안내
