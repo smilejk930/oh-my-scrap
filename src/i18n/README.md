@@ -14,7 +14,7 @@
 - `[translations.js:translate]` — `(lang, key, params) => string`: 정규화된 언어 사전에서 `key`를 조회하고 `{{param}}` 템플릿 변수를 치환해 반환합니다.
 - `[onboardingSamples.js:ONBOARDING_DOMAIN_ORDER]` / `[onboardingSamples.js:getOnboardingSamples]` — 비로그인 온보딩 프리뷰에서 사용하는 5개 도메인(`recipe`, `tech`, `video`, `place`, `product`)의 4개 국어 AI 요약 샘플 데이터를 반환합니다.
 - `[onboardingSamples.js:getOnboardingAskSample]` — 온보딩의 질문 예시(질문, 답변, 출처)를 4개 국어로 반환합니다.
-- `[legalContent.js:LEGAL_EFFECTIVE_DATE]` / `[legalContent.js:getLegalDocument]` — 4개 국어(`en`, `ja`, `ko`, `zh`) 이용약관(`terms`), 개인정보처리방침(`privacy`, Google Gemini API 데이터 처리 및 원문 HTML 비보관 고지 포함), 수집 봇 정책(`bot`, `OhMyScrapBot/1.0` 정체 및 `robots.txt`/옵트아웃 안내) 구조화 문서를 반환합니다.
+- `[legalContent.js:LEGAL_EFFECTIVE_DATE]` / `[legalContent.js:getLegalDocument]` — 4개 국어(`en`, `ja`, `ko`, `zh`) 이용약관(`terms`), 개인정보처리방침(`privacy`, 맨 위에 날짜별 "변경 내역", Google Gemini API 데이터 처리 및 원문 HTML 비보관 고지 포함), 수집 봇 정책(`bot`, `OhMyScrapBot/1.0` 정체 및 `robots.txt`/옵트아웃 안내) 구조화 문서를 반환합니다.
 - `[useTranslation.js:useTranslation]` — `[AuthContext.jsx:useAuth]`의 `preferredLanguage`와 `updateLanguage`를 연결해 `{ language, setLanguage, t }`를 반환하는 훅입니다.
 
 ## Invariants

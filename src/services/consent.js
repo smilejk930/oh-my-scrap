@@ -19,7 +19,8 @@ export const getConsentStatus = ({ settings, confirmed }) => {
 
 /**
  * 다시 동의받지 않고 공지만 하는 개인정보처리방침 변경. 새로 공지할 때 `id`와 `publishedAt`을 함께 바꾸고
- * `translations.js`의 `privacyUpdate.body`에 바뀐 내용을 적습니다.
+ * `translations.js`의 `privacyUpdate.body`를 핵심 1~2가지만 두 문장 이내로 새로 씁니다(이전 문구에 덧붙이지 않음).
+ * 전체 변경은 `legalContent.js` 처리방침의 "변경 내역"에 날짜별로 추가합니다.
  */
 export const PRIVACY_UPDATE = {
   id: "2026-12-23-errors-and-share-reports",

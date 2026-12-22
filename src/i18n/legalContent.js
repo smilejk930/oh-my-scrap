@@ -94,6 +94,14 @@ const LEGAL_DOCUMENTS = {
       updatedLabel: `Effective Date: ${LEGAL_EFFECTIVE_DATE}`,
       sections: [
         {
+          heading: "Change History",
+          paragraphs: [
+            "2026-12-23: Added app error statistics (error type and code location only) and reports on public shared pages. After account deletion, same-day AI usage records are now deleted within 24 hours.",
+            "2026-12-21: Added storage of AI Conversations about scraps. When a site blocks our server or sends no content, Google now reads the saved link and summarizes it.",
+            "2026-12-20: Added checks that requests come from our official website or app (Firebase App Check). AI usage now carries over if you sign up again with the same Google account. Personal notes are no longer sent when you chat with AI about a scrap.",
+          ],
+        },
+        {
           heading: "1. Information We Collect",
           paragraphs: [
             "Account Information: When you sign in with Google, we receive your Firebase user ID (UID), email address, and default display name. So that the operator can look up users and manage plans, we keep your UID, email address, plan, and last active time in a user list on our server.",
@@ -104,7 +112,7 @@ const LEGAL_DOCUMENTS = {
             "Usage Data: We record the use of features such as opening the app, saving, searching, AI features, and sharing. Per-user records contain the date, feature, plan, and number of uses, and are stored under a value converted (hashed) from your UID. They do not include your search terms, saved content, or URLs. If a screen in the app fails, we record only the type of error and its location in our code, not the error text.",
             "Pro Launch Notice: If you ask to be notified when Pro launches, we keep the time of your request with your email address in the user list and use it only to send one launch email. We delete the request when you cancel it, delete your account, or after the email has been sent.",
             "AI Result Reports: When you report an AI result, we collect the reported result, the reason, and any note you add. We use them to review the problem and improve AI features. They are stored under a value converted (hashed) from your UID and deleted when the review is finished, when you delete your account, or after 90 days at the latest.",
-            "Shared Space Reports: When someone reports a shared space, we collect its address and title, the reason, and any note. We use them to review the problem and do not store who sent the report. They are deleted when the review is finished, or after 90 days at the latest.",
+            "Public Shared Page Reports: When someone reports a public shared page, we collect the address and title of the space, the reason, and any note. We use them to review the problem and do not store who sent the report. They are deleted when the review is finished, or after 90 days at the latest.",
             "Request Records for Abuse Prevention: To limit excessive requests, we record request times for each user and for each value converted (hashed) from an IP address. The IP-based records also apply to people who view a public share page without signing in.",
             "Access Logs: When you connect to the app or our server, the systems of our hosting providers, Google (Firebase Hosting) and Cloudflare, record information such as your IP address, the address requested, the time, and browser information. This also applies to visitors who are not signed in.",
             "How We Use It: Account information is used for sign-in, identity checks, user support, and plan management; profile and preferences for display and settings; the agreement record to confirm your agreement; and archive data for saving, searching, sharing, and the AI features you request. Usage data is used to understand usage and improve the service. Request records and access logs are used to prevent abuse, maintain security, and investigate errors.",
@@ -311,6 +319,14 @@ const LEGAL_DOCUMENTS = {
       updatedLabel: `시행일: ${LEGAL_EFFECTIVE_DATE}`,
       sections: [
         {
+          heading: "변경 내역",
+          paragraphs: [
+            "2026-12-23: 앱 오류 통계(오류 종류와 코드 위치만 기록)와 공개 공유 페이지 신고를 추가했습니다. 계정 삭제 후 남는 당일 AI 사용 기록은 24시간 이내에 삭제하도록 바꿨습니다.",
+            "2026-12-21: 스크랩에 대한 AI 대화 저장을 추가했습니다. 사이트가 서버의 접속을 막거나 본문을 보내지 않으면, 저장한 링크를 Google이 대신 읽고 요약합니다.",
+            "2026-12-20: 공식 웹사이트나 앱에서 보낸 요청인지 확인하는 절차(Firebase App Check)를 추가했습니다. 같은 Google 계정으로 다시 가입하면 AI 사용량을 이어받습니다. 스크랩에 대해 AI와 대화할 때 개인 메모는 더 이상 전송하지 않습니다.",
+          ],
+        },
+        {
           heading: "1. 수집하는 정보",
           paragraphs: [
             "계정 정보: Google 로그인 시 Firebase 사용자 식별자(UID), 이메일 주소, 기본 표시 이름을 수집합니다. 운영자가 사용자를 조회하고 플랜을 관리할 수 있도록 UID, 이메일 주소, 이용 플랜, 마지막 접속 시각을 서버의 사용자 목록에 보관합니다.",
@@ -321,7 +337,7 @@ const LEGAL_DOCUMENTS = {
             "이용 기록: 앱 열기, 저장, 검색, AI 기능, 공유 등 기능을 이용한 기록을 남깁니다. 사용자별 기록에는 날짜, 이용한 기능, 플랜, 이용 횟수가 포함되며, UID를 변환(해시)한 값으로 구분해 보관합니다. 검색어, 저장한 내용, URL은 포함하지 않습니다. 앱 화면에서 오류가 나면 오류 종류와 코드 위치만 함께 기록하며, 오류 문구는 수집하지 않습니다.",
             "Pro 출시 알림: 출시 알림을 신청하면 신청 시각을 이메일 주소와 함께 사용자 목록에 보관하고, 출시 안내 이메일을 한 번 보내는 데에만 이용합니다. 신청을 취소하거나 계정을 삭제하면, 또는 안내를 보낸 뒤에 신청 기록을 삭제합니다.",
             "AI 결과 신고: AI 결과를 신고하면 신고한 결과, 사유, 직접 작성한 내용을 수집해 문제 확인과 AI 기능 개선에 이용합니다. UID를 변환(해시)한 값으로 구분해 보관하며, 확인을 마치거나 계정을 삭제하면 삭제하고 늦어도 90일 뒤에는 삭제합니다.",
-            "공유 공간 신고: 공유 공간을 신고하면 공간 주소와 제목, 사유, 직접 작성한 내용을 수집해 문제 확인에 이용합니다. 신고한 사람의 정보는 저장하지 않으며, 확인을 마치면 삭제하고 늦어도 90일 뒤에는 삭제합니다.",
+            "공개 공유 페이지 신고: 공개 공유 페이지를 신고하면 공간 주소와 제목, 사유, 직접 작성한 내용을 수집해 문제 확인에 이용합니다. 신고한 사람의 정보는 저장하지 않으며, 확인을 마치면 삭제하고 늦어도 90일 뒤에는 삭제합니다.",
             "남용 방지를 위한 요청 기록: 과도한 요청을 제한하기 위해 사용자별, 그리고 IP 주소를 변환(해시)한 값별로 요청 시각을 기록합니다. IP 기반 기록은 로그인하지 않고 공개 공유 페이지를 보는 사람에게도 적용됩니다.",
             "접속 기록: 앱과 서버에 접속하면 호스팅 회사인 Google(Firebase Hosting)과 Cloudflare의 시스템에 IP 주소, 요청한 주소, 접속 시각, 브라우저 정보 등이 기록됩니다. 로그인하지 않은 방문자에게도 적용됩니다.",
             "이용 목적: 계정 정보는 로그인, 본인 확인, 이용자 지원과 플랜 관리에, 프로필과 설정은 화면 표시와 기능 설정에, 동의 기록은 동의 사실 확인에, 보관함 데이터는 저장·검색·공유와 요청한 AI 기능 제공에 이용합니다. 이용 기록은 이용 현황 파악과 서비스 개선에, 요청 기록과 접속 기록은 남용 방지, 보안과 오류 확인에 이용합니다.",
@@ -528,6 +544,14 @@ const LEGAL_DOCUMENTS = {
       updatedLabel: `発効日: ${LEGAL_EFFECTIVE_DATE}`,
       sections: [
         {
+          heading: "変更履歴",
+          paragraphs: [
+            "2026-12-23：アプリのエラー統計（エラーの種類とコード上の位置のみ）と公開共有ページの報告を追加しました。アカウント削除後の当日の AI 利用記録は、24 時間以内に削除するよう変更しました。",
+            "2026-12-21：スクラップについての AI との会話の保存を追加しました。サイトがサーバーからのアクセスを拒否するか本文を返さない場合は、保存したリンクを Google が代わりに読み取って要約します。",
+            "2026-12-20：公式ウェブサイトまたはアプリからのリクエストかどうかの確認（Firebase App Check）を追加しました。同じ Google アカウントで再登録すると AI 利用量を引き継ぎます。スクラップについて AI と会話するとき、個人メモは送信しなくなりました。",
+          ],
+        },
+        {
           heading: "1. 収集する情報",
           paragraphs: [
             "アカウント情報: Google ログイン時に Firebase ユーザー ID (UID)、メールアドレス、表示名を取得します。運営者がユーザーを確認しプランを管理できるよう、UID、メールアドレス、利用プラン、最終アクセス日時をサーバーのユーザー一覧に保管します。",
@@ -538,7 +562,7 @@ const LEGAL_DOCUMENTS = {
             "利用記録: アプリの起動、保存、検索、AI 機能、共有などの機能の利用を記録します。ユーザーごとの記録には日付、利用した機能、プラン、利用回数が含まれ、UID を変換（ハッシュ化）した値で区別して保管します。検索語、保存した内容、URL は含みません。アプリの画面でエラーが起きた場合は、エラーの種類とコードの位置だけを記録し、エラー本文は収集しません。",
             "Pro 提供開始のお知らせ: お知らせを申請すると、申請時刻をメールアドレスとともにユーザー一覧に保管し、提供開始のメールを1回送る目的にのみ利用します。申請を取り消したとき、アカウントを削除したとき、またはメールの送信後に申請記録を削除します。",
             "AI 結果の報告: AI の結果を報告すると、報告された結果、理由、入力した内容を収集し、問題の確認と AI 機能の改善に利用します。UID を変換（ハッシュ化）した値で区別して保管し、確認が終わったとき、アカウントを削除したとき、または遅くとも 90 日後に削除します。",
-            "共有スペースの報告：共有スペースを報告すると、スペースのアドレスとタイトル、理由、入力した内容を収集し、問題の確認に利用します。報告した人の情報は保存せず、確認が終わったとき、または遅くとも 90 日後に削除します。",
+            "公開共有ページの報告：公開共有ページを報告すると、スペースのアドレスとタイトル、理由、入力した内容を収集し、問題の確認に利用します。報告した人の情報は保存せず、確認が終わったとき、または遅くとも 90 日後に削除します。",
             "不正利用防止のためのリクエスト記録: 過剰なリクエストを制限するため、ユーザーごと、および IP アドレスを変換（ハッシュ化）した値ごとにリクエスト時刻を記録します。IP ベースの記録は、ログインせずに公開共有ページを閲覧する人にも適用されます。",
             "アクセス記録: アプリやサーバーに接続すると、ホスティング会社である Google（Firebase Hosting）と Cloudflare のシステムに、IP アドレス、リクエスト先のアドレス、接続日時、ブラウザ情報などが記録されます。ログインしていない訪問者にも適用されます。",
             "利用目的: アカウント情報はログイン、本人確認、ユーザーサポート、プラン管理に、プロフィールと設定は画面表示と機能の設定に、同意の記録は同意の事実の確認に、アーカイブデータは保存・検索・共有とご要望の AI 機能の提供に利用します。利用記録は利用状況の把握とサービス改善に、リクエスト記録とアクセス記録は不正利用の防止、セキュリティ、エラーの確認に利用します。",
@@ -745,6 +769,14 @@ const LEGAL_DOCUMENTS = {
       updatedLabel: `生效日期：${LEGAL_EFFECTIVE_DATE}`,
       sections: [
         {
+          heading: "变更记录",
+          paragraphs: [
+            "2026-12-23：新增应用错误统计（仅记录错误类型和代码位置）和公开共享页面举报。账号删除后保留的当日 AI 使用记录，改为在 24 小时内删除。",
+            "2026-12-21：新增保存关于收藏的 AI 对话。当网站拒绝我们服务器的访问或未返回正文时，将由 Google 代为读取您保存的链接并生成摘要。",
+            "2026-12-20：新增对请求是否来自官方网站或应用的验证（Firebase App Check）。使用同一 Google 账号重新注册时，将延续 AI 用量。就收藏与 AI 对话时，不再发送个人备注。",
+          ],
+        },
+        {
           heading: "1. 我们收集的信息",
           paragraphs: [
             "账号信息：使用 Google 登录时，我们会获取您的 Firebase 用户 ID (UID)、电子邮箱及默认显示名称。为便于运营者查询用户和管理方案，我们会在服务器的用户列表中保存您的 UID、电子邮箱、使用方案和最近访问时间。",
@@ -755,7 +787,7 @@ const LEGAL_DOCUMENTS = {
             "使用记录：我们会记录打开应用、保存、搜索、AI 功能、分享等功能的使用情况。按用户保存的记录包含日期、所用功能、方案和使用次数，并以 UID 转换（哈希）后的值加以区分。其中不包含搜索词、收藏内容或 URL。应用界面出错时，我们只记录错误类型和代码位置，不收集错误文本。",
             "Pro 推出通知：您申请推出通知后，我们会将申请时间与您的邮箱地址一同保存在用户列表中，仅用于发送一封推出通知邮件。您取消申请、删除账号，或邮件发送完成后，我们会删除该申请记录。",
             "AI 结果举报：您举报 AI 结果时，我们会收集被举报的结果、原因和您填写的内容，用于核查问题和改进 AI 功能。这些信息以 UID 转换（哈希）后的值加以区分，并在核查完成或您删除账号时删除，最迟在 90 天后删除。",
-            "共享空间举报：举报共享空间时，我们会收集空间的地址和标题、原因以及填写的内容，用于核查问题。我们不保存举报人的信息，并在核查完成时删除，最迟在 90 天后删除。",
+            "公开共享页面举报：举报公开共享页面时，我们会收集空间的地址和标题、原因以及填写的内容，用于核查问题。我们不保存举报人的信息，并在核查完成时删除，最迟在 90 天后删除。",
             "用于防止滥用的请求记录：为限制过量请求，我们会按用户以及按 IP 地址转换（哈希）后的值记录请求时间。基于 IP 的记录也适用于未登录而查看公开分享页面的人。",
             "访问日志：当您连接应用或服务器时，托管服务商 Google（Firebase Hosting）和 Cloudflare 的系统会记录 IP 地址、请求的地址、访问时间和浏览器信息等。未登录的访问者也同样适用。",
             "使用目的：账号信息用于登录、身份验证、用户支持和方案管理；个人资料与偏好用于界面显示和功能设置；同意记录用于确认您已同意；收藏数据用于保存、搜索、分享以及提供您请求的 AI 功能。使用记录用于了解使用情况和改进服务；请求记录和访问日志用于防止滥用、保障安全和排查错误。",

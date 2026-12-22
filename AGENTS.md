@@ -132,6 +132,11 @@
 - **ESLint 규칙 (`eslint.config.js`)**: `@eslint/js` recommended, `eslint-plugin-react-hooks`(flat recommended), `eslint-plugin-react-refresh`가 적용됩니다. `no-unused-vars`는 `^[A-Z_]|^motion$` 패턴만 예외이므로 미사용 변수·임포트를 남기지 마세요.
 - **다국어(i18n) 동기화**: 지원 언어는 `en`, `ja`, `ko`, `zh`입니다(`src/i18n/translations.js`). UI 텍스트나 에러 메시지를 추가·변경할 때는 반드시 `en`, `ja`, `ko`, `zh` 4개 사전을 모두 업데이트하세요. 새 언어를 추가할 경우 `firestore.rules`의 `users/{userId}` `language` 허용 목록 및 Worker 프롬프트/자막 언어 처리도 함께 검토해야 합니다.
 - **오류 문구**: 화면에 `error.message`를 직접 보여주지 않고 `formatRequestErrorMessage`(`gemini.js`) 또는 `getRequestErrorKey`(`requestError.js`)로 번역된 문구를 씁니다. 관리자 화면은 예외입니다.
+- **개인정보처리방침 변경 안내**: 처리방침을 바꿀 때는 4개 언어 모두 다음을 지킵니다.
+  - 홈 안내(`privacyUpdate.body`)는 사용자에게 영향이 큰 변경 1~2가지만 **두 문장 이내**의 쉬운 말로 씁니다. 이전 문구에 덧붙이지 말고 새로 쓰며, 나머지는 처리방침 링크로 넘깁니다.
+  - 모든 변경은 처리방침 본문(`src/i18n/legalContent.js`) 맨 위 "변경 내역"에 최신 날짜부터 추가하고 `LEGAL_EFFECTIVE_DATE`를 맞춥니다.
+  - 새로 알릴 내용이 있을 때만 `PRIVACY_UPDATE`(`src/services/consent.js`)의 `id`와 `publishedAt`을 함께 바꿉니다. 문구만 다듬을 때는 바꾸지 않습니다.
+  - 사용자에게 불리하거나 중요한 변경(재동의 필요)은 안내 대신 `TERMS_VERSION`을 올리며, 이때 `firestore.rules`·Worker·Android 앱도 함께 배포해야 하므로 먼저 사용자에게 확인합니다.
 - **스타일 및 반응형 UI**:
   - **디자인 가이드 우선 확인 (`DESIGN.md`)**: 로컬 워크스페이스 루트에 `DESIGN.md`(Git 추적 제외, `.worktreeinclude`로 워크트리 복사)가 존재하면, 신규 기능 구현이나 UI·레이아웃·스타일 변경 작업 전 반드시 먼저 읽고 정의된 디자인 토큰·타이포그래피·컴포넌트 규칙을 따릅니다.
   - Tailwind 등 유틸리티 프레임워크 없이 `src/index.css`와 CSS 변수로 스타일링합니다.
