@@ -16,6 +16,7 @@ import {
   getSiteMetadata,
   isSkipNotice,
   resolveYoutubeAnalysisPlan,
+  getAlternatePageUrls,
   sanitizeHttpUrl,
   scrapeUrlOnServer,
   toReadablePageUrl,
@@ -463,6 +464,7 @@ const readNegativeCache = async (cache, negKey) => {
       upstreamStatus: typeof payload.upstreamStatus === "number" ? payload.upstreamStatus : null,
       reason: typeof payload.reason === "string" ? payload.reason : "negative_cached",
       allowUrlContext: payload.allowUrlContext === true,
+      movedToLogin: payload.movedToLogin === true,
     };
   } catch {
     return null;
@@ -5728,15 +5730,25 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
  * 실패 결과의 `allowUrlContext`는 구글이 대신 읽어도 되는지를 뜻합니다. 사이트가 거부 의사를 밝힌 경우에는 켜지 않습니다.
  * retryDelaysMs: 요청 제한으로 로그인 화면에 보내졌을 때 다시 요청하기 전 대기 시간들. 기다리는 화면이 있는 요청은 비워 둡니다.
  */
-const fetchTargetHtmlInternal = async ({
-  targetUrl: requestedUrl,
+const fetchTargetHtmlInternal = async ({ targetUrl: requestedUrl, ...options }) => {
+  const readableUrl = toReadablePageUrl(requestedUrl.toString());
+  let result = await fetchTargetHtmlOnce({ ...options, targetUrl: new URL(readableUrl) });
+  // 로그인 화면으로 보내졌다면 같은 글의 다른 주소로 한 번씩 더 읽어 봅니다.
+  for (const alternateUrl of getAlternatePageUrls(readableUrl)) {
+    if (!result.movedToLogin) break;
+    result = await fetchTargetHtmlOnce({ ...options, targetUrl: new URL(alternateUrl) });
+  }
+  return result;
+};
+
+const fetchTargetHtmlOnce = async ({
+  targetUrl,
   origin,
   env,
   ctx = null,
   blockedDomains = [],
   retryDelaysMs = [],
 }) => {
-  const targetUrl = new URL(toReadablePageUrl(requestedUrl.toString()));
   if (isDomainBlocked(targetUrl.hostname, blockedDomains)) {
     return {
       ok: false,
@@ -5765,6 +5777,7 @@ const fetchTargetHtmlInternal = async ({
         error: negHit.error,
         upstreamStatus: negHit.upstreamStatus,
         allowUrlContext: negHit.allowUrlContext,
+        movedToLogin: negHit.movedToLogin,
         cached: true,
       };
     }
@@ -5846,6 +5859,7 @@ const fetchTargetHtmlInternal = async ({
           upstreamStatus: upstream.status,
           reason: "upstream_blocked",
           allowUrlContext,
+          movedToLogin,
         });
       }
       return {
@@ -5855,6 +5869,7 @@ const fetchTargetHtmlInternal = async ({
         error: `Upstream HTTP ${upstream.status}`,
         upstreamStatus: upstream.status,
         allowUrlContext,
+        movedToLogin,
       };
     }
 
@@ -5866,6 +5881,7 @@ const fetchTargetHtmlInternal = async ({
         status: 401,
         reason: "login_required",
         error: "Redirected to a login page",
+        movedToLogin: true,
       };
     }
 

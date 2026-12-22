@@ -1,7 +1,7 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { readGeminiUsage } from "../src/aiUsage.js";
-import { toReadablePageUrl } from "../src/scraper.js";
+import { getAlternatePageUrls, toReadablePageUrl } from "../src/scraper.js";
 import { createHarness, createVirtualClock, geminiJson, json } from "./helpers/workerHarness.js";
 
 const PAGE_URL = "https://shop.example.com/goods/1";
@@ -373,6 +373,34 @@ workerTest("instagram: a share link is read from the reels address and saved unc
   assert.deepEqual([doc.status, doc.fullSummary], ["ready", "글 요약"]);
   assert.ok(h.patches.every(({ fields }) => !("url" in fields)));
 });
+
+test("instagram: the post address is the alternate of the reels address", () => {
+  assert.deepEqual(getAlternatePageUrls("https://www.instagram.com/reels/DeHB-hR_kCl/"), [
+    "https://www.instagram.com/p/DeHB-hR_kCl/",
+  ]);
+  assert.deepEqual(getAlternatePageUrls("https://www.instagram.com/some.user_1/"), []);
+  assert.deepEqual(getAlternatePageUrls(PAGE_URL), []);
+});
+
+const POST_URL = "https://www.instagram.com/p/abc123/";
+const LOGIN_URL = "https://www.instagram.com/accounts/login/?next=x";
+const loginPage = () => html("<title>Instagram</title>");
+const post = () => html(`<meta property="og:title" content="유모차 비교"><meta property="og:description" content="${LONG_BODY}">`);
+
+for (const [name, reelsRoute, postRoute, expectedRequests, saved] of [
+  ["read from the post address when the reels address goes to login", () => redirect(LOGIN_URL), post, [REEL_URL, LOGIN_URL, POST_URL], true],
+  ["not read again when the reels address works", post, post, [REEL_URL], true],
+  ["given up when both addresses go to login", () => redirect(LOGIN_URL), () => redirect(LOGIN_URL), [REEL_URL, LOGIN_URL, POST_URL, LOGIN_URL], false],
+]) {
+  workerTest(`instagram: a post is ${name}`, {}, async (h) => {
+    site(h, { [REEL_URL]: reelsRoute, [POST_URL]: postRoute, [LOGIN_URL]: loginPage });
+    google(h);
+    const doc = await save(h, { url: "https://www.instagram.com/reel/abc123/" });
+    assert.deepEqual(h.pageRequests, expectedRequests);
+    assert.equal(doc.fullSummary, saved ? "글 요약" : "");
+    assert.deepEqual([credits(h), urlContextCalls(h)], [saved ? 1 : 0, 0]);
+  });
+}
 
 for (const [name, url] of [
   ["the PC address", "https://blog.naver.com/someone/223000000002"],

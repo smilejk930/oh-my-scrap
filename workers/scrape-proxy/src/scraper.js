@@ -331,6 +331,17 @@ export const toReadablePageUrl = (rawUrl) => {
     : rawUrl;
 };
 
+/**
+ * 읽을 주소가 로그인 화면으로 보내졌을 때 이어서 시도할 같은 글의 다른 주소들입니다.
+ * 인스타그램은 요청 제한이 주소 형태(`/reels/`·`/p/`)별로 따로 걸려, 한쪽이 막혀도 다른 쪽은 열리는 경우가 많습니다.
+ */
+export const getAlternatePageUrls = (rawUrl) => {
+  const url = new URL(rawUrl);
+  if (!INSTAGRAM_HOST_REGEX.test(url.hostname)) return [];
+  const postId = url.pathname.match(INSTAGRAM_POST_PATH_REGEX)?.[1];
+  return postId ? [`https://www.instagram.com/p/${postId}/`] : [];
+};
+
 export const extractYoutubeVideoId = (url) => {
   if (!url || typeof url !== "string") return null;
   const match = url.match(YT_ID_REGEX);
