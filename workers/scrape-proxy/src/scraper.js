@@ -291,7 +291,8 @@ export const formatServerWorkerErrorMessage = (errResult, language = "en") => {
   if (code === "PLAN_REQUIRED") {
     return getMessage(language, "planRequired");
   }
-  return errResult?.error || getMessage(language, "analyzeFailed");
+  // `error`는 영어 원문이나 Gemini 내부 오류라서 화면에 쓰지 않습니다.
+  return getMessage(language, "analyzeFailed");
 };
 
 export const sanitizeHttpUrl = (rawUrl, baseUrl = undefined) => {

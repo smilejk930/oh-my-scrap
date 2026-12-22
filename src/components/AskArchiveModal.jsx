@@ -16,6 +16,7 @@ import MarkdownContent from "./MarkdownContent";
 import AiReportButton from "./AiReportButton";
 import ScrapDetailOverlay from "./ScrapDetailOverlay";
 import { getScrapThumbnailSrc } from "../utils/scrapThumbnail";
+import { stripInlineScrapIds } from "../utils/citations";
 
 let askMsgSeq = 0;
 const nextAskMsgId = (prefix) => {
@@ -155,16 +156,18 @@ const AskArchiveModal = ({
         if (res.quota) {
           updateAiQuota(res.quota);
         }
-        const matchedScraps = res.matchedIds
+        const { text: answerText, ids: inlineIds } = stripInlineScrapIds(res.answer, scrapMap);
+        const matchedScraps = [...new Set([...res.matchedIds, ...inlineIds])]
           .map((id) => scrapMap.get(id))
-          .filter(Boolean);
+          .filter(Boolean)
+          .slice(0, 6);
 
         setMessages((prev) => [
           ...prev,
           {
             id: nextAskMsgId("a"),
             role: "assistant",
-            text: res.answer,
+            text: answerText,
             matchedScraps,
             followUps: res.followUpSuggestions || [],
           },
