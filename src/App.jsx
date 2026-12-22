@@ -33,6 +33,10 @@ const SHARE_CACHE_NAME = "oms-share-target-v1";
 const SHARED_IMAGE_CACHE_PATH = "/__oms_shared_image__";
 
 // 앱은 이 휴대폰에서 처음 열 때 튜토리얼을 보여줍니다. 웹은 새로 가입했을 때만 보여줍니다(기존 웹 사용자에게는 기록이 없음).
+// 사용자가 계정 선택 창(앱)이나 로그인 팝업(웹)을 직접 닫은 경우는 오류로 알리지 않습니다.
+const LOGIN_CANCEL_CODES = new Set(["auth/popup-closed-by-user", "auth/cancelled-popup-request"]);
+const isLoginCancelled = (error) => LOGIN_CANCEL_CODES.has(error?.code);
+
 const shouldShowTutorial = () => {
   if (!isNativePlatform()) return false;
   try {
@@ -319,6 +323,7 @@ const MainApp = () => {
         try {
           await login();
         } catch (error) {
+          if (isLoginCancelled(error)) return;
           console.error("Login failed during clone flow:", error);
           toast.error(t("auth.loginError"));
         }
@@ -573,6 +578,7 @@ const MainApp = () => {
                     try {
                       await login();
                     } catch (error) {
+                      if (isLoginCancelled(error)) return;
                       console.error("Login failed:", error);
                       toast.error(t("auth.loginError"));
                     }
