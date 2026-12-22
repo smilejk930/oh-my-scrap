@@ -57,6 +57,10 @@ const SIGN_OUT_SYNC_TIMEOUT_MS = 4000;
 const CONSENT_SAVE_TIMEOUT_MS = 10000;
 // Worker는 실패 응답을 보낸 뒤 환불을 마칠 수 있어, 바로 조회하면 환불 전 값이 보입니다.
 const QUOTA_RECHECK_DELAY_MS = 1000;
+const QUOTA_RESET_JITTER_MS = 30 * 1000;
+const QUOTA_RESET_RETRY_MS = 60 * 1000;
+// setTimeout은 약 24.8일을 넘기면 바로 실행되므로 그보다 짧게 자르고, 일찍 깨면 다시 예약합니다.
+const MAX_TIMER_DELAY_MS = 24 * 60 * 60 * 1000;
 
 // 앱의 WebView에서는 Google이 팝업 로그인을 막으므로 휴대폰의 계정 선택 창을 씁니다.
 const signInWithGoogle = async () => {
@@ -161,6 +165,48 @@ export const AuthProvider = ({ children }) => {
     },
     [refreshAiQuota, updateAiQuota]
   );
+
+  // 하루 크레딧이 초기화되면 앱을 켜 둔 채여도 배지·안내 창·내 정보의 남은 크레딧을 새로 받습니다.
+  // 휴대폰이 잠들면 타이머가 멈추므로, 화면이 다시 보일 때도 초기화 시각이 지났는지 확인합니다.
+  const dailyResetAt = aiQuota?.resetAt || "";
+  useEffect(() => {
+    const resetMs = Date.parse(dailyResetAt);
+    if (!Number.isFinite(resetMs)) return undefined;
+    let busy = false;
+    let active = true;
+    let timer = null;
+    const schedule = (delay) => {
+      clearTimeout(timer);
+      if (!active) return;
+      timer = setTimeout(refreshIfReset, Math.min(Math.max(0, delay), MAX_TIMER_DELAY_MS));
+    };
+    // 화면 이벤트(event 있음)는 초기화 전이면 무시하고, 타이머가 너무 일찍 깨면 다시 예약합니다.
+    function refreshIfReset(event) {
+      if (Date.now() < resetMs) {
+        if (!event) schedule(resetMs - Date.now());
+        return;
+      }
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      refreshAiQuota()
+        .catch(() => null)
+        .then((quota) => {
+          busy = false;
+          // 요청이 실패했거나 기기 시계가 서버보다 빨라 아직 초기화 전이면 잠시 뒤 다시 확인합니다.
+          if (!quota || quota.resetAt === dailyResetAt) schedule(QUOTA_RESET_RETRY_MS);
+        });
+    }
+    // 모든 사용자가 같은 순간에 요청하지 않도록 최대 30초 늦춥니다.
+    schedule(resetMs - Date.now() + Math.floor(Math.random() * QUOTA_RESET_JITTER_MS));
+    document.addEventListener("visibilitychange", refreshIfReset);
+    window.addEventListener("focus", refreshIfReset);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshIfReset);
+      window.removeEventListener("focus", refreshIfReset);
+    };
+  }, [dailyResetAt, refreshAiQuota]);
 
   useEffect(() => {
     let cancelled = false;
