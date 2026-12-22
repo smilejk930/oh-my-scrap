@@ -6,7 +6,6 @@ import {
   Plus,
   Sparkles,
   Pencil,
-  Search,
   SlidersHorizontal,
   List,
   LayoutGrid,
@@ -34,8 +33,6 @@ const MobileSpaceDrawer = ({
   onOpenCreateSpace,
   onEditSpace,
   onOpenAutoOrganize,
-  onOpenSearch,
-  onOpenAskAi,
   onOpenTools,
   viewMode,
   setViewMode,
@@ -50,7 +47,6 @@ const MobileSpaceDrawer = ({
       if (e.key !== "Escape") return;
       if (
         document.querySelector(".dialog-overlay") ||
-        document.querySelector(".mobile-search-overlay") ||
         document.querySelector(".tag-browser-overlay") ||
         document.querySelector(".scrap-detail-overlay")
       ) {
@@ -237,28 +233,6 @@ const MobileSpaceDrawer = ({
       </div>
 
       <div className="mobile-drawer-footer">
-        <div className="mobile-drawer-utility-row">
-          <button
-            type="button"
-            className="mobile-drawer-search-pill"
-            onClick={onOpenSearch}
-          >
-            <Search size={16} aria-hidden="true" />
-            <span>{t("list.searchShort")}</span>
-          </button>
-
-          <button
-            type="button"
-            className="mobile-drawer-ask-btn"
-            data-tour="ask"
-            onClick={onOpenAskAi}
-            title={t("list.askAiTitle")}
-          >
-            <Sparkles size={15} aria-hidden="true" />
-            <span>{t("list.askAi")}</span>
-          </button>
-        </div>
-
         <div className="mobile-drawer-meta-row">
           <button
             type="button"

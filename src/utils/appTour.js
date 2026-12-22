@@ -33,7 +33,7 @@ export const TOUR_STEPS = [
   },
   { id: "spaces", scene: "menu", target: '[data-tour="spaces"]' },
   { id: "insight", scene: "insight", target: ".synthesize-modal-box .synthesize-preset-grid" },
-  { id: "ask", scene: "menu", target: '[data-tour="ask"]' },
+  { id: "ask", scene: "find", target: '[data-tour="ask"]' },
   { id: "answer", scene: "ask", target: ".ask-messages .ask-bubble.assistant" },
 ];
 

@@ -15,6 +15,13 @@ const TARGET_TIMEOUT_MS = 3000;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
+/** 설치 여부나 화면 크기에 따라 쓰는 방법이 다른 단계는 설명을 따로 둡니다. */
+const getDescKey = (id) => {
+  if (id === "link" && !isNativePlatform()) return "tutorial.linkDescWeb";
+  if (id === "ask" && window.innerWidth <= 768) return "tutorial.askDescMobile";
+  return `tutorial.${id}Desc`;
+};
+
 const findTarget = (selector) =>
   [...document.querySelectorAll(selector)].find((el) => {
     const rect = el.getBoundingClientRect();
@@ -173,7 +180,7 @@ const AppTour = ({ step, onStepChange, onClose }) => {
         tabIndex={-1}
       >
         <h2 id="app-tour-title">{t(`tutorial.${id}Title`)}</h2>
-        <p id="app-tour-desc">{t(`tutorial.${id}Desc${id === "link" && !isNativePlatform() ? "Web" : ""}`)}</p>
+        <p id="app-tour-desc">{t(getDescKey(id))}</p>
         <div className="app-tour-actions">
           <span className="app-tour-count">
             {step + 1} / {TOUR_STEPS.length}

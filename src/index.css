@@ -1618,63 +1618,6 @@ input:focus {
     padding: 10px 14px calc(12px + var(--safe-bottom));
     border-top: 1px solid var(--hairline-soft);
     background: var(--surface);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .mobile-drawer-utility-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .mobile-drawer-search-pill {
-    flex: 1;
-    min-width: 0;
-    height: calc(40px * var(--control-scale));
-    padding: 0 14px;
-    border-radius: var(--radius-full);
-    border: 1px solid var(--hairline-soft);
-    background: var(--surface-subtle);
-    color: var(--text-secondary);
-    font-family: var(--font-sans);
-    font-size: var(--fs-14);
-    font-weight: 400;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    text-align: left;
-    transition: background-color 0.14s ease, color 0.14s ease;
-  }
-
-  .mobile-drawer-search-pill:active {
-    background: var(--surface-tonal);
-    color: var(--text-primary);
-  }
-
-  .mobile-drawer-ask-btn {
-    height: calc(40px * var(--control-scale));
-    padding: 0 13px;
-    border-radius: var(--radius-full);
-    border: 1px solid rgba(1, 106, 113, 0.18);
-    background: var(--accent-tint);
-    color: var(--accent-color);
-    font-family: var(--font-sans);
-    font-size: var(--fs-13);
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-    flex-shrink: 0;
-    cursor: pointer;
-    transition: background-color 0.14s ease;
-  }
-
-  .mobile-drawer-ask-btn:active {
-    background: var(--accent-tint-hover);
   }
 
   .mobile-drawer-meta-row {
@@ -5032,37 +4975,106 @@ a.tool-action-btn {
 
 /* Mobile Bottom Navigation Actions */
 .mobile-nav-actions {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   pointer-events: auto;
 }
 
-.mobile-ask-btn {
+.mobile-find-btn {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  width: calc(38px * var(--control-scale));
   height: calc(38px * var(--control-scale));
-  padding: 0 14px;
+  padding: 0;
   border-radius: var(--radius-full);
   border: 1px solid rgba(1, 106, 113, 0.18);
   background: var(--accent-tint);
   color: var(--accent-color);
   box-shadow: var(--shadow-level-2);
-  font-weight: 500;
-  font-size: var(--fs-13);
   cursor: pointer;
-  white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.mobile-ask-btn:hover {
-  background: var(--accent-tint-hover);
+.mobile-find-btn.is-open {
+  background: var(--surface);
+  border-color: var(--hairline);
+  color: var(--text-primary);
 }
 
-.mobile-ask-btn:focus-visible {
+.mobile-find-icon {
+  position: relative;
+  display: inline-flex;
+  animation: mobile-find-icon-in 0.18s ease;
+}
+
+.mobile-find-spark {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+}
+
+/* 열려 있는 동안 바깥을 누르면 목록 대신 메뉴만 닫힌다 */
+.mobile-find-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(11, 40, 51, 0.16);
+}
+
+.mobile-find-options {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  min-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: mobile-find-options-in 0.18s ease;
+}
+
+.mobile-find-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: calc(42px * var(--control-scale));
+  padding: 0 18px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-level-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-find-option.is-ai {
+  color: var(--accent-color);
+}
+
+.mobile-find-option:active {
+  background: var(--surface-subtle);
+}
+
+.mobile-find-btn:focus-visible,
+.mobile-find-option:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: 2px;
+}
+
+@keyframes mobile-find-icon-in {
+  from { opacity: 0; transform: rotate(-45deg) scale(0.8); }
+}
+
+@keyframes mobile-find-options-in {
+  from { opacity: 0; transform: translateY(10px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

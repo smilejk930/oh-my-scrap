@@ -181,7 +181,7 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
       ["이 글이 더 궁금하면 물어보세요", "#scrap-item-tour-sample .scrap-chat-panel"],
       ["주제별로 나눠 보세요", ".mobile-space-drawer.is-open .mobile-drawer-section-head"],
       ["모은 글을 하나로 정리해요", ".synthesize-modal-box .synthesize-preset-grid"],
-      ["기억 안 나면 물어보세요", ".mobile-space-drawer.is-open .mobile-drawer-ask-btn"],
+      ["필요할 때 바로 찾아보세요", ".mobile-find-options"],
       ["답과 출처를 함께 보여줘요", ".ask-bubble.assistant .ask-sources-block"],
     ];
     for (const [index, [name, target]] of steps.entries()) {
@@ -223,6 +223,13 @@ test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (
     assert.equal(await dialog.count(), 1, "뒤로가기 한 번에 아래 모달까지 닫힘");
     await back();
     await dialog.waitFor({ state: "detached" });
+    assert.equal(await minimized(), 0);
+
+    // 펼친 찾기 메뉴도 뒤로가기로 닫힙니다.
+    await page.locator(".mobile-find-btn").click();
+    await page.locator(".mobile-find-options").waitFor();
+    await back();
+    await page.locator(".mobile-find-options").waitFor({ state: "detached" });
     assert.equal(await minimized(), 0);
 
     // 닫을 것이 없으면 앱을 백그라운드로 보냅니다.

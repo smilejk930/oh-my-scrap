@@ -1359,12 +1359,29 @@ for (const { name, options } of viewports) {
     await acceptTerms(page);
 
     if (name === "mobile") {
-      await page.locator(".mobile-ask-btn").click();
+      const find = page.locator(".mobile-find-btn");
+      const options = page.locator(".mobile-find-options");
+      const search = page.locator(".mobile-search-overlay");
+      await find.click();
+      await page.screenshot({ path: `${SHOT_DIR}/mobile-find-menu.png` });
+      await page.mouse.click(60, 300);
+      await options.waitFor({ state: "detached" });
+      await find.click();
+      await page.keyboard.press("Escape");
+      await options.waitFor({ state: "detached" });
+      await find.click();
+      await options.getByRole("button", { name: "검색" }).click();
+      await search.waitFor();
+      assert.equal(await options.count(), 0, "검색을 골라도 메뉴가 남음");
+      await page.keyboard.press("Escape");
+      await search.waitFor({ state: "detached" });
+      await find.click();
+      await options.getByRole("button", { name: "AI에게 묻기" }).click();
       const ask = page.locator(".ask-modal-box");
       await ask.waitFor();
       await page.keyboard.press("Escape");
       await ask.waitFor({ state: "detached" });
-      await page.screenshot({ path: `${SHOT_DIR}/mobile-ask-button.png` });
+      await page.screenshot({ path: `${SHOT_DIR}/mobile-find-closed.png` });
       await page.locator(".mobile-drawer-trigger-btn").first().click();
       await page.locator(".mobile-space-drawer.is-open").getByRole("button", { name: /도구/ }).click();
     } else {

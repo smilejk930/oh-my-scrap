@@ -25,6 +25,7 @@ import RediscoverBanner from "./RediscoverBanner";
 import AskArchiveModal from "./AskArchiveModal";
 import SpaceRail, { SpaceFilterDropdown } from "./SpaceRail";
 import MobileSpaceDrawer from "./MobileSpaceDrawer";
+import MobileFindMenu from "./MobileFindMenu";
 import MobileSearchOverlay from "./MobileSearchOverlay";
 import TagBrowserOverlay from "./TagBrowserOverlay";
 import ScrapDetailOverlay from "./ScrapDetailOverlay";
@@ -963,7 +964,7 @@ const ScrapList = ({
     openAutoOrganizeModal();
   }, [openAutoOrganizeModal]);
 
-  const handleDrawerOpenSearch = useCallback(() => {
+  const handleOpenMobileSearch = useCallback(() => {
     setIsMobileSearchOpen(true);
   }, []);
 
@@ -987,7 +988,6 @@ const ScrapList = ({
   );
 
   const handleOpenAskAi = useCallback(() => {
-    setIsMobileDrawerOpen(false);
     setAskInitialQuestion("");
     setIsAskOpen(true);
   }, []);
@@ -999,7 +999,6 @@ const ScrapList = ({
 
   const handleMobileSearchAskAi = useCallback((queryText) => {
     setIsMobileSearchOpen(false);
-    setIsMobileDrawerOpen(false);
     setAskInitialQuestion(queryText || "");
     setIsAskOpen(true);
   }, []);
@@ -1689,8 +1688,6 @@ const ScrapList = ({
         onOpenCreateSpace={handleDrawerCreateSpace}
         onEditSpace={handleDrawerEditSpace}
         onOpenAutoOrganize={handleDrawerAutoOrganize}
-        onOpenSearch={handleDrawerOpenSearch}
-        onOpenAskAi={handleOpenAskAi}
         onOpenTools={handleDrawerOpenTools}
         viewMode={viewMode}
         setViewMode={setViewMode}
@@ -1834,16 +1831,11 @@ const ScrapList = ({
 
       <nav className={`mobile-only mobile-bottom-nav ${isMobileDrawerOpen ? "is-shifted" : ""}`}>
         <div className="mobile-nav-actions">
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.92 }}
-            onClick={handleOpenAskAi}
-            className="mobile-ask-btn"
-            title={t("list.askAiTitle")}
-          >
-            <Sparkles size={15} aria-hidden="true" />
-            <span>{t("list.askAi")}</span>
-          </motion.button>
+          <MobileFindMenu
+            onOpenSearch={handleOpenMobileSearch}
+            onOpenAskAi={handleOpenAskAi}
+            forcedOpen={tour ? tourScene === "find" : undefined}
+          />
 
           {onAddClick && (
             <motion.button
