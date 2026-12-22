@@ -97,15 +97,20 @@ async function withEdit({ keyFile, packageName, commit = true }, work) {
   }
 }
 
-/** 아직 공개되지 않은 앱은 초안 출시만 허용되므로, 그 오류가 나면 초안으로 다시 시도합니다. */
+/**
+ * 아직 공개되지 않은 앱은 초안 출시만 허용되므로, 그 오류가 나면 초안으로 다시 시도합니다.
+ * 이 오류는 트랙을 바꿀 때(PUT)가 아니라 확정할 때 나올 수 있어, 확정 전에 validate 로 먼저 확인합니다.
+ */
 async function putTrackRelease(call, editUrl, track, release) {
+  const put = (next) => call(`${editUrl}/tracks/${track}`, { method: 'PUT', json: { track, releases: [next] } })
   try {
-    await call(`${editUrl}/tracks/${track}`, { method: 'PUT', json: { track, releases: [release] } })
+    await put(release)
+    await call(`${editUrl}:validate`, { method: 'POST' })
     return release.status
   } catch (error) {
     if (!/draft/i.test(error.apiMessage) || release.status === 'draft') throw error
     const { userFraction: _userFraction, ...rest } = release
-    await call(`${editUrl}/tracks/${track}`, { method: 'PUT', json: { track, releases: [{ ...rest, status: 'draft' }] } })
+    await put({ ...rest, status: 'draft' })
     return 'draft'
   }
 }
