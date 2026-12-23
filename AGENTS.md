@@ -78,7 +78,9 @@
   - 통합 배포: `npx firebase-tools deploy --only hosting,firestore`
 
 ### 검증 기준
-- 별도 단위 테스트 스크립트가 없으므로, 코드 변경 후 기본 검증으로 `npm run lint`와 `npm run build`를 실행해 오류가 없음을 확인합니다. (화면 동작이 바뀌면 `npm run e2e`로 에뮬레이터 + 헤드리스 Chromium 자동 점검을 실행합니다. 설치 방법은 [scripts/README.md](./scripts/README.md) 참고)
+- 코드 변경 후 기본 검증으로 `npm run lint`, `npm test`(`tests/*.test.js`), `npm run build`를 실행해 오류가 없음을 확인합니다. 번역·약관 문구만 바꿔도 구조를 검사하는 테스트가 있으므로 생략하지 않습니다.
+- Worker를 변경하면 `cd workers/scrape-proxy ; npm test`도 실행합니다. `npm run deploy`도 두 테스트를 자동으로 실행하고 실패하면 배포를 멈추지만, 커밋 전에 먼저 확인합니다.
+- 화면 동작이 바뀌면 `npm run e2e`로 에뮬레이터 + 헤드리스 Chromium 자동 점검을 실행합니다. 설치 방법은 [scripts/README.md](./scripts/README.md) 참고
 
 ---
 

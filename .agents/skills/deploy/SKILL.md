@@ -42,7 +42,7 @@ npm run deploy:dry
     - **브랜치**: `<branch> @ <shortHead>`
     - **배포 대상**: `<예: Cloudflare Workers, Firebase Hosting>`
     - **의존성 동기화**: `<없음 / 자동 npm install 예정>`
-    - **실행 예정**: 사전 검증(`lint` / `build` / `wrangler dry-run`) → 원격 배포
+    - **실행 예정**: 사전 검증(`test` / `lint` / `build` / `wrangler dry-run`) → 원격 배포
     ```
   - `ask_question` 선택지 구성:
     - `"(Recommended) 예, 위 계획대로 운영 배포를 진행합니다"`
@@ -71,7 +71,7 @@ node scripts/deploy.mjs --check
 ### 스크립트 자동 수행 순서
 
 1. **의존성 자동 동기화**: 선택된 타겟(루트 및 `workers/scrape-proxy`)의 `package.json`·`package-lock.json` 대비 누락·버전 불일치를 검사해 자동 `npm install`을 실행합니다(`--no-install` 지정 시 오류로 중단).
-2. **사전 검증**: Hosting/프리뷰 포함 시 `npm run lint` → `npm run build`, Workers 포함 시 `npx wrangler deploy --dry-run`을 통과해야 원격 배포로 넘어갑니다.
+2. **사전 검증**: 루트 `npm test`(모든 대상)와 Worker `npm test`(Workers 포함 시), Hosting/프리뷰 포함 시 `npm run lint` → `npm run build`, Workers 포함 시 `npx wrangler deploy --dry-run`을 통과해야 원격 배포로 넘어갑니다.
 3. **원격 배포 및 헬스체크**: `Cloudflare Workers` 배포 → `https://api.ohmyscrap.app/health` 헬스체크(최대 3회) 통과 → `Firebase`(`hosting` / `firestore:rules` / `firestore:indexes`) 배포 순으로 실행합니다.
 4. **Android 앱 (`--android` 지정 시)**: 사전 검증 단계에서 APK를 빌드해 버전과 서명을 확인하고, 다른 배포가 모두 성공한 뒤 마지막에 테스터에게 전달합니다. 사용자가 요청하지 않으면 붙이지 않습니다.
 5. **배포 기준 커밋 기록**: 성공한 타겟(미커밋 변경이 없는 경우)의 기준 커밋을 `.firebase/deploy-state.json`에 자동 저장합니다.
@@ -107,7 +107,7 @@ node scripts/deploy.mjs --check
 | 앱 | `--bump-android [patch\|minor\|major]` | 배포 없이 앱 버전만 올림 (커밋 전 실행) |
 | 프리뷰 | `--preview [채널]` / `--expires <기간>` | Firebase Hosting 프리뷰 채널 배포 (기본 `preview`, `7d`) |
 | 실행 제어 | `-f`, `-y`, `--yes` | 대화형 확인 프롬프트 생략 |
-| 실행 제어 | `-n`, `--dry-run` / `--check` | 실행 예정 분석만 출력 / 사전 검증(`lint`·`build`·`wrangler`)만 수행 |
+| 실행 제어 | `-n`, `--dry-run` / `--check` | 실행 예정 분석만 출력 / 사전 검증(`test`·`lint`·`build`·`wrangler`)만 수행 |
 | 안전장치 | `--no-install` | 의존성 불일치 감지 시 자동 `npm install` 대신 오류 중단 |
 | 안전장치 | `--allow-branch` / `--allow-dirty` | `main` 외 브랜치 또는 미커밋 상태 배포 허용 |
 | 기타 | `--no-health-check` / `--mark-deployed` | Workers 헬스체크 생략 / 원격 배포 없이 현재 `HEAD` 기준 커밋 기록 |

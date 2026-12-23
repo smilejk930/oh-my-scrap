@@ -125,7 +125,7 @@ node scripts/deploy.mjs --all -f
 | `--expires <기간>` | 프리뷰 채널 만료 기간 (기본: `7d`, 예: `24h`, `7d`) |
 | `-f`, `-y`, `--yes` | 대화형 승인 프롬프트 생략 |
 | `-n`, `--dry-run` | 빌드·원격 배포 없이 변경 분석과 예정 명령만 출력 |
-| `--check` | 사전 검증(`lint`, `build`, `wrangler deploy --dry-run`)만 실행하고 종료 |
+| `--check` | 사전 검증(`test`, `lint`, `build`, `wrangler deploy --dry-run`)만 실행하고 종료 |
 | `--no-install` | 의존성 누락·버전 불일치 감지 시 자동 `npm install` 대신 오류로 중단 |
 | `--allow-branch` | `main` 외 브랜치에서도 프로덕션 배포 허용 |
 | `--allow-dirty` | 커밋되지 않은 변경사항이 있어도 프로덕션 배포 허용 |
@@ -136,7 +136,7 @@ node scripts/deploy.mjs --all -f
 
 1. **타겟별 변경 자동 감지 (`.firebase/deploy-state.json`)**: `workers`, `hosting`, `firestoreRules`, `firestoreIndexes`별로 마지막 성공 배포 커밋을 `.firebase/deploy-state.json`(Git 무시 대상)에 기록하고, 이후 변경된 대상만 자동으로 선택합니다. (기존 수동 배포 직후라면 `node scripts/deploy.mjs --mark-deployed`로 현재 `HEAD`를 기준 커밋으로 맞출 수 있습니다.)
 2. **브랜치·작업 트리 보호**: 프로덕션 배포 시 `main` 브랜치가 아니거나 커밋되지 않은 변경사항이 있으면 경고를 띄우며, `-f`/`-y` 비대화형 모드에서는 `--allow-branch` / `--allow-dirty` 없이는 중단합니다.
-3. **사전 검증 우선**: 원격 배포를 시작하기 전에 배포 대상(루트/`workers/scrape-proxy`)의 `package.json`·`package-lock.json` 대비 의존성 누락·버전 불일치를 먼저 점검해 자동 동기화(`--no-install` 시 오류 중단)한 뒤, Hosting은 `npm run lint` → `npm run build`, Workers는 `npx wrangler deploy --dry-run`을 통과해야 진행합니다.
+3. **사전 검증 우선**: 원격 배포를 시작하기 전에 배포 대상(루트/`workers/scrape-proxy`)의 `package.json`·`package-lock.json` 대비 의존성 누락·버전 불일치를 먼저 점검해 자동 동기화(`--no-install` 시 오류 중단)합니다. 그다음 루트 `npm test`(모든 대상)와 Worker `npm test`(Workers 포함 시)를 실행해 하나라도 실패하면 중단하고, Hosting은 `npm run lint` → `npm run build`, Workers는 `npx wrangler deploy --dry-run`을 통과해야 진행합니다.
 4. **의존성 순서 준수**: Workers 변경이 포함된 경우 `Workers 배포` → `https://api.ohmyscrap.app/health` 헬스체크(최대 3회) 통과 후에만 `Firebase` 배포를 실행합니다.
 
 ### Android 앱 배포 (`android-utils.mjs`, `play-upload.mjs`)

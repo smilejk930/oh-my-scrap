@@ -82,7 +82,7 @@ ${color.bold('배포 대상 (미지정 시 마지막 배포 이후 변경된 대
 ${color.bold('실행 제어 및 안전장치:')}
   -f, -y, --yes         확인 프롬프트 없이 즉시 배포 진행
   -n, --dry-run         실제 빌드/배포 없이 대상 분석 및 실행 예정 명령만 출력
-  --check               사전 검증(lint, build, wrangler dry-run)만 실행하고 종료
+  --check               사전 검증(test, lint, build, wrangler dry-run)만 실행하고 종료
   --no-install          의존성 누락·불일치 감지 시 자동 npm install 대신 오류로 중단
   --allow-branch        main 외 브랜치에서도 프로덕션 배포 허용
   --allow-dirty         커밋되지 않은 변경사항이 있어도 배포 허용
@@ -632,10 +632,8 @@ function validatePrerequisites(repoRoot, selected, options) {
 }
 
 function ensureDeployDependencies(repoRoot, workerDir, selected, options) {
-  const targets = []
-  if (selected.hosting || selected.android || options.preview) {
-    targets.push({ dir: repoRoot, label: '프론트엔드(루트)' })
-  }
+  // 루트 테스트를 모든 배포에서 실행하므로 루트 의존성은 항상 확인합니다.
+  const targets = [{ dir: repoRoot, label: '프론트엔드(루트)' }]
   if (selected.workers) {
     targets.push({ dir: workerDir, label: 'Cloudflare Workers(workers/scrape-proxy)' })
   }
@@ -691,6 +689,27 @@ function ensureDeployDependencies(repoRoot, workerDir, selected, options) {
     }
 
     console.log(color.green(`  ✔ ${target.label} 의존성 동기화 완료`))
+  }
+}
+
+/**
+ * 원격 변경 전에 테스트를 실행하고 하나라도 실패하면 배포를 중단합니다.
+ * 루트 테스트는 웹·Worker·Firestore 규칙이 서로 맞는지도 검사하므로 대상과 관계없이 실행합니다.
+ */
+function runDeployTests(repoRoot, workerDir, selected, options) {
+  const suites = [{ dir: repoRoot, label: '프론트엔드(루트) 테스트' }]
+  if (selected.workers) suites.push({ dir: workerDir, label: 'Cloudflare Workers 테스트' })
+
+  for (const suite of suites) {
+    const res = runShellCommand('npm test', {
+      cwd: suite.dir,
+      label: suite.label,
+      dryRun: options.dryRun,
+    })
+    if (!res.ok) {
+      console.error(color.red(`✖ ${suite.label}에 실패해 배포를 중단합니다.`))
+      process.exit(res.status || 1)
+    }
   }
 }
 
@@ -1026,6 +1045,7 @@ async function main() {
   // 1단계: 사전 검증 (원격 변경 전 모든 로컬 검증 수행)
   console.log(color.bold('1. 사전 검증'))
   ensureDeployDependencies(repoRoot, workerDir, selected, options)
+  runDeployTests(repoRoot, workerDir, selected, options)
   if (selected.hosting || selected.android || options.preview) {
     const lintRes = runShellCommand('npm run lint', {
       cwd: repoRoot,
