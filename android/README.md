@@ -18,7 +18,7 @@ npm run android:open   # Android Studio에서 열기
 
 ## 테스터에게 배포
 
-`/ship-deploy -fpa` 또는 `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`로 APK를 빌드해 Firebase App Distribution에 올리고, 같은 버전의 AAB를 Google Play 내부 테스트 트랙에 올립니다. 준비물과 동작은 [scripts/README.md](../scripts/README.md)를 참고하세요.
+`/ship-deploy -fpa` 또는 `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`로 APK를 빌드해 Firebase App Distribution에 올리고, 같은 버전의 AAB를 Google Play 내부 테스트 트랙에 올립니다. `ship-deploy -a`는 이어서 비공개 테스트 트랙도 같은 버전으로 교체합니다. 준비물과 동작은 [scripts/README.md](../scripts/README.md)를 참고하세요.
 
 ## Google Play 업로드용 번들
 
@@ -26,6 +26,7 @@ npm run android:open   # Android Studio에서 열기
 npm run android:bundle              # android/app/build/outputs/bundle/release/app-release.aab
 npm run android:bundle -- --upload  # 만든 뒤 Google Play 내부 테스트 트랙에 올리기
 npm run android:promote             # 내부 테스트의 최신 버전을 운영에 출시 (--rollout 20 으로 단계적 출시)
+npm run android:promote -- --to alpha # 내부 테스트의 최신 버전으로 비공개 테스트 교체 (ship-deploy -a 에 포함)
 ```
 
 - 보통은 `deploy.mjs --android`가 함께 만들고 올리므로 따로 실행할 일은 Play 업로드를 다시 할 때뿐입니다. 한 번 올린 `versionCode`는 다시 쓸 수 없습니다.

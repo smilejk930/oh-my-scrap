@@ -30,7 +30,7 @@
 - [android/README.md](./android/README.md) — Capacitor 9 Android 프로젝트 준비물·실행·불변식
 - [workers/scrape-proxy/README.md](./workers/scrape-proxy/README.md) — Cloudflare Workers 엔드포인트, 보안·SSRF·인코딩·AI 모델 폴백 정책
 - `.agents/skills/deploy/SKILL.md` — 통합 운영 배포(`npm run deploy` / `scripts/deploy.mjs`) 사전 검증 및 승인 절차
-- `.agents/skills/ship-deploy/SKILL.md` — 커밋(`git-commit`) → 브랜치 동기화(`sync-branches`) → 운영 배포(`deploy`) 3단계 원샷 파이프라인 절차(`-f` 자동 실행, `-p` push, `-a` Android 앱 배포, `-t` 할 일 문서 현행화·전파, `-fpat`처럼 묶어 쓰기 지원)
+- `.agents/skills/ship-deploy/SKILL.md` — 커밋(`git-commit`) → 브랜치 동기화(`sync-branches`) → 운영 배포(`deploy`) 3단계 원샷 파이프라인 절차(`-f` 자동 실행, `-p` push, `-a` Android 앱 배포와 Play 비공개 테스트 교체, `-t` 할 일 문서 현행화·전파, `-fpat`처럼 묶어 쓰기 지원)
 - `.agents/skills/sync-todo/SKILL.md` — `docs/private/todo-list`(Git 무시) 현행화 및 `main`·전체 워크트리 전파(`scripts/sync-todo.mjs`) 절차
 
 ### 주의할 파일/디렉터리
@@ -53,7 +53,7 @@
 ### Android 앱
 - `npm run android:sync`: 웹 빌드 후 `android/`로 복사 (Node 24 이상 필요, 준비물은 [android/README.md](./android/README.md) 참고)
 - `npm run android:open`: Android Studio에서 열기
-- `npm run android:promote`: Play 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 운영 트랙에 출시 (`--list`, `--rollout <퍼센트>`, `-n`, `-f`; `ship-deploy`에 포함하지 않고 직접 실행)
+- `npm run android:promote`: Play 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 운영 트랙에 출시 (`--list`, `--rollout <퍼센트>`, `-n`, `-f`; 운영 출시는 `ship-deploy`에 포함하지 않고 직접 실행하며, 비공개 테스트 교체만 `ship-deploy -a`에 포함)
 - `npm run android:bundle`: Google Play 업로드용 서명된 AAB 생성, `-- --upload`면 Play 내부 테스트 트랙에 업로드 (업로드 키·서비스 계정 키 `play-service-account.json`은 저장소 밖 `~/.config/oh-my-scrap/`)
 - `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`: APK 빌드 후 테스터에게 전달하고 같은 버전 AAB를 Google Play 내부 테스트에 업로드 (`.env`의 `ANDROID_TESTERS` 필요, [scripts/README.md](./scripts/README.md) 참고)
 

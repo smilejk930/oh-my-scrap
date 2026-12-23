@@ -155,7 +155,7 @@ npm run android:promote                  # internal 최신 버전을 production�
 - **준비물**: JDK 21, Android SDK, Node 24 이상(`~/.local/opt/{jdk-21,android-sdk,node-24}` 우선, 없으면 `JAVA_HOME`·`ANDROID_HOME`·현재 Node), `android/app/google-services.json`, `.env`의 `ANDROID_TESTERS=이메일[,이메일]`. ARM Linux는 `~/.local/opt/x86-compat/wrap/aapt2`(x86 `aapt2`를 `qemu`로 실행하는 래퍼)도 필요합니다.
 - **서명**: App Distribution용 APK는 테스트용 디버그 키, Google Play용 AAB는 업로드 키로 서명합니다. 업로드 키가 없으면 AAB를 건너뜁니다. 업로드 키는 [android/README.md](../android/README.md)를 참고하세요.
 - **Google Play 업로드**: 서비스 계정 키(`~/.config/oh-my-scrap/play-service-account.json` 또는 `PLAY_SERVICE_ACCOUNT`)가 있으면 Play Developer API로 `internal` 트랙에 번들과 `mapping.txt`를 올리고 커밋 제목으로 만든 출시 노트(`ko-KR`)를 붙입니다. 아직 공개되지 않은 앱이라 Play가 초안만 허용하면 초안으로 올리며, 이때는 Play Console에서 출시를 눌러야 합니다. 키가 없으면 AAB만 만들고 경로를 안내합니다. 추가 패키지 없이 Node 내장 `crypto`·`fetch`를 씁니다.
-- **운영 승격 (`android-promote.mjs`)**: 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 다른 트랙(기본 `production`)에 출시합니다. `--from`(기본 `internal`), `--to`, `--version-code`(기본: `--from` 트랙의 최신), `--rollout <1~99>`(일부 사용자에게 단계적 출시), `-n`(바꾸지 않고 확인), `-f`(확인 질문 생략)를 받습니다. 출시 노트는 `--from` 트랙의 것을 그대로 씁니다. 운영 출시는 되돌리기 어려우므로 `ship-deploy`에 넣지 않고 직접 실행합니다. 서비스 계정에 Play Console 운영 출시 권한이 있어야 합니다.
+- **운영 승격 (`android-promote.mjs`)**: 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 다른 트랙(기본 `production`)에 출시합니다. `--from`(기본 `internal`), `--to`, `--version-code`(기본: `--from` 트랙의 최신), `--rollout <1~99>`(일부 사용자에게 단계적 출시), `-n`(바꾸지 않고 확인), `-f`(확인 질문 생략)를 받습니다. 출시 노트는 `--from` 트랙의 것을 그대로 씁니다. 비공개 테스트(`--to alpha`) 교체는 `ship-deploy -a`에 포함됩니다. 운영 출시는 되돌리기 어려우므로 `ship-deploy`에 넣지 않고 직접 실행합니다. 서비스 계정에 Play Console 운영 출시 권한이 있어야 합니다.
 
 ---
 
