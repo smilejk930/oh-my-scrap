@@ -38,6 +38,7 @@ Oh My Scrap은 Firebase Authentication(Google OAuth), Cloud Firestore(`asia-nort
 - `[firebase.json:firestore]` — `asia-northeast3` 리전의 `(default)` Firestore 데이터베이스에 `firestore.rules`와 `firestore.indexes.json`을 연결하며, `sessionStorage`/`localStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_first_ask_dismissed`, `oms_app_tutorial_seen`, `oms_space_rail_collapsed`, `oms_pending_share_*`, `oms_pending_clone_share_id`)로 클라이언트 UI 상태를 유지합니다.
 - `[firebase.json:hosting]` — `dist` 정적 빌드 결과물을 서빙하며, SPA 리라이트(`!/assets/** -> /index.html`, 없는 `/assets/**`는 404), 전역 보안 헤더, 점(`.`)이 없는 모든 SPA 경로·`/index.html`·`/sw.js`·`/manifest.json`·404 페이지(`no-cache, no-store, must-revalidate`) 및 `/assets/**`(`public, max-age=31536000, immutable`) 캐시 헤더를 설정합니다. 점이 포함된 SPA 경로를 추가하면 캐시 헤더 규칙도 함께 수정해야 합니다.
 - `[firebase.json:auth]` — Google OAuth 로그인 공급자(`providers.googleSignIn`)의 브랜드 표시 이름(`oAuthBrandDisplayName`)과 지원 이메일(`supportEmail`)을 정의합니다.
+- `[index.html]` — 카카오톡 등 링크 공유 미리보기용 Open Graph 메타 태그와 `public/og-image.png`(1200×630, 원본 `docs/assets/og-image.html`)를 정의합니다. 모든 경로가 같은 HTML을 받으므로 `/s/:shareId`도 같은 미리보기가 나오며, 홈으로 고정되는 `og:url`은 넣지 않습니다. 이미지를 바꿀 때는 메신저 캐시를 피하도록 파일 이름도 바꿉니다.
 - `[public/manifest.json]` — PWA 메타데이터 및 `share_target`(`/share-target`, `POST`, `multipart/form-data`, `title`/`text`/`url`/`images`)을 정의하며, `[public/sw.js]`는 `POST /share-target` 공유 이미지를 Cache Storage(`oms-share-target-v1`)에 임시 저장 후 `/?...&sharedImage=1`로 303 리다이렉트하고 동일 출처 탐색 요청(`/__/` 제외)에 대한 네트워크 패스스루를 수행합니다.
 
 ## Subdirectories & System Boundaries

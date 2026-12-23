@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  링크 공유 미리보기 이미지(public/og-image.png, 1200x630) 원본.
+  다시 만들기(프로젝트 루트):
+  npx playwright screenshot --viewport-size=1200,630 --wait-for-timeout=1000 "file://$PWD/docs/assets/og-image.html" public/og-image.png
+-->
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="../../node_modules/@fontsource-variable/noto-serif-kr/index.css" />
+    <link rel="stylesheet" href="../../node_modules/@fontsource/newsreader/latin-500.css" />
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body {
+        position: relative; width: 1200px; height: 630px; overflow: hidden;
+        background: #fbfaf6; color: #0b2833;
+        font-family: "Noto Sans CJK KR", "Noto Sans KR", sans-serif;
+      }
+      .copy { position: absolute; left: 76px; top: 0; height: 630px; display: flex; flex-direction: column; justify-content: center; }
+      .brand { font: 500 46px/1 Newsreader, serif; letter-spacing: -0.5px; }
+      h1 { margin-top: 34px; font: 600 80px/1.28 "Noto Serif KR Variable", serif; letter-spacing: -3px; white-space: nowrap; }
+      .sub { margin-top: 32px; font-size: 31px; line-height: 1.4; color: #475d65; white-space: nowrap; }
+      .panel { position: absolute; right: 0; top: 0; width: 500px; height: 630px; background: #dbeaea; }
+      .card {
+        position: absolute; left: 70px; top: 135px; width: 360px; height: 360px; overflow: hidden;
+        border-radius: 48px; box-shadow: 0 24px 60px -12px rgba(11, 40, 51, 0.22), 0 0 0 1px rgba(11, 40, 51, 0.06);
+      }
+      .card img { display: block; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div class="copy">
+      <div class="brand">Oh My Scrap</div>
+      <h1>저장한 링크를<br />내 지식으로</h1>
+      <p class="sub">AI가 읽고, 요약하고, 답해줘요</p>
+    </div>
+    <div class="panel"><div class="card"><img src="../../public/icon-oh-my-scrap.png" alt="" /></div></div>
+  </body>
+</html>
