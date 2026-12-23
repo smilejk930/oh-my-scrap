@@ -1330,7 +1330,7 @@ for (const { name, options } of viewports) {
     const page = await context.newPage();
     await page.goto(`${APP_URL}/s/${shareId}`);
     await page.getByRole("button", { name: "이 공간 신고" }).click();
-    const dialog = page.getByRole("dialog", { name: "공유 공간 신고" });
+    const dialog = page.getByRole("dialog", { name: "공개 공유 페이지 신고" });
     await dialog.getByLabel("저작권·개인정보 침해").check();
     await dialog.locator("textarea").fill("내 글을 허락 없이 공유함");
     await page.screenshot({ path: `${SHOT_DIR}/${name}-share-report.png` });
