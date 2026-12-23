@@ -1,5 +1,10 @@
 import { createFirestoreTimestamp } from "./firestore.js";
 import { BOT_USER_AGENT, hasAiOptOutMeta, isDomainBlocked } from "./compliance.js";
+import {
+  cleanMapPlaceName,
+  getMapPlacePageUrl,
+  parseMapShareText,
+} from "./mapLinks.js";
 
 const YT_ID_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const YOUTUBE_AI_MAX_SECONDS = 180;
@@ -70,6 +75,12 @@ const SERVER_MESSAGES = {
   en: {
     untitled: "Untitled",
     fallbackSiteTitle: "{{site}} Link",
+    naverMap: "Naver Map",
+    kakaoMap: "KakaoMap",
+    mapRoute: "Directions to {{to}}",
+    mapRouteCar: "Driving directions to {{to}}",
+    mapRouteTransit: "Transit directions to {{to}}",
+    mapRouteWalk: "Walking directions to {{to}}",
     screenshotDefaultTitle: "Screenshot Scrap",
     screenshotDefaultTag: "Screenshot",
     channelPrefix: "Channel: {{name}}",
@@ -108,6 +119,12 @@ const SERVER_MESSAGES = {
   ko: {
     untitled: "제목 없음",
     fallbackSiteTitle: "{{site}} 링크",
+    naverMap: "네이버 지도",
+    kakaoMap: "카카오맵",
+    mapRoute: "{{to}} 길찾기",
+    mapRouteCar: "{{to}} 자동차 길찾기",
+    mapRouteTransit: "{{to}} 대중교통 길찾기",
+    mapRouteWalk: "{{to}} 도보 길찾기",
     screenshotDefaultTitle: "스크린샷 스크랩",
     screenshotDefaultTag: "스크린샷",
     channelPrefix: "채널: {{name}}",
@@ -146,6 +163,12 @@ const SERVER_MESSAGES = {
   ja: {
     untitled: "無題",
     fallbackSiteTitle: "{{site}} リンク",
+    naverMap: "NAVERマップ",
+    kakaoMap: "カカオマップ",
+    mapRoute: "{{to}}への経路",
+    mapRouteCar: "{{to}}への車ルート",
+    mapRouteTransit: "{{to}}への公共交通ルート",
+    mapRouteWalk: "{{to}}への徒歩ルート",
     screenshotDefaultTitle: "スクリーンショット",
     screenshotDefaultTag: "スクショ",
     channelPrefix: "チャンネル: {{name}}",
@@ -184,6 +207,12 @@ const SERVER_MESSAGES = {
   zh: {
     untitled: "无标题",
     fallbackSiteTitle: "{{site}} 链接",
+    naverMap: "Naver 地图",
+    kakaoMap: "KakaoMap",
+    mapRoute: "前往{{to}}的路线",
+    mapRouteCar: "前往{{to}}的驾车路线",
+    mapRouteTransit: "前往{{to}}的公共交通路线",
+    mapRouteWalk: "前往{{to}}的步行路线",
     screenshotDefaultTitle: "截图保存",
     screenshotDefaultTag: "截图",
     channelPrefix: "频道: {{name}}",
@@ -315,6 +344,7 @@ const INSTAGRAM_POST_PATH_REGEX = /^\/(?:(?!share\/)[\w.]+\/)?(?:p|reels?|tv)\/(
 /**
  * 같은 글을 더 잘 읽을 수 있는 주소로 바꿉니다. 요청할 때만 쓰며 저장하는 주소는 바꾸지 않습니다.
  * - 네이버 블로그: PC 주소는 본문이 없는 틀(iframe)만 보내므로 모바일 주소로 읽습니다.
+ * - 네이버 지도·카카오맵 장소: 지도 화면은 스크립트로만 그려지므로 상호와 사진이 있는 장소 페이지로 읽습니다.
  * - 인스타그램: `/p/`·`/reel/`은 요청 제한으로 자주 로그인 화면에 보내지므로, 사진 게시물도 열리는 `/reels/`로 읽습니다.
  */
 export const toReadablePageUrl = (rawUrl) => {
@@ -323,6 +353,8 @@ export const toReadablePageUrl = (rawUrl) => {
     const postId = url.pathname.match(INSTAGRAM_POST_PATH_REGEX)?.[1];
     return postId ? `https://www.instagram.com/reels/${postId}/` : rawUrl;
   }
+  const mapPlacePageUrl = getMapPlacePageUrl(rawUrl);
+  if (mapPlacePageUrl) return mapPlacePageUrl;
   if (url.hostname !== "blog.naver.com") return rawUrl;
   const [pathBlogId, pathLogNo] = url.pathname.split("/").filter(Boolean);
   const blogId = url.searchParams.get("blogId") || pathBlogId || "";
@@ -1087,6 +1119,52 @@ const scrapeGithubOnServer = async (
   };
 };
 
+const MAP_ROUTE_MESSAGE_KEYS = { car: "mapRouteCar", transit: "mapRouteTransit", walk: "mapRouteWalk" };
+
+/**
+ * 지도 링크의 저장 정보를 만듭니다. AI에는 보내지 않고(`basicOnly`) 장소 페이지의 소개 태그, 길찾기 주소, 공유 문구만 씁니다.
+ * 출발지는 집 주소일 수 있어 제목에는 넣지 않습니다.
+ */
+const buildMapScrap = ({ mapLink, parsed = null, language, shareContext }) => {
+  const shared = parseMapShareText(shareContext);
+  let title = shared.title;
+  let description = shared.description;
+  let thumbnail = null;
+  const placeName = cleanMapPlaceName(parsed?.metaTitle);
+
+  if (mapLink.kind === "route") {
+    title = getMessage(language, MAP_ROUTE_MESSAGE_KEYS[mapLink.mode] || "mapRoute", { to: mapLink.to });
+    description = [mapLink.from, mapLink.to].filter(Boolean).join(" → ");
+  } else if (placeName) {
+    title = placeName;
+    description = parsed.description || shared.description;
+    thumbnail = parsed.ogImage || null;
+  }
+
+  const hasInfo = Boolean(title);
+  const site = getMessage(language, mapLink.service === "naver" ? "naverMap" : "kakaoMap");
+  const finalTitle = title || getMessage(language, "fallbackSiteTitle", { site });
+  return {
+    title: finalTitle,
+    titleMissing: !hasInfo,
+    thumbnail,
+    content: finalTitle,
+    description,
+    basicOnly: hasInfo,
+    basicTags: ["Place"],
+    skipAi: true,
+    skipReason: hasInfo ? "" : getMessage(language, "contentRestrictedSkip"),
+    skipCode: hasInfo ? "MAP_LINK" : "CONTENT_RESTRICTED",
+    contentRestricted: !hasInfo,
+    usedShareText: false,
+    allowUrlContext: false,
+    isYoutubeVideo: false,
+    useVideoMultimodal: false,
+    lowResVideo: false,
+    contentTypeHint: "place",
+  };
+};
+
 export const scrapeUrlOnServer = async ({
   url,
   checkDuration = true,
@@ -1225,6 +1303,9 @@ export const scrapeUrlOnServer = async ({
           allowShareTextAi: false,
         });
       }
+      if (htmlResult?.mapLink) {
+        return buildMapScrap({ mapLink: htmlResult.mapLink, language, shareContext });
+      }
       return buildFallbackScrapOnServer(url, language, shareContext, {
         allowUrlContext: Boolean(htmlResult?.ok || htmlResult?.allowUrlContext),
       });
@@ -1264,6 +1345,10 @@ export const scrapeUrlOnServer = async ({
         lowResVideo: false,
         contentTypeHint: siteMeta?.contentTypeHint || null,
       };
+    }
+
+    if (htmlResult.mapLink) {
+      return buildMapScrap({ mapLink: htmlResult.mapLink, parsed, language, shareContext });
     }
 
     // 제목만으로 요약하면 내용 없는 결과에 크레딧을 차감하게 되므로, 읽지 못한 페이지로 다룹니다.

@@ -26,6 +26,7 @@ Oh My Scrap is an **AI-powered personal archiving tool** designed to help you ca
 
 ### 2. Instant Async Scraping & Screenshot Capture
 - **1-Second Background Ingest**: Paste a URL, share from mobile via the PWA share sheet, or save from desktop using the bookmarklet—the dialog closes immediately while background scraping and AI analysis complete automatically.
+- **Naver Map & KakaoMap Links**: Shared places are saved with their name, details, and photo, and routes with their destination and travel mode—without AI and without using credits.
 - **Screenshot / Image Multimodal Capture**: Paste, drag-and-drop, upload, or share images directly to extract structured summaries for products, places, recipes, or technical notes.
 
 ### 3. AI-Powered Analysis & Summarization

@@ -692,6 +692,7 @@ export const TRANSLATIONS = {
     "onboarding.tabsAriaLabel": "Sample summary domains",
     "onboarding.interactiveHint": "Tap an ingredient to check it off.",
     "onboarding.sampleFootnote": "Summaries come in your language, whatever the original.",
+    "onboarding.placeFootnote": "Map app links save only place or route details, without AI.",
 
     "chat.title": "Ask AI about this scrap",
     "chat.titleShort": "Ask AI",
@@ -1748,6 +1749,7 @@ export const TRANSLATIONS = {
     "onboarding.tabsAriaLabel": "要約サンプルのカテゴリ",
     "onboarding.interactiveHint": "材料をタップしてチェックしてみてください。",
     "onboarding.sampleFootnote": "外国語の記事も、自分の言語で要約します。",
+    "onboarding.placeFootnote": "地図アプリのリンクは、AIを使わず場所や経路の情報だけを保存します。",
 
     "chat.title": "このスクラップについて AI に質問",
     "chat.titleShort": "AI に質問",
@@ -2805,6 +2807,7 @@ export const TRANSLATIONS = {
     "onboarding.tabsAriaLabel": "AI 요약 샘플 도메인",
     "onboarding.interactiveHint": "재료를 눌러 체크해 보세요.",
     "onboarding.sampleFootnote": "외국어 글도 내 언어로 요약해요.",
+    "onboarding.placeFootnote": "지도 앱 링크는 AI 없이 장소·길찾기 정보만 저장해요.",
 
     "chat.title": "이 스크랩에 대해 AI에게 묻기",
     "chat.titleShort": "AI에게 묻기",
@@ -3860,6 +3863,7 @@ export const TRANSLATIONS = {
     "onboarding.tabsAriaLabel": "智能摘要示例分类",
     "onboarding.interactiveHint": "点一下食材，勾选试试。",
     "onboarding.sampleFootnote": "外语内容也能用你的语言总结。",
+    "onboarding.placeFootnote": "地图应用的链接仅保存地点或路线信息，不使用 AI。",
 
     "chat.title": "针对此收藏向 AI 提问",
     "chat.titleShort": "向 AI 提问",

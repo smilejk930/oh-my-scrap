@@ -23,6 +23,11 @@ const DOMAIN_ICONS = {
   product: ShoppingBag,
 };
 
+const FOOTNOTE_KEYS = {
+  recipe: "onboarding.interactiveHint",
+  place: "onboarding.placeFootnote",
+};
+
 const parsePreviewSections = (summary = "") => {
   const lines = String(summary).split(/\r?\n/);
   const sections = [];
@@ -217,9 +222,7 @@ const OnboardingSampleCard = () => {
         </div>
 
         <div className="onboarding-preview-footer">
-          {activeDomain === "recipe"
-            ? t("onboarding.interactiveHint")
-            : t("onboarding.sampleFootnote")}
+          {t(FOOTNOTE_KEYS[activeDomain] || "onboarding.sampleFootnote")}
         </div>
       </div>
     </div>

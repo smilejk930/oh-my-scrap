@@ -115,6 +115,7 @@
 - 수집·캐싱 컴플라이언스(`workers/scrape-proxy/src/compliance.js`):
   - 공식 `User-Agent` (`OhMyScrapBot/1.0 (+https://ohmyscrap.app/bot)`)를 사용하며, 관리자 도메인 차단(`blockedDomains`), `robots.txt`(`OhMyScrapBot`을 지정한 규칙만; 사용자가 요청한 URL만 가져오므로 `*` 규칙은 적용하지 않으며 `/bot` 정책 문구와 항상 일치해야 함), 허용 `Content-Type`(`text/html`·`application/xhtml+xml`·`text/plain`), AI 거부 신호(`X-Robots-Tag`, `TDM-Reservation: 1`, `<meta name="robots|ohmyscrapbot|ai">`)를 준수합니다.
   - 봇이 막히거나 본문을 받지 못한 페이지만 저장한 주소를 Gemini `url_context`로 보내 구글이 대신 읽습니다(`allowUrlContext`, `gemini-3.5-flash-lite` 전용, 1크레딧). `robots.txt`의 `OhMyScrapBot` 규칙, AI 거부 신호, `blockedDomains`, 로그인 화면, AI 끔에는 쓰지 않으며 `/bot`·개인정보처리방침 문구와 항상 일치해야 합니다. 구글이 읽어 온 기록이 없거나 제목뿐이면(`hasReadPage`) 요약을 저장하지 않고 환불합니다. 봇 신분 위장·프록시·헤드리스 브라우저·CAPTCHA 우회는 금지합니다.
+  - 네이버 지도·카카오맵 링크는 AI에 보내지 않고 상호·길찾기 정보만 크레딧 없이 저장합니다(`workers/scrape-proxy/src/mapLinks.js`). 길찾기 출발지는 제목에 넣지 않습니다.
   - 제목 말고 읽을 내용이 없는 페이지(`hasReadableContent`)와 로그인 화면으로 옮겨진 페이지는 요약하거나 크레딧을 차감하지 않습니다.
   - 요약을 만들지 못한 이유(수집 거부·크레딧 부족 등)는 `fullSummary`가 아니라 `status: "ready"` + `errorMessage`에 저장합니다. 요약으로 저장하면 AI 질문이 안내 문구를 근거로 답하고 크레딧을 차감합니다.
   - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트와 `/youtube-duration`은 `410 Gone`으로 차단).

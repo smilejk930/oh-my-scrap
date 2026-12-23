@@ -24,7 +24,7 @@ before(() => {
       compatibilityDate: "2025-03-01",
       modules: [
         { type: "ESModule", path: "entry.js", contents: ENTRY },
-        ...["scraper.js", "firestore.js", "compliance.js"].map(sourceModule),
+        ...["scraper.js", "firestore.js", "compliance.js", "mapLinks.js"].map(sourceModule),
       ],
     })
   );

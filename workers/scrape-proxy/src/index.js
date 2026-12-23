@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { parseMapLink } from "./mapLinks.js";
 import {
   createFirestoreTimestamp,
   createFirestoreScrapDoc,
@@ -713,12 +714,16 @@ const decodeHtmlBuffer = (buffer, contentTypeHeader = "") => {
 /**
  * 리다이렉트를 수동 추적하며 매 홉마다 SSRF 검증 및 도메인/robots 정책 재검증 수행 (최대 5회)
  * 요청이 금지된 주소이면 `unsafeTarget`을 표시한 오류를 던집니다.
+ * 읽기 좋은 주소로 바꿔 요청할 때는 바꾸기 전 주소도 검사해, 원래 사이트의 거부를 지나치지 않습니다.
+ * onMapLink: 지도 주소에 닿으면 해석한 정보를 받습니다. 길찾기는 주소에 정보가 모두 있어 요청하지 않습니다.
+ *   알아보지 못한 지도 주소는 장소나 길찾기로 다시 옮겨질 수 있으므로 계속 따라갑니다.
  */
 const fetchWithSafeRedirects = async (
   initialUrl,
-  { maxRedirects = 5, timeoutMs = 8000, checkHop = null } = {}
+  { maxRedirects = 5, timeoutMs = 8000, checkHop = null, onMapLink = null } = {}
 ) => {
   let currentUrl = initialUrl;
+  let redirectedFrom = null;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const validation = validateTargetUrl(currentUrl.toString());
@@ -729,14 +734,25 @@ const fetchWithSafeRedirects = async (
     }
 
     if (hop > 0 && typeof checkHop === "function") {
-      const hopAllowed = await checkHop(currentUrl);
-      if (hopAllowed && !hopAllowed.allowed) {
-        return {
-          blocked: true,
-          status: hopAllowed.status || 451,
-          reason: hopAllowed.reason || "robots_disallowed",
-          error: hopAllowed.error || "Redirect target blocked by compliance policy",
-        };
+      const isRewritten = redirectedFrom.href !== currentUrl.href;
+      for (const hopUrl of isRewritten ? [redirectedFrom, currentUrl] : [currentUrl]) {
+        const hopAllowed = await checkHop(hopUrl);
+        if (hopAllowed && !hopAllowed.allowed) {
+          return {
+            blocked: true,
+            status: hopAllowed.status || 451,
+            reason: hopAllowed.reason || "robots_disallowed",
+            error: hopAllowed.error || "Redirect target blocked by compliance policy",
+          };
+        }
+      }
+    }
+
+    const mapLink = onMapLink ? parseMapLink(currentUrl.toString()) : null;
+    if (mapLink) {
+      onMapLink(mapLink);
+      if (mapLink.kind === "route") {
+        return { blocked: true, status: 422, reason: "map_link", error: "Route details are in the address" };
       }
     }
 
@@ -757,7 +773,8 @@ const fetchWithSafeRedirects = async (
       if (!location) {
         throw new Error(`Redirect (${response.status}) without Location header`);
       }
-      currentUrl = new URL(toReadablePageUrl(new URL(location, currentUrl).toString()));
+      redirectedFrom = new URL(location, currentUrl);
+      currentUrl = new URL(toReadablePageUrl(redirectedFrom.toString()));
       continue;
     }
 
@@ -5789,18 +5806,53 @@ const handleAdminRequest = async (request, reqUrl, env, corsHeaders, authResult)
 
 /**
  * 원문 HTML을 우리 봇으로 가져옵니다.
+ * 지도 링크이면 성공·실패와 관계없이 결과에 `mapLink`(`parseMapLink`)를 담습니다.
  * 실패 결과의 `allowUrlContext`는 구글이 대신 읽어도 되는지를 뜻합니다. 사이트가 거부 의사를 밝힌 경우에는 켜지 않습니다.
  * retryDelaysMs: 요청 제한으로 로그인 화면에 보내졌을 때 다시 요청하기 전 대기 시간들. 기다리는 화면이 있는 요청은 비워 둡니다.
  */
-const fetchTargetHtmlInternal = async ({ targetUrl: requestedUrl, ...options }) => {
+const fetchTargetHtmlInternal = async ({ targetUrl: requestedUrl, ...rest }) => {
+  let mapLink = parseMapLink(requestedUrl.toString());
+  const options = {
+    ...rest,
+    onMapLink: (link) => {
+      if (link.kind !== "other" || !mapLink) mapLink = link;
+    },
+  };
   const readableUrl = toReadablePageUrl(requestedUrl.toString());
+  // 다른 주소로 바꿔 읽더라도 사용자가 저장한 주소의 사이트가 거부하면 읽지 않습니다.
+  if (new URL(readableUrl).href !== requestedUrl.href) {
+    const refusal = await getCollectionRefusal(requestedUrl, rest);
+    if (refusal) return refusal;
+  }
   let result = await fetchTargetHtmlOnce({ ...options, targetUrl: new URL(readableUrl) });
   // 로그인 화면으로 보내졌다면 같은 글의 다른 주소로 한 번씩 더 읽어 봅니다.
   for (const alternateUrl of getAlternatePageUrls(readableUrl)) {
     if (!result.movedToLogin) break;
     result = await fetchTargetHtmlOnce({ ...options, targetUrl: new URL(alternateUrl) });
   }
-  return result;
+  return mapLink ? { ...result, mapLink } : result;
+};
+
+/** 도메인 차단이나 robots.txt로 읽을 수 없는 주소이면 실패 결과를, 아니면 null을 반환합니다. */
+const getCollectionRefusal = async (url, { origin, env, ctx = null, blockedDomains = [] }) => {
+  if (isDomainBlocked(url.hostname, blockedDomains)) {
+    return {
+      ok: false,
+      status: 451,
+      reason: "domain_blocked",
+      error: "Domain opted out of automated fetching",
+    };
+  }
+  const robotsPolicy = await fetchRobotsTxtPolicy(url, origin, env, ctx);
+  if (robotsPolicy && !isPathAllowedByRobots(robotsPolicy, `${url.pathname}${url.search}`)) {
+    return {
+      ok: false,
+      status: 451,
+      reason: "robots_disallowed",
+      error: "Blocked by site robots.txt policy",
+    };
+  }
+  return null;
 };
 
 const fetchTargetHtmlOnce = async ({
@@ -5810,7 +5862,10 @@ const fetchTargetHtmlOnce = async ({
   ctx = null,
   blockedDomains = [],
   retryDelaysMs = [],
+  onMapLink = null,
 }) => {
+  // 실패를 기억해 두면 짧은 주소가 어느 지도로 가는지 알 수 없게 되므로 지도 링크는 기억하지 않습니다.
+  let isMapLink = false;
   if (isDomainBlocked(targetUrl.hostname, blockedDomains)) {
     return {
       ok: false,
@@ -5846,38 +5901,19 @@ const fetchTargetHtmlOnce = async ({
   }
 
   try {
-    const robotsPolicy = await fetchRobotsTxtPolicy(targetUrl, origin, env, ctx);
-    if (robotsPolicy && !isPathAllowedByRobots(robotsPolicy, `${targetUrl.pathname}${targetUrl.search}`)) {
-      return {
-        ok: false,
-        status: 451,
-        reason: "robots_disallowed",
-        error: "Blocked by site robots.txt policy",
-      };
-    }
+    const refusal = await getCollectionRefusal(targetUrl, { origin, env, ctx, blockedDomains });
+    if (refusal) return refusal;
 
     const fetchPage = () => fetchWithSafeRedirects(targetUrl, {
       maxRedirects: 5,
       timeoutMs: 8000,
+      onMapLink: (link) => {
+        isMapLink = true;
+        onMapLink?.(link);
+      },
       checkHop: async (hopUrl) => {
-        if (isDomainBlocked(hopUrl.hostname, blockedDomains)) {
-          return {
-            allowed: false,
-            status: 451,
-            reason: "domain_blocked",
-            error: "Redirect target domain opted out of automated fetching",
-          };
-        }
-        const hopRobots = await fetchRobotsTxtPolicy(hopUrl, origin, env, ctx);
-        if (hopRobots && !isPathAllowedByRobots(hopRobots, `${hopUrl.pathname}${hopUrl.search}`)) {
-          return {
-            allowed: false,
-            status: 451,
-            reason: "robots_disallowed",
-            error: "Redirect target blocked by robots.txt policy",
-          };
-        }
-        return { allowed: true };
+        const hopRefusal = await getCollectionRefusal(hopUrl, { origin, env, ctx, blockedDomains });
+        return hopRefusal ? { ...hopRefusal, allowed: false } : { allowed: true };
       },
     });
 
@@ -5912,7 +5948,7 @@ const fetchTargetHtmlOnce = async ({
         !movedToLogin &&
         !URL_CONTEXT_EXCLUDED_STATUS_CODES.has(upstream.status) &&
         !hasAiOptOutHeaders(upstream.headers);
-      const shouldNegCache = NEGATIVE_CACHE_STATUS_CODES.has(upstream.status);
+      const shouldNegCache = !isMapLink && NEGATIVE_CACHE_STATUS_CODES.has(upstream.status);
       if (shouldNegCache) {
         const ttl =
           upstream.status === 429 ? RATE_LIMIT_NEGATIVE_CACHE_SECONDS : negativeCacheTtl;
@@ -5972,12 +6008,14 @@ const fetchTargetHtmlOnce = async ({
     const html = decodeHtmlBuffer(slicedBuffer, contentType);
 
     if (isAntiBotInterstitial(html)) {
-      await writeNegativeCache(cache, ctx, negCacheKey, negativeCacheTtl, {
-        error: "Upstream returned an anti-bot interstitial challenge",
-        upstreamStatus: 403,
-        reason: "anti_bot_interstitial",
-        allowUrlContext: true,
-      });
+      if (!isMapLink) {
+        await writeNegativeCache(cache, ctx, negCacheKey, negativeCacheTtl, {
+          error: "Upstream returned an anti-bot interstitial challenge",
+          upstreamStatus: 403,
+          reason: "anti_bot_interstitial",
+          allowUrlContext: true,
+        });
+      }
       return {
         ok: false,
         status: 502,
@@ -6317,14 +6355,14 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
   const keepsTitle = job.mode === "reanalyze" && Boolean(scraped.titleMissing);
   const titleFields = keepsTitle ? {} : { title: scrapedTitle, originalTitle: scrapedTitle };
   const basicTags = applyRequiredTags(
-    generateBasicTags(job.url, scraped.isYoutubeVideo),
+    scraped.basicTags || generateBasicTags(job.url, scraped.isYoutubeVideo),
     job.url,
     scraped.isYoutubeVideo
   );
   const fallbackContentType = scraped.contentTypeHint || (scraped.isYoutubeVideo ? "video" : "general");
 
-  if (!job.useAi) {
-    const summaryText = scraped.description || job.shareContext?.text || "";
+  if (!job.useAi || scraped.basicOnly) {
+    const summaryText = scraped.description || (scraped.basicOnly ? "" : job.shareContext?.text) || "";
     await patchFirestoreScrapDoc({
       projectId,
       idToken,
@@ -6335,6 +6373,8 @@ const processScrapIngestJob = async (job, env, ctx, chargeLedger) => {
         tags: basicTags,
         contentType: fallbackContentType,
         fullSummary: String(summaryText).slice(0, 15000),
+        // 예전에 잘못 만든 요약의 추천 질문이 남지 않게 합니다.
+        ...(scraped.basicOnly ? { suggestedPrompts: [] } : {}),
         status: "ready",
         errorMessage: null,
         updatedAt: createFirestoreTimestamp(),
