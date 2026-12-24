@@ -13,7 +13,6 @@ URL 스크랩의 비동기 즉시 저장(중복 감지·공유 컨텍스트 보�
 - `[ScrapDetailOverlay.jsx:ScrapDetailOverlay]` — `createPortal(..., document.body)` 기반 공용 상세 오버레이(`z-index: 220`)로 모바일 `RediscoverBanner`, `MobileSearchOverlay`, `AskArchiveModal`, `SpaceSynthesizeModal` 출처 카드 클릭 시 부모 뷰와 대화/검색/인사이트 상태를 파괴하거나 목록을 스크롤하지 않은 채 `<ScrapDetailPane />`을 위에서 바로 열고 닫을 수 있도록 합니다(`Esc` 및 `↑`/`↓` 이전·다음 이동 지원, 중첩 확인 모달·재분석 다이얼로그가 열린 동안 키 입력 차단).
 - `[SmartSummaryView.jsx:SmartSummaryView]` — `contentType`(`recipe`, `tech`, `video`, `place`, `product`, `general`) 및 `[섹션]` 구조를 파싱해 레시피 체크리스트와 `[MM:SS]`/`[H:MM:SS]` YouTube 타임스탬프 필을 렌더링하며, `pending`/`processing` 상태에서 요약이 비어 있으면 대기/분석 중 안내 박스(`.smart-summary-pending-box`)를, `failed` + `errorMessage`가 있으면 오류 안내 박스(`.smart-summary-error-box`)를, `ready`인데 요약 없이 `errorMessage`만 있으면 요약하지 못한 이유(`.smart-summary-notice-box`)를 표시합니다.
 - `[LoginOnboardingPreview.jsx:LoginOnboardingPreview]` — 비로그인 첫 화면에서 `<OnboardingScenes />`를 보여줍니다.
-- `[ReviewLoginForm.jsx:ReviewLoginForm]` — Google 로그인이 막히는 스토어 심사자용 로그인 폼입니다. 앱의 로그인 화면에만 표시합니다.
 - `[OnboardingScenes.jsx:OnboardingScenes]` — 저장 → 정리 → 질문 세 장면입니다. 로그인 전 화면에서 사용하며, `[OnboardingSampleCard.jsx]`(5개 도메인 요약 예시·체크리스트 체험, 장소 탭에는 지도 링크가 AI 없이 저장된다는 안내)와 `[OnboardingAskSample.jsx]`(출처가 붙은 답변 예시)로 구성됩니다.
 - `[FirstSaveWelcome.jsx:FirstSaveWelcome]` — 저장한 스크랩이 없을 때의 첫 화면(`{ onAddClick, onOpenGuide }`)입니다. 링크 붙여넣기 버튼과, 튜토리얼을 다시 여는 "사용법 보기" 링크를 제공합니다.
 - `[FirstAskPrompt.jsx:FirstAskPrompt]` — 첫 스크랩의 요약이 끝나면 질문을 한 번 제안합니다(`{ scraps, onAsk }`).

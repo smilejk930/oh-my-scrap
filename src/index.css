@@ -422,54 +422,6 @@ input:focus {
   word-break: normal;
 }
 
-/* App-only sign-in for store reviewers */
-.review-login {
-  margin-top: 8px;
-}
-
-.review-login-toggle {
-  min-height: calc(32px * var(--control-scale));
-  padding: 0 10px;
-  border: none;
-  background: none;
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: var(--fs-12);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.review-login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.review-login-input {
-  width: 100%;
-  height: calc(42px * var(--control-scale));
-  padding: 0 12px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: var(--fs-16);
-}
-
-.review-login-error {
-  color: var(--negative);
-  font-size: var(--fs-12);
-  line-height: 1.5;
-}
-
-.review-login-form .login-google-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* Terms consent gate (reuses the login shell) */
 .consent-card {
   max-width: 420px;

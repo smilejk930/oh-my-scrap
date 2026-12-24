@@ -21,7 +21,6 @@
     "sync-branches:dry": "node scripts/sync-branches.mjs --dry-run",
     "sync-todo": "node scripts/sync-todo.mjs",
     "sync-todo:dry": "node scripts/sync-todo.mjs --dry-run",
-    "review-login:setup": "node scripts/review-login-setup.mjs",
     "deploy": "node scripts/deploy.mjs",
     "deploy:dry": "node scripts/deploy.mjs --dry-run",
     "deploy:all": "node scripts/deploy.mjs --all",

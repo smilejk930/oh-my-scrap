@@ -235,20 +235,6 @@ node scripts/sync-todo.mjs --from <브랜치>  # 충돌 파일은 이 브랜치�
 
 ---
 
-## `review-login-setup.mjs`
-
-Google이 스토어 심사자의 로그인을 막아도 심사할 수 있도록, 심사 전용 로그인(Worker `POST /review-login`)을 설정합니다. 안내에 따라 웹 클라이언트 정보를 넣고 심사용 Google 계정으로 한 번 로그인하면, Worker Secret `REVIEW_LOGIN`을 저장하고 Play Console에 입력할 아이디·비밀번호를 출력합니다.
-
-```bash
-npm run review-login:setup
-```
-
-- 다시 실행하면 비밀번호가 바뀌므로 Play Console도 함께 고쳐야 합니다.
-- 갱신 토큰은 6개월 동안 쓰지 않거나 계정에서 앱 연결을 끊으면 만료됩니다. 심사를 보내기 전에 앱에서 한 번 로그인해 확인하세요.
-- 끄기: `cd workers/scrape-proxy ; npx wrangler secret delete REVIEW_LOGIN`
-
----
-
 ## `deps-utils.mjs`
 
 `dev.mjs`·`deploy.mjs`·`sync-branches.mjs`가 공통으로 사용하는 의존성 점검 유틸리티입니다.

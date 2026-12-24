@@ -55,7 +55,6 @@
 - `npm run android:open`: Android Studio에서 열기
 - `npm run android:promote`: Play 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 운영 트랙에 출시 (`--list`, `--rollout <퍼센트>`, `-n`, `-f`; 운영 출시는 `ship-deploy`에 포함하지 않고 직접 실행하며, 비공개 테스트 교체만 `ship-deploy -a`에 포함)
 - `npm run android:bundle`: Google Play 업로드용 서명된 AAB 생성, `-- --upload`면 Play 내부 테스트 트랙에 업로드 (업로드 키·서비스 계정 키 `play-service-account.json`은 저장소 밖 `~/.config/oh-my-scrap/`)
-- `npm run review-login:setup`: 스토어 심사 전용 로그인의 Worker Secret(`REVIEW_LOGIN`) 저장과 Play Console 입력 내용 출력 ([scripts/README.md](./scripts/README.md) 참고)
 - `node scripts/deploy.mjs --bump-android` → 커밋 → `main`에서 `node scripts/deploy.mjs --android`: APK 빌드 후 테스터에게 전달하고 같은 버전 AAB를 Google Play 내부 테스트에 업로드 (`.env`의 `ANDROID_TESTERS` 필요, [scripts/README.md](./scripts/README.md) 참고)
 
 ### 통합 운영 배포 스크립트 (권장)
@@ -101,7 +100,7 @@
 - 클라이언트 크기 제한(Firestore 규칙과 일치): `title`/`originalTitle` ≤ 500자, `url`/`thumbnail` ≤ 2,048자(`http(s)://`), `tags` ≤ 10개, `fullSummary` ≤ 15,000자, `userNote` ≤ 5,000자, `checkedItems` ≤ 100개.
 
 ### 4.3 Worker 보안·SSRF·프롬프트 인젝션 방어
-- `GET /health`, `OPTIONS`와 비로그인 공유 페이지용 `POST /telemetry/public`·`POST /share-reports`(Origin 검증과 IP 제한만 적용), 스토어 심사 전용 `POST /review-login`(Origin 검증·IP 제한·아이디와 비밀번호 확인, 심사용 계정 하나의 토큰만 발급)을 제외한 모든 Worker 엔드포인트는 `ALLOWED_ORIGINS` 검증 + 유효한 Firebase Auth ID 토큰(`Authorization: Bearer <token>`, RS256 JWT) 검증을 통과해야 합니다.
+- `GET /health`, `OPTIONS`와 비로그인 공유 페이지용 `POST /telemetry/public`·`POST /share-reports`(Origin 검증과 IP 제한만 적용)를 제외한 모든 Worker 엔드포인트는 `ALLOWED_ORIGINS` 검증 + 유효한 Firebase Auth ID 토큰(`Authorization: Bearer <token>`, RS256 JWT) 검증을 통과해야 합니다.
 - 외부 URL 요청은 `validateTargetUrl` 및 `fetchWithSafeRedirects`(최대 5홉, 매 홉 호스트 재검증, 사설 IP·루프백·메타데이터·DNS 리바인딩 차단)를 우회하지 않습니다.
 - AI 프롬프트는 `systemInstruction`과 `<document>`(또는 `<archive>`/`<question>`) 경계 태그로 사용자 입력을 분리하며, `videoUrl`은 `YT_ID_REGEX`로 정규화해 임의 `fileUri` 주입을 차단합니다.
 - 클라이언트에서 외부 링크를 열 때는 반드시 `src/services/scraper.js`의 `sanitizeHttpUrl` / `openSafeUrl`을 사용합니다(`javascript:` URL 금지; 북마클릿 `href`는 `QuickToolsModal`처럼 DOM ref를 통해 설정).
@@ -146,7 +145,7 @@
   - Tailwind 등 유틸리티 프레임워크 없이 `src/index.css`와 CSS 변수로 스타일링합니다.
   - 글자 크기는 px 대신 `--fs-*` 토큰을, 글자가 들어가는 고정 높이는 `calc(Npx * var(--control-scale))`를 사용합니다(모바일에서만 커짐). 관리자 화면(`.admin-*`)은 예외입니다.
   - 데스크톱(`>= 769px`) 독립 스크롤 2단 분할(`ScrapList` + `ScrapDetailPane`, `localStorage` 키 `oms_desktop_list_width`)과 모바일 확장 카드·하단 내비게이션 동작을 모두 고려하세요.
-  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_ai_paused_dismissed`, `oms_privacy_update_dismissed`, `oms_first_ask_dismissed`, `oms_review_login`, `oms_app_tutorial_seen`, `oms_pending_share_url`, `oms_chat_delete_pending:<uid>`)의 하위 호환성을 유지하세요.
+  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_ai_paused_dismissed`, `oms_privacy_update_dismissed`, `oms_first_ask_dismissed`, `oms_app_tutorial_seen`, `oms_pending_share_url`, `oms_chat_delete_pending:<uid>`)의 하위 호환성을 유지하세요.
 
 ---
 

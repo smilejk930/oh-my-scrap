@@ -77,11 +77,6 @@ import {
   wipeAppCheckStatus,
 } from "./appCheck.js";
 import { createSignatureVerifier, decodeJwt } from "./jwt.js";
-import {
-  issueReviewIdToken,
-  matchesReviewCredentials,
-  readReviewLoginConfig,
-} from "./reviewLogin.js";
 import { readGeminiUsage, recordAiUsage, sumCostMicros } from "./aiUsage.js";
 import {
   applyFreeBudget,
@@ -4635,41 +4630,6 @@ const handleShareReport = async (request, env, corsHeaders) => {
 };
 
 /**
- * 스토어 심사자를 심사용 계정으로 로그인시킵니다 (POST /review-login). 로그인 전이라 인증 없이 받습니다.
- */
-const handleReviewLogin = async (request, env, corsHeaders) => {
-  const config = readReviewLoginConfig(env);
-  if (!config) return jsonResponse({ error: "Not Found" }, 404, corsHeaders);
-
-  const ipRate = await checkIpRateLimit(request, env, { ipRpm: 5 }, { bucketPrefix: "ip-review" });
-  if (!ipRate.allowed) {
-    return jsonResponse({ error: "Too many attempts", code: "RATE_LIMITED" }, 429, corsHeaders);
-  }
-  const body = await request.json().catch(() => null);
-  if (!(await matchesReviewCredentials(body, config))) {
-    logWorkerEvent("warn", "review_login_rejected", {});
-    return jsonResponse(
-      { error: "Wrong ID or password", code: "INVALID_CREDENTIALS" },
-      401,
-      corsHeaders
-    );
-  }
-  try {
-    const idToken = await issueReviewIdToken(config, {
-      adminEmails: parseEmailList(env?.ADMIN_EMAILS),
-    });
-    return jsonResponse({ idToken }, 200, corsHeaders);
-  } catch (err) {
-    logWorkerEvent("error", "review_login_error", { message: err?.message || "Error" });
-    return jsonResponse(
-      { error: "Review sign-in is unavailable", code: "REVIEW_LOGIN_UNAVAILABLE" },
-      503,
-      corsHeaders
-    );
-  }
-};
-
-/**
  * 비인증 공개 공유 페이지(/s/:shareId) 열람 비콘 수신 핸들러 (POST /telemetry/public)
  */
 const handlePublicTelemetry = async (request, env, corsHeaders, ctx) => {
@@ -7361,12 +7321,6 @@ export default {
         return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
       }
       return handleShareReport(request, env, corsHeaders);
-    }
-    if (reqUrl.pathname === "/review-login") {
-      if (request.method !== "POST") {
-        return jsonResponse({ error: "Method Not Allowed" }, 405, corsHeaders);
-      }
-      return handleReviewLogin(request, env, corsHeaders);
     }
 
     // 4. Firebase Auth ID 토큰 검증

@@ -12,7 +12,6 @@ import AdminPage from "./components/AdminPage";
 import PublicSpacePage from "./components/PublicSpacePage";
 import CloneSpaceModal from "./components/CloneSpaceModal";
 import LoginOnboardingPreview from "./components/LoginOnboardingPreview";
-import ReviewLoginForm from "./components/ReviewLoginForm";
 import ConsentGate, { ConsentChecking } from "./components/ConsentGate";
 import UpdateGate from "./components/UpdateGate";
 import { LegalPage, LegalModal } from "./components/LegalModal";
@@ -584,7 +583,6 @@ const MainApp = () => {
                   <span>{t("auth.signInGoogle")}</span>
                 </button>
                 <p className="login-privacy-note">{t("consent.loginNotice")}</p>
-                {isNativePlatform() && <ReviewLoginForm />}
               </div>
             </div>
 

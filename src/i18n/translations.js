@@ -65,12 +65,6 @@ export const TRANSLATIONS = {
     "auth.tagline": "Turn links into knowledge.",
     "auth.sharedLinkReady": "Sign in to save the link you shared.",
     "auth.sharedImageReady": "Sign in to save the screenshot you shared.",
-    "auth.reviewSignIn": "App reviewer sign-in",
-    "auth.reviewId": "Reviewer ID",
-    "auth.reviewPassword": "Password",
-    "auth.reviewSubmit": "Sign in",
-    "auth.reviewWrong": "Wrong ID or password.",
-    "auth.reviewError": "Couldn't sign in. Please try again in a minute.",
     "auth.loginError":
       "An error occurred during login. Please disable pop-up blockers or ensure you are using the production URL.",
     "auth.signInGoogle": "Continue with Google",
@@ -405,7 +399,6 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "Account verification was cancelled. No data was deleted.",
     "account.deleteErrorMismatch": "Please re-authenticate using the same Google account you are signed in with.",
     "account.deleteErrorGeneric": "Failed to delete account. Please try again.",
-    "account.deleteErrorSignInAgain": "For security, sign out, sign in again, and then delete the account right away.",
     "account.deleteErrorCleanup": "Your saved data was deleted, but some server records could not be removed, so your account has not been deleted yet. Please try again to finish.",
 
     "update.title": "Update required",
@@ -1128,12 +1121,6 @@ export const TRANSLATIONS = {
     "auth.tagline": "保存したリンクを、自分の知識に。",
     "auth.sharedLinkReady": "ログインすると、共有したリンクをすぐに保存できます。",
     "auth.sharedImageReady": "ログインすると、共有したスクリーンショットをすぐに保存できます。",
-    "auth.reviewSignIn": "アプリ審査用ログイン",
-    "auth.reviewId": "審査用 ID",
-    "auth.reviewPassword": "パスワード",
-    "auth.reviewSubmit": "ログイン",
-    "auth.reviewWrong": "ID またはパスワードが正しくありません。",
-    "auth.reviewError": "ログインできませんでした。1分ほど待ってからもう一度お試しください。",
     "auth.loginError":
       "ログイン中にエラーが発生しました。ポップアップブロックを解除するか、正しい URL からアクセスしているかご確認ください。",
     "auth.signInGoogle": "Google で続ける",
@@ -1469,7 +1456,6 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "再認証がキャンセルされたため、アカウントは削除されませんでした。",
     "account.deleteErrorMismatch": "現在ログイン中の Google アカウントで再認証してください。",
     "account.deleteErrorGeneric": "アカウントの削除に失敗しました。もう一度お試しください。",
-    "account.deleteErrorSignInAgain": "安全のため、一度ログアウトしてログインし直し、すぐにアカウントを削除してください。",
     "account.deleteErrorCleanup": "保存データは削除されましたが、サーバー上の記録の一部を削除できなかったため、アカウントはまだ削除されていません。もう一度お試しいただくと、続きから完了できます。",
 
     "update.title": "アップデートが必要です",
@@ -2192,12 +2178,6 @@ export const TRANSLATIONS = {
     "auth.tagline": "저장한 링크를 내 지식으로.",
     "auth.sharedLinkReady": "로그인하면 공유한 링크를 바로 저장할 수 있어요.",
     "auth.sharedImageReady": "로그인하면 공유한 스크린샷을 바로 저장할 수 있어요.",
-    "auth.reviewSignIn": "앱 심사용 로그인",
-    "auth.reviewId": "심사용 아이디",
-    "auth.reviewPassword": "비밀번호",
-    "auth.reviewSubmit": "로그인",
-    "auth.reviewWrong": "아이디나 비밀번호가 맞지 않습니다.",
-    "auth.reviewError": "로그인하지 못했습니다. 1분 뒤 다시 시도해 주세요.",
     "auth.loginError":
       "로그인 중 오류가 발생했습니다. 팝업 차단을 해제하거나 올바른 URL에서 접속 중인지 확인해주세요.",
     "auth.signInGoogle": "Google로 계속하기",
@@ -2534,7 +2514,6 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "본인 재인증이 취소되어 계정이 삭제되지 않았습니다.",
     "account.deleteErrorMismatch": "현재 로그인된 동일한 Google 계정으로 다시 인증해주세요.",
     "account.deleteErrorGeneric": "계정 삭제에 실패했습니다. 잠시 후 다시 시도해주세요.",
-    "account.deleteErrorSignInAgain": "안전을 위해 로그아웃한 뒤 다시 로그인하고 바로 계정을 삭제해 주세요.",
     "account.deleteErrorCleanup": "저장된 데이터는 삭제했지만 서버 기록 일부를 지우지 못해 계정은 아직 삭제되지 않았습니다. 다시 시도하면 이어서 완료됩니다.",
 
     "update.title": "업데이트가 필요합니다",
@@ -3257,12 +3236,6 @@ export const TRANSLATIONS = {
     "auth.tagline": "让收藏的链接成为你的知识。",
     "auth.sharedLinkReady": "登录后即可保存你分享的链接。",
     "auth.sharedImageReady": "登录后即可保存你分享的截图。",
-    "auth.reviewSignIn": "应用审核登录",
-    "auth.reviewId": "审核账号",
-    "auth.reviewPassword": "密码",
-    "auth.reviewSubmit": "登录",
-    "auth.reviewWrong": "账号或密码不正确。",
-    "auth.reviewError": "登录失败，请一分钟后重试。",
     "auth.loginError":
       "登录时发生错误。请关闭弹窗拦截，或确认当前访问的是正确的网址。",
     "auth.signInGoogle": "使用 Google 继续",
@@ -3597,7 +3570,6 @@ export const TRANSLATIONS = {
     "account.deleteErrorCancelled": "身份验证已取消，未删除任何数据。",
     "account.deleteErrorMismatch": "请使用当前登录的同一个 Google 账号进行验证。",
     "account.deleteErrorGeneric": "删除账号失败，请稍后重试。",
-    "account.deleteErrorSignInAgain": "为了安全，请先退出并重新登录，然后立即删除账号。",
     "account.deleteErrorCleanup": "已删除保存的数据，但部分服务器记录未能清除，因此账号尚未删除。请重试以继续完成。",
 
     "update.title": "需要更新",
