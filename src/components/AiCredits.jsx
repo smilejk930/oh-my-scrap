@@ -119,6 +119,27 @@ export const CreditPill = ({ task, savesLink = false, className = "" }) => {
   );
 };
 
+/** 오늘·이번 달·영상 요약의 남은 양 표. 프로필과 관리자 화면이 같은 기준으로 보여주도록 함께 사용합니다. */
+export const QuotaGrid = ({ quota }) => {
+  const { t } = useTranslation();
+  return (
+    <div className="profile-quota-grid">
+      {[
+        ["quota.leftToday", "credits"],
+        ["quota.leftMonth", "monthlyCredits"],
+        ["quota.leftVideo", "videoMultimodal"],
+      ].map(([labelKey, key]) => (
+        <div key={key} className="profile-quota-item">
+          <span className="profile-quota-label">{t(labelKey)}</span>
+          <span className="profile-quota-value">
+            {quota.remaining?.[key] ?? 0}/{quota.limits?.[key] ?? 0}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 /** Pro 출시 알림 신청·취소 버튼 */
 export const ProNotifyButton = () => {
   const { aiQuota, updateAiQuota } = useAuth();

@@ -178,6 +178,37 @@ for (const { name, options } of viewports) {
       await item.locator(".pin-badge").waitFor();
       await shot("3-synced");
 
+      if (name === "mobile") {
+        // 검색에서 연 상세 보기도 목록에서 펼친 카드와 같은 버튼을 보여줍니다.
+        const labelsOf = (row) =>
+          row.locator("button").evaluateAll((buttons) => buttons.map((b) => b.title || b.textContent.trim()));
+        const listLabels = await labelsOf(item.locator(".mobile-action-row"));
+        await page.locator(".mobile-find-btn").click();
+        await page.locator(".mobile-find-option").last().click();
+        await page.locator(".mobile-search-overlay input").fill("자동 점검용");
+        const result = page.locator(".mobile-search-result-card").first();
+        await result.locator(".pin-badge").waitFor();
+        await shot("3-search");
+        await result.click();
+        const overlay = page.locator(".scrap-detail-overlay");
+        const actions = overlay.locator(".mobile-action-row");
+        await actions.waitFor();
+        assert.deepEqual(await labelsOf(actions), listLabels);
+        assert.equal(await overlay.locator(".detail-action-group").isVisible(), false);
+        await page.waitForTimeout(400);
+        await shot("3-search-detail");
+        await page.setViewportSize({ width: 320, height: 640 });
+        const lastButton = await actions.locator("button").last().boundingBox();
+        assert.ok(lastButton.x + lastButton.width <= 320, "좁은 화면에서 버튼이 화면 밖으로 나감");
+        await shot("3-search-detail-320");
+        await page.setViewportSize(options.viewport);
+        await actions.locator(".lucide-pencil").click();
+        await actions.waitFor({ state: "detached" });
+        await overlay.locator(".inline-edit-form").waitFor();
+        await overlay.getByRole("button", { name: "닫기" }).click();
+        await overlay.waitFor({ state: "detached" });
+      }
+
       await admin(`${DOCS_URL}/scraps/${scrapId}`, { method: "DELETE" });
       await item.waitFor({ state: "detached" });
       await shot("4-deleted-elsewhere");
@@ -1070,6 +1101,13 @@ for (const { name, options } of viewports) {
     const context = await browser.newContext({ ...options, locale: "ko-KR", timezoneId: "Asia/Seoul" });
     t.after(() => context.close());
     const blocked = { uid: "blocked-1", email: "blocked@example.com", plan: "free", lastSeenAt: new Date().toISOString() };
+    const quota = {
+      plan: "free",
+      resetAt: new Date(Date.now() + 3600000).toISOString(),
+      usage: { credits: 2, monthlyCredits: 12, videoMultimodal: 1 },
+      limits: { credits: 40, monthlyCredits: 100, videoMultimodal: 5 },
+      remaining: { credits: 38, monthlyCredits: 88, videoMultimodal: 4 },
+    };
     const appCheck = {
       lastFailure: {
         reason: "load",
@@ -1099,7 +1137,7 @@ for (const { name, options } of viewports) {
         appCheck.exemptUntil = exempt ? new Date(Date.now() + 7 * 86400000).toISOString() : null;
         return json({ uid: blocked.uid, appCheck });
       }
-      if (pathname === `/admin/users/${blocked.uid}`) return json({ ...blocked, quota: null, appCheck });
+      if (pathname === `/admin/users/${blocked.uid}`) return json({ ...blocked, quota, appCheck });
       if (pathname.startsWith("/admin/")) return json({});
       return json({}, 503);
     });
@@ -1119,6 +1157,10 @@ for (const { name, options } of viewports) {
     await page.getByRole("tab", { name: /사용자/ }).click();
     await page.getByText(blocked.email).first().click();
     await page.getByText("AC-1 · 확인을 실행하지 못함").waitFor();
+    // 사용자의 크레딧 화면과 같은 "남은 양" 기준이어야 합니다.
+    assert.deepEqual(await page.locator(".profile-quota-value").allTextContents(), ["38/40", "88/100", "4/5"]);
+    await page.locator(".profile-quota-grid").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOT_DIR}/${name}-admin-user-quota.png` });
     await page.getByRole("button", { name: "7일 동안 허용" }).click();
     await page.getByRole("button", { name: "예외 해제" }).waitFor();
     await page.locator(".admin-app-check-failure").scrollIntoViewIfNeeded();

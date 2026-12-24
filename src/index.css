@@ -408,20 +408,6 @@ input:focus {
   text-align: center;
 }
 
-.login-privacy-note {
-  margin-top: 12px;
-  font-size: var(--fs-12);
-  line-height: 1.5;
-  color: var(--text-subtle);
-  word-break: keep-all;
-}
-
-/* 띄어쓰기가 없는 언어는 keep-all이면 한 문장이 통째로 묶여 카드 폭을 넘깁니다. */
-.login-privacy-note:lang(ja),
-.login-privacy-note:lang(zh) {
-  word-break: normal;
-}
-
 /* App-only sign-in for store reviewers */
 .review-login {
   margin-top: 8px;
@@ -782,7 +768,7 @@ input:focus {
 }
 
 .scrap-card-item.is-expanded .pin-badge {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .scrap-card-item.is-expanded:active {
@@ -1895,11 +1881,6 @@ input:focus {
     align-items: center;
     gap: 5px;
     min-width: 0;
-  }
-
-  .mobile-search-pin-icon {
-    color: var(--accent-color);
-    flex-shrink: 0;
   }
 
   .mobile-search-result-title {
@@ -3284,8 +3265,16 @@ input:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-color);
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  background: var(--accent-color);
+  color: var(--surface);
   flex-shrink: 0;
+}
+
+.pin-badge svg {
+  fill: currentColor;
 }
 
 .pin-badge.card-pin {
@@ -3294,10 +3283,6 @@ input:focus {
   left: 10px;
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--hairline);
-  color: var(--accent-color);
 }
 
 .list-action-btn {
@@ -3357,7 +3342,19 @@ input:focus {
 .mobile-action-row {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+}
+
+.mobile-action-open {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 6px;
+  white-space: nowrap;
+  font-size: var(--fs-14);
 }
 
 .mobile-action-row .mobile-action-square {
@@ -3586,6 +3583,10 @@ input:focus {
   font-variant-numeric: tabular-nums;
   padding: 0 4px;
   white-space: nowrap;
+}
+
+.detail-mobile-actions {
+  display: none;
 }
 
 .detail-toolbar-divider {
@@ -3948,13 +3949,25 @@ input:focus {
 
   .scrap-detail-overlay-sheet .detail-toolbar-left,
   .scrap-detail-overlay-sheet .detail-nav-group,
-  .scrap-detail-overlay-sheet .detail-action-group,
   .scrap-detail-overlay-sheet .detail-toolbar-right {
     gap: 4px;
   }
 
+  .scrap-detail-overlay-sheet .detail-action-group,
+  .scrap-detail-overlay-sheet .detail-toolbar-divider {
+    display: none;
+  }
+
+  .scrap-detail-overlay-sheet .detail-mobile-actions {
+    display: flex;
+    flex-shrink: 0;
+    padding: 10px 16px calc(10px + var(--safe-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--hairline-soft);
+  }
+
   .scrap-detail-overlay-sheet .detail-scroll-body {
-    padding: 16px 16px calc(24px + var(--safe-bottom));
+    padding: 16px 16px 24px;
   }
 
   .scrap-detail-overlay-sheet .detail-hero-header {

@@ -31,6 +31,7 @@ import { useScrollTopOnChange } from "../utils/useScrollTopOnChange";
 import { useTranslation } from "../i18n/useTranslation";
 import { getOrderedLanguageOptions } from "../i18n/translations";
 import { formatResetTimeLocal } from "../services/gemini";
+import { QuotaGrid } from "./AiCredits";
 import {
   buildMetricsCsv,
   buildMetricsJson,
@@ -1522,37 +1523,14 @@ const AdminPage = ({ onBack }) => {
                         </div>
 
                         <div className="admin-inspector-block">
-                          <span className="admin-field-label">{t("admin.todayUsageLabel")}</span>
+                          <span className="admin-field-label">{t("quota.sectionTitle")}</span>
                           {detailLoading && !selectedUser.quota ? (
                             <div className="admin-list-placeholder">
                               <Loader2 size={16} className="animate-spin" />
                             </div>
                           ) : selectedUser.quota ? (
                             <>
-                              <div className="profile-quota-grid">
-                                <div className="profile-quota-item">
-                                  <span className="profile-quota-label">{t("quota.creditsLabel")}</span>
-                                  <span className="profile-quota-value">
-                                    {selectedUser.quota.usage?.credits ?? 0}/
-                                    {selectedUser.quota.limits?.credits ?? 0}
-                                  </span>
-                                </div>
-                                <div className="profile-quota-item">
-                                  <span className="profile-quota-label">{t("quota.monthlyCreditsLabel")}</span>
-                                  <span className="profile-quota-value">
-                                    {selectedUser.quota.usage?.monthlyCredits ?? 0}/{selectedUser.quota.limits?.monthlyCredits ?? 0}
-                                  </span>
-                                </div>
-                                <div className="profile-quota-item">
-                                  <span className="profile-quota-label">
-                                    {t("quota.videoLabel")}
-                                  </span>
-                                  <span className="profile-quota-value">
-                                    {selectedUser.quota.usage?.videoMultimodal ?? 0}/
-                                    {selectedUser.quota.limits?.videoMultimodal ?? 0}
-                                  </span>
-                                </div>
-                              </div>
+                              <QuotaGrid quota={selectedUser.quota} />
                               {selectedUserResetLabel && (
                                 <p className="profile-quota-reset">
                                   {t("quota.resetsAt", { time: selectedUserResetLabel })}

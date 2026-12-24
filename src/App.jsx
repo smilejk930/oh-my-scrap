@@ -631,7 +631,6 @@ const MainApp = () => {
                   </span>
                   <span>{t("auth.signInGoogle")}</span>
                 </button>
-                <p className="login-privacy-note">{t("consent.loginNotice")}</p>
                 {isNativePlatform() && <ReviewLoginForm />}
               </div>
             </div>

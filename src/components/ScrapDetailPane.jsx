@@ -33,6 +33,7 @@ import { trackEvent } from "../services/telemetry";
 import { useTranslation } from "../i18n/useTranslation";
 import SmartSummaryView from "./SmartSummaryView";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
+import ScrapActionRow from "./ScrapActionRow";
 import ScrapChatPanel from "./ScrapChatPanel";
 import MarkdownContent from "./MarkdownContent";
 import SpaceAssignPopover from "./SpaceAssignPopover";
@@ -699,6 +700,21 @@ const ScrapDetailPane = ({
               )}
             </div>
           </div>
+
+          {/* 모바일에서는 툴바 버튼 대신 목록 상세와 같은 버튼 줄을 아래에 고정합니다 */}
+          {!isEditing && (
+            <ScrapActionRow
+              className="detail-mobile-actions"
+              isPinned={Boolean(scrap.isPinned)}
+              isRetrying={isRetrying}
+              onOpen={hasOriginalUrl ? handleOpenOriginal : undefined}
+              onTogglePin={() => togglePin(scrap)}
+              onEdit={handleStartEdit}
+              onRetry={(isFailed || isStalePending) && hasOriginalUrl ? handleRetryIngest : undefined}
+              onReAnalyze={hasOriginalUrl || isImageScrap ? () => setIsReAnalyzeOpen(true) : undefined}
+              onDelete={handleDelete}
+            />
+          )}
         </div>
       </div>
 

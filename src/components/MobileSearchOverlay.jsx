@@ -321,11 +321,9 @@ const MobileSearchOverlay = ({
                   <div className="mobile-search-result-content">
                     <div className="mobile-search-result-title-row">
                       {scrap.isPinned && (
-                        <Pin
-                          size={12}
-                          className="mobile-search-pin-icon"
-                          aria-label={t("common.pinned")}
-                        />
+                        <span className="pin-badge" title={t("common.pinned")}>
+                          <Pin size={13} aria-hidden="true" />
+                        </span>
                       )}
                       <span className="mobile-search-result-title">
                         {scrap.title ? (

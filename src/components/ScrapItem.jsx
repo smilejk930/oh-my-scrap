@@ -30,6 +30,7 @@ import { useSpaces } from "../context/SpaceContext";
 import { useTranslation } from "../i18n/useTranslation";
 import ReAnalyzeDialog from "./ReAnalyzeDialog";
 import SmartSummaryView from "./SmartSummaryView";
+import ScrapActionRow from "./ScrapActionRow";
 import ScrapChatPanel from "./ScrapChatPanel";
 import MarkdownContent from "./MarkdownContent";
 import SpaceIcon from "./SpaceIcon";
@@ -440,7 +441,7 @@ const ScrapItem = ({
             />
             {isPinned && (
               <span className="pin-badge card-pin" title={t("common.pinned")}>
-                <Pin size={12} />
+                <Pin size={14} aria-hidden="true" />
               </span>
             )}
             <div style={{ position: "absolute", top: "10px", right: "10px", display: "flex", gap: "6px" }}>
@@ -642,8 +643,8 @@ const ScrapItem = ({
           <div className="scrap-content">
             <div style={{ display: "flex", alignItems: isCompactSplit ? "flex-start" : "center", gap: "6px", minWidth: 0 }}>
               {isPinned && (
-                <span className="pin-badge" style={isCompactSplit ? { marginTop: "3px" } : undefined} title={t("common.pinned")}>
-                  <Pin size={11} />
+                <span className="pin-badge" title={t("common.pinned")}>
+                  <Pin size={13} aria-hidden="true" />
                 </span>
               )}
               <h3 className={`scrap-title ${isCompactSplit ? "compact-clamp" : ""}`}>
@@ -962,81 +963,16 @@ const ScrapItem = ({
                   onRequestEditNote={handleRequestEditNoteFromChat}
                 />
 
-                {/* 모바일 하단 액션 행 */}
-                <div
-                  className="mobile-action-row"
-                  style={{ justifyContent: hasOriginalUrl ? undefined : "flex-end" }}
-                >
-                  {hasOriginalUrl && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{
-                        flex: "1 0 auto",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "6px",
-                        padding: "10px 6px",
-                        whiteSpace: "nowrap",
-                        fontSize: "var(--fs-14)",
-                      }}
-                      onClick={handleOpen}
-                    >
-                      <ExternalLink size={15} />
-                      {t("common.viewOriginal")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => togglePin(scrap)}
-                    title={isPinned ? t("common.unpin") : t("common.pin")}
-                    className={`mobile-action-square ${isPinned ? "active" : ""}`}
-                  >
-                    <Pin size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleStartMobileEdit}
-                    title={t("common.edit")}
-                    className="mobile-action-square"
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  {showRetryButton && (
-                    <button
-                      type="button"
-                      onClick={handleRetryIngest}
-                      disabled={isRetrying}
-                      title={t("detail.retry")}
-                      className="mobile-action-square is-accent"
-                    >
-                      {isRetrying ? (
-                        <Loader2 size={15} className="animate-spin" />
-                      ) : (
-                        <RotateCw size={15} />
-                      )}
-                    </button>
-                  )}
-                  {canReAnalyze && (
-                    <button
-                      type="button"
-                      onClick={() => setIsReAnalyzeOpen(true)}
-                      title={t("common.reAnalyze")}
-                      className="mobile-action-square is-accent"
-                    >
-                      <RefreshCw size={15} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleDelete}
-                    title={t("common.delete")}
-                    className="mobile-action-square is-danger"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
+                <ScrapActionRow
+                  isPinned={isPinned}
+                  isRetrying={isRetrying}
+                  onOpen={hasOriginalUrl ? handleOpen : undefined}
+                  onTogglePin={() => togglePin(scrap)}
+                  onEdit={handleStartMobileEdit}
+                  onRetry={showRetryButton ? handleRetryIngest : undefined}
+                  onReAnalyze={canReAnalyze ? () => setIsReAnalyzeOpen(true) : undefined}
+                  onDelete={handleDelete}
+                />
               </>
             )}
           </motion.div>

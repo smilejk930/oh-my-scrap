@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { X, Camera, Upload, Trash2, Mail, LogOut, Loader2, AlertCircle, Sparkles, AlertTriangle, FileText, ShieldCheck, Shield, Bot } from "lucide-react";
-import { AiPausedNote, ProNotifyButton } from "./AiCredits";
+import { AiPausedNote, ProNotifyButton, QuotaGrid } from "./AiCredits";
 import { useAuth } from "../context/AuthContext";
 import { useSignOut } from "../context/useSignOut";
 import { useScraps } from "../context/ScrapContext";
@@ -566,26 +566,7 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
                 {aiQuota.plan === "pro" ? t("quota.planPro") : t("quota.planFree")}
               </span>
             </div>
-            <div className="profile-quota-grid">
-              <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.leftToday")}</span>
-                <span className="profile-quota-value">
-                  {aiQuota.remaining?.credits ?? 0}/{aiQuota.limits?.credits ?? 0}
-                </span>
-              </div>
-              <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.leftMonth")}</span>
-                <span className="profile-quota-value">
-                  {aiQuota.remaining?.monthlyCredits ?? 0}/{aiQuota.limits?.monthlyCredits ?? 0}
-                </span>
-              </div>
-              <div className="profile-quota-item">
-                <span className="profile-quota-label">{t("quota.leftVideo")}</span>
-                <span className="profile-quota-value">
-                  {aiQuota.remaining?.videoMultimodal ?? 0}/{aiQuota.limits?.videoMultimodal ?? 0}
-                </span>
-              </div>
-            </div>
+            <QuotaGrid quota={aiQuota} />
             {resetTimeLabel && (
               <p className="profile-quota-reset">
                 {t("quota.resetsAt", { time: resetTimeLabel })}
