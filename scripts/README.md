@@ -119,7 +119,8 @@ node scripts/deploy.mjs --all -f
 | `--firestore` | Firestore Rules + Indexes 선택 |
 | `--rules` / `--indexes` | Firestore Rules 또는 Indexes 만 개별 선택 |
 | `--workers` | Cloudflare Workers(`workers/scrape-proxy`) 만 선택 |
-| `--android` | 선택된 대상에 더해 Android 앱을 빌드하고 App Distribution 테스터에게 전달, 업로드 키가 있으면 Google Play 번들(AAB)도 만들어 내부 테스트 트랙에 올림 (앱 변경이 있을 때만) |
+| `--android` | 선택된 대상에 더해 Android APK를 빌드하고 App Distribution 앱 테스터에게 전달 (마지막 전달 뒤 앱 변경이 있을 때만) |
+| `--play` | 선택된 대상에 더해 앱 번들(AAB)을 빌드하고 Google Play 내부 테스트 트랙에 올림 (마지막 업로드 뒤 앱 변경이 있을 때만) |
 | `--bump-android [자리]` | 배포 없이 앱 버전만 올림 (`patch` 기본, `minor`, `major`). 커밋 전에 실행 |
 | `--preview [채널명]` | Firebase Hosting 프리뷰 채널 배포 (기본 채널: `preview`) |
 | `--expires <기간>` | 프리뷰 채널 만료 기간 (기본: `7d`, 예: `24h`, `7d`) |
@@ -143,19 +144,20 @@ node scripts/deploy.mjs --all -f
 
 ```powershell
 node scripts/deploy.mjs --bump-android   # 버전 올리기 → 커밋 → main 병합
-node scripts/deploy.mjs --android -f     # main에서 빌드 후 테스터 전달 + Google Play 내부 테스트 업로드
+node scripts/deploy.mjs --android -f     # main에서 APK 빌드 후 앱 테스터에게 전달
+node scripts/deploy.mjs --play -f        # 확인이 끝나면 main에서 AAB 빌드 후 Google Play 내부 테스트에 업로드
 npm run android:bundle -- --upload       # 번들만 다시 만들어 Play에 올리기 (--track alpha 등으로 트랙 변경)
 npm run android:promote -- --list        # Play 트랙별 출시 상태 보기
 npm run android:promote                  # internal 최신 버전을 production에 출시 (확인 질문)
 ```
 
-- **변경 감지**: 앱에는 웹 화면이 담기므로 `src/`, `public/`, `android/`, `capacitor.config.json` 등이 바뀌면 `앱 재빌드 필요`로 표시합니다. `--android`가 없으면 표시만 하고, `--all`에도 앱은 포함되지 않습니다.
-- **순서**: 원격 배포 전에 APK와 AAB를 빌드해 버전과 서명(APK는 Firebase에 등록된 SHA-1, AAB는 업로드 키)을 확인하고, Workers·Firebase 배포가 성공한 뒤 App Distribution → Google Play 순으로 올립니다. Play 업로드가 실패해도 앞선 배포와 전달은 유지되며 `npm run android:bundle -- --upload`로 다시 올립니다.
-- **버전 보호**: 이미 전달한 `versionCode`면 원격 배포 전에 중단합니다. 기록은 `main` 워크트리의 `.firebase/deploy-state.json`에 남습니다.
-- **준비물**: JDK 21, Android SDK, Node 24 이상(`~/.local/opt/{jdk-21,android-sdk,node-24}` 우선, 없으면 `JAVA_HOME`·`ANDROID_HOME`·현재 Node), `android/app/google-services.json`, `.env`의 `ANDROID_TESTERS=이메일[,이메일]`. ARM Linux는 `~/.local/opt/x86-compat/wrap/aapt2`(x86 `aapt2`를 `qemu`로 실행하는 래퍼)도 필요합니다.
-- **서명**: App Distribution용 APK는 테스트용 디버그 키, Google Play용 AAB는 업로드 키로 서명합니다. 업로드 키가 없으면 AAB를 건너뜁니다. 업로드 키는 [android/README.md](../android/README.md)를 참고하세요.
-- **Google Play 업로드**: 서비스 계정 키(`~/.config/oh-my-scrap/play-service-account.json` 또는 `PLAY_SERVICE_ACCOUNT`)가 있으면 Play Developer API로 `internal` 트랙에 번들과 `mapping.txt`를 올리고 커밋 제목으로 만든 출시 노트(`ko-KR`)를 붙입니다. 아직 공개되지 않은 앱이라 Play가 초안만 허용하면 초안으로 올리며, 이때는 Play Console에서 출시를 눌러야 합니다. 키가 없으면 AAB만 만들고 경로를 안내합니다. 추가 패키지 없이 Node 내장 `crypto`·`fetch`를 씁니다.
-- **운영 승격 (`android-promote.mjs`)**: 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 다른 트랙(기본 `production`)에 출시합니다. `--from`(기본 `internal`), `--to`, `--version-code`(기본: `--from` 트랙의 최신), `--rollout <1~99>`(일부 사용자에게 단계적 출시), `-n`(바꾸지 않고 확인), `-f`(확인 질문 생략)를 받습니다. 출시 노트는 `--from` 트랙의 것을 그대로 씁니다. 비공개 테스트(`--to alpha`) 교체는 `ship-deploy -a`에 포함됩니다. 운영 출시는 되돌리기 어려우므로 `ship-deploy`에 넣지 않고 직접 실행합니다. 서비스 계정에 Play Console 운영 출시 권한이 있어야 합니다.
+- **변경 감지**: 앱에는 웹 화면이 담기므로 `src/`, `public/`, `android/`, `capacitor.config.json` 등이 바뀌면 `앱 재빌드 필요`로 표시합니다. 앱 테스터(`android`)와 Google Play(`play`)는 기준 커밋과 버전을 따로 기록해 각각 판단합니다. `--android`·`--play`가 없으면 표시만 하고, `--all`에도 앱은 포함되지 않습니다.
+- **순서**: 원격 배포 전에 선택한 APK·AAB를 빌드해 버전과 서명(APK는 Firebase에 등록된 SHA-1, AAB는 업로드 키)을 확인하고, Workers·Firebase 배포가 성공한 뒤 App Distribution → Google Play 순으로 올립니다. Play 업로드가 실패해도 앞선 배포와 전달은 유지되며 `node scripts/deploy.mjs --play`로 다시 올립니다.
+- **버전 보호**: 한쪽에라도 배포한 `versionCode`는 그 뒤 앱 내용이 바뀌었으면 원격 배포 전에 중단합니다. 내용이 그대로면 앱 테스터에서 확인한 번호를 Play에 그대로 올립니다. 앱 테스터에 전달하지 않은 변경을 `--play`로 올리면 경고합니다. `--play`는 실행할 때마다 실제 `internal` 트랙의 버전을 조회해 기록을 맞추므로 직접 올린 버전도 반영됩니다. 기록은 `main` 워크트리의 `.firebase/deploy-state.json`에 남습니다.
+- **준비물**: JDK 21, Android SDK, Node 24 이상(`~/.local/opt/{jdk-21,android-sdk,node-24}` 우선, 없으면 `JAVA_HOME`·`ANDROID_HOME`·현재 Node), `android/app/google-services.json`, `--android`에는 `.env`의 `ANDROID_TESTERS=이메일[,이메일]`, `--play`에는 업로드 키와 서비스 계정 키(없으면 원격 배포 전에 중단). ARM Linux는 `~/.local/opt/x86-compat/wrap/aapt2`(x86 `aapt2`를 `qemu`로 실행하는 래퍼)도 필요합니다.
+- **서명**: App Distribution용 APK는 테스트용 디버그 키, Google Play용 AAB는 업로드 키로 서명합니다. 업로드 키는 [android/README.md](../android/README.md)를 참고하세요.
+- **Google Play 업로드**: 서비스 계정 키(`~/.config/oh-my-scrap/play-service-account.json` 또는 `PLAY_SERVICE_ACCOUNT`)가 있으면 Play Developer API로 `internal` 트랙에 번들과 `mapping.txt`를 올리고 마지막 Play 업로드 이후의 커밋 제목으로 만든 출시 노트(`ko-KR`, 500자까지)를 붙입니다. 아직 공개되지 않은 앱이라 Play가 초안만 허용하면 초안으로 올리며, 이때는 Play Console에서 출시를 눌러야 합니다. 업로드 없이 AAB만 필요하면 `npm run android:bundle`을 씁니다. 추가 패키지 없이 Node 내장 `crypto`·`fetch`를 씁니다.
+- **운영 승격 (`android-promote.mjs`)**: 내부 테스트에서 확인한 버전을 다시 빌드하지 않고 다른 트랙(기본 `production`)에 출시합니다. `--from`(기본 `internal`), `--to`, `--version-code`(기본: `--from` 트랙의 최신), `--rollout <1~99>`(일부 사용자에게 단계적 출시), `-n`(바꾸지 않고 확인), `-f`(확인 질문 생략)를 받습니다. 출시 노트는 `--from` 트랙의 것을 그대로 씁니다. 비공개 테스트(`--to alpha`) 교체는 `ship-deploy -g`에 포함됩니다. 운영 출시는 되돌리기 어려우므로 `ship-deploy`에 넣지 않고 직접 실행합니다. 서비스 계정에 Play Console 운영 출시 권한이 있어야 합니다.
 
 ---
 

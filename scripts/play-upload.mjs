@@ -123,6 +123,20 @@ export async function listPlayTracks({ keyFile, packageName }) {
   })
 }
 
+/** 트랙에 올라간 가장 높은 버전 코드. 없으면 0 을 돌려줍니다. */
+export const getLatestVersionCode = (tracks, name) =>
+  Math.max(
+    0,
+    ...tracks
+      .filter((item) => item.track === name)
+      .flatMap((item) => item.releases || [])
+      .flatMap((release) => (release.versionCodes || []).map(Number))
+  )
+
+/** 글자 수 제한을 넘으면 마지막 줄이 중간에 끊기지 않게 줄 단위로 줄입니다. */
+export const fitReleaseNotes = (text) =>
+  text.length <= RELEASE_NOTES_MAX ? text : text.slice(0, RELEASE_NOTES_MAX + 1).replace(/\n[^\n]*$/, '').slice(0, RELEASE_NOTES_MAX)
+
 /**
  * from 트랙에 올라간 버전을 to 트랙에 그대로 출시합니다(새로 빌드하지 않음).
  * versionCode 를 주지 않으면 from 트랙의 가장 높은 버전을 씁니다. rollout(0~1 미만)을 주면 일부 사용자에게만 단계적으로 출시합니다.
@@ -185,7 +199,7 @@ export async function uploadBundleToPlay({
       name: `${versionName} (${versionCode})`,
       versionCodes: [String(versionCode)],
       status: 'completed',
-      releaseNotes: releaseNotes ? [{ language: 'ko-KR', text: releaseNotes.slice(0, RELEASE_NOTES_MAX) }] : [],
+      releaseNotes: releaseNotes ? [{ language: 'ko-KR', text: fitReleaseNotes(releaseNotes) }] : [],
     })
     return { status, track }
   })

@@ -1,11 +1,9 @@
 // Google Play 업로드용 서명된 앱 번들(AAB)을 만듭니다.
 // --upload 를 붙이면 서비스 계정으로 Play 내부 테스트 트랙에 올립니다(--track <이름>으로 바꿀 수 있음).
 import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  UPLOAD_KEY_PROPERTIES,
   getBundleBuildCommand,
   readAndroidPackageName,
   readAndroidVersion,
@@ -24,12 +22,8 @@ if (!track || !/^[\w-]+$/.test(track)) {
 }
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const setup = resolveAndroidSetup(repoRoot)
-// 테스터 목록은 App Distribution 전달에만 필요합니다.
-const problems = setup.problems.filter((text) => !text.includes('ANDROID_TESTERS'))
-if (!fs.existsSync(UPLOAD_KEY_PROPERTIES)) {
-  problems.push(`업로드 키가 없습니다 (${UPLOAD_KEY_PROPERTIES}). android/README.md를 참고하세요.`)
-}
+const setup = resolveAndroidSetup(repoRoot, { play: true })
+const { problems } = setup
 const keyFile = upload ? resolvePlayServiceAccount() : null
 if (upload && !keyFile) {
   problems.push('Play 서비스 계정 키가 없습니다 (~/.config/oh-my-scrap/play-service-account.json 또는 PLAY_SERVICE_ACCOUNT).')

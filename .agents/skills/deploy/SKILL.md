@@ -73,7 +73,7 @@ node scripts/deploy.mjs --check
 1. **의존성 자동 동기화**: 선택된 타겟(루트 및 `workers/scrape-proxy`)의 `package.json`·`package-lock.json` 대비 누락·버전 불일치를 검사해 자동 `npm install`을 실행합니다(`--no-install` 지정 시 오류로 중단).
 2. **사전 검증**: 루트 `npm test`(모든 대상)와 Worker `npm test`(Workers 포함 시), Hosting/프리뷰 포함 시 `npm run lint` → `npm run build`, Workers 포함 시 `npx wrangler deploy --dry-run`을 통과해야 원격 배포로 넘어갑니다.
 3. **원격 배포 및 헬스체크**: `Cloudflare Workers` 배포 → `https://api.ohmyscrap.app/health` 헬스체크(최대 3회) 통과 → `Firebase`(`hosting` / `firestore:rules` / `firestore:indexes`) 배포 순으로 실행합니다.
-4. **Android 앱 (`--android` 지정 시)**: 사전 검증 단계에서 APK를 빌드해 버전과 서명을 확인하고, 다른 배포가 모두 성공한 뒤 마지막에 테스터에게 전달합니다. 사용자가 요청하지 않으면 붙이지 않습니다.
+4. **Android 앱 (`--android`, `--play` 지정 시)**: 사전 검증 단계에서 `--android`는 APK, `--play`는 AAB를 빌드해 서명을 확인하고, 다른 배포가 모두 성공한 뒤 마지막에 앱 테스터 전달 → Google Play 내부 테스트 업로드 순으로 실행합니다. 사용자가 요청하지 않으면 붙이지 않습니다.
 5. **배포 기준 커밋 기록**: 성공한 타겟(미커밋 변경이 없는 경우)의 기준 커밋을 `.firebase/deploy-state.json`에 자동 저장합니다.
 
 ### 인증 오류 대응
@@ -104,6 +104,7 @@ node scripts/deploy.mjs --check
 | 대상 지정 | `--hosting` / `--workers` | Firebase Hosting 또는 Cloudflare Workers 단독 선택 |
 | 대상 지정 | `--firestore` / `--rules` / `--indexes` | Firestore Rules·Indexes 전체 또는 개별 선택 |
 | 앱 | `--android` | 선택된 대상에 더해 Android 앱을 빌드하고 App Distribution 테스터에게 전달 |
+| 앱 | `--play` | 선택된 대상에 더해 앱 번들(AAB)을 빌드하고 Google Play 내부 테스트에 올림 |
 | 앱 | `--bump-android [patch\|minor\|major]` | 배포 없이 앱 버전만 올림 (커밋 전 실행) |
 | 프리뷰 | `--preview [채널]` / `--expires <기간>` | Firebase Hosting 프리뷰 채널 배포 (기본 `preview`, `7d`) |
 | 실행 제어 | `-f`, `-y`, `--yes` | 대화형 확인 프롬프트 생략 |

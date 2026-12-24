@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Cloudflare Workers, Firebase(Hosting / Firestore) 운영 배포 및 Android 앱 테스트 배포 스크립트.
+ * Cloudflare Workers, Firebase(Hosting / Firestore) 운영 배포 및 Android 앱 배포(App Distribution / Google Play) 스크립트.
  *
  * 사용법:
  *   node scripts/deploy.mjs [옵션]
@@ -16,11 +16,11 @@ import readline from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { inspectPackageDependencies, formatDependencyIssues } from './deps-utils.mjs'
 import {
-  UPLOAD_KEY_PROPERTIES,
   buildReleaseNotes,
   getBundleBuildCommand,
   isAndroidAppFile,
   isBumpKind,
+  needsVersionBump,
   readAndroidPackageName,
   readAndroidVersion,
   resolveAndroidSetup,
@@ -28,7 +28,13 @@ import {
   verifyAndroidBundle,
   writeAndroidVersionBump,
 } from './android-utils.mjs'
-import { DEFAULT_PLAY_TRACK, resolvePlayServiceAccount, uploadBundleToPlay } from './play-upload.mjs'
+import {
+  DEFAULT_PLAY_TRACK,
+  getLatestVersionCode,
+  listPlayTracks,
+  resolvePlayServiceAccount,
+  uploadBundleToPlay,
+} from './play-upload.mjs'
 
 const USE_COLOR = process.stdout.isTTY && !process.env.NO_COLOR
 const color = {
@@ -42,14 +48,16 @@ const color = {
 }
 
 const SERVER_TARGETS = ['workers', 'hosting', 'firestoreRules', 'firestoreIndexes']
-// android 는 변경을 감지해 알리기만 하고, --android 를 지정했을 때만 배포합니다.
-const ALL_TARGETS = [...SERVER_TARGETS, 'android']
+// 앱은 변경을 감지해 알리기만 하고, android(앱 테스터)는 --android, play(Google Play)는 --play 를 지정했을 때만 배포합니다.
+const APP_TARGETS = ['android', 'play']
+const ALL_TARGETS = [...SERVER_TARGETS, ...APP_TARGETS]
 const TARGET_LABELS = {
   workers: 'Cloudflare Workers',
   hosting: 'Firebase Hosting',
   firestoreRules: 'Firestore Rules',
   firestoreIndexes: 'Firestore Indexes',
-  android: 'Android 앱',
+  android: 'Android 앱 테스터',
+  play: 'Google Play',
 }
 
 const CHANNEL_REGEX = /^[a-zA-Z0-9_-]{1,64}$/
@@ -72,9 +80,8 @@ ${color.bold('배포 대상 (미지정 시 마지막 배포 이후 변경된 대
   --rules               Firestore Rules 만 배포 (firestore:rules)
   --indexes             Firestore Indexes 만 배포 (firestore:indexes)
   --workers             Cloudflare Workers (workers/scrape-proxy) 만 배포
-  --android             위 대상에 더해 Android 앱을 빌드하고 App Distribution 테스터에게 전달,
-                        업로드 키가 있으면 앱 번들(AAB)도 만들어 Google Play 내부 테스트에 올림
-                        (서비스 계정 키가 없으면 번들만 만들고 업로드는 직접)
+  --android             위 대상에 더해 Android APK를 빌드하고 App Distribution 테스터에게 전달
+  --play                위 대상에 더해 앱 번들(AAB)을 빌드하고 Google Play 내부 테스트에 올림
   --bump-android [자리] 배포 없이 앱 버전만 올림: patch | minor | major (기본: patch, 커밋 전 실행)
   --preview [채널명]    Firebase Hosting 프리뷰 채널 배포 (기본 채널: preview)
   --expires <기간>      프리뷰 채널 만료 기간 (기본: 7d, 예: 24h, 7d)
@@ -110,6 +117,7 @@ function parseArgs(argv) {
     },
     hasExplicitTarget: false,
     android: false,
+    play: false,
     bumpAndroid: null,
     allFlag: false,
     firebaseFlag: false,
@@ -200,6 +208,9 @@ function parseArgs(argv) {
       case '--android':
         options.android = true
         break
+      case '--play':
+        options.play = true
+        break
       case '--bump-android': {
         options.bumpAndroid = 'patch'
         const next = argv[i + 1]
@@ -242,6 +253,7 @@ function parseArgs(argv) {
   if (options.preview) {
     const conflicts = []
     if (options.android) conflicts.push('--android')
+    if (options.play) conflicts.push('--play')
     if (options.allFlag) conflicts.push('--all')
     if (options.firebaseFlag) conflicts.push('--firebase')
     if (options.explicit.workers) conflicts.push('--workers')
@@ -406,7 +418,7 @@ function classifyChangedFile(rawPath) {
   }
 
   if (isAndroidAppFile(filePath)) {
-    targets.push('android')
+    targets.push(...APP_TARGETS)
   }
 
   return targets
@@ -437,8 +449,9 @@ function getWorkingTreeChanges(repoRoot) {
   return entries
 }
 
-function getDiffFilesSince(repoRoot, baseCommit, ref = 'HEAD') {
-  const res = runGit(['diff', '--name-only', '-z', `${baseCommit}..${ref}`], {
+/** range 를 '...' 로 주면 ref 에서 새로 바꾼 파일만 봅니다 (기준보다 뒤처진 브랜치는 변경 없음). */
+function getDiffFilesSince(repoRoot, baseCommit, ref = 'HEAD', range = '..') {
+  const res = runGit(['diff', '--name-only', '-z', `${baseCommit}${range}${ref}`], {
     cwd: repoRoot,
     allowFailure: true,
   })
@@ -514,24 +527,29 @@ function analyzeTargetChanges(repoRoot, deployState) {
 function bumpAndroid(repoRoot, deployState, options) {
   const worktrees = runGit(['worktree', 'list', '--porcelain'], { cwd: repoRoot }).stdout
   const mainRoot = worktrees.match(/^worktree (.+)$/m)?.[1] || repoRoot
-  const record = deployState.android || loadDeployState(mainRoot).android
+  const records = APP_TARGETS.map((key) => deployState[key] || loadDeployState(mainRoot)[key]).filter(
+    (record) => record?.versionCode
+  )
   const version = readAndroidVersion(repoRoot)
   const label = `${version.name} (${version.code})`
 
-  if (record?.versionCode && version.code > record.versionCode) {
-    console.log(`앱 버전 ${label} 은 아직 배포되지 않아 그대로 사용합니다.`)
-    return
-  }
-  if (isValidCommit(repoRoot, record?.commit)) {
+  if (records.length > 0) {
+    const released = records.filter((record) => record.versionCode >= version.code)
+    if (released.length === 0) {
+      console.log(`앱 버전 ${label} 은 아직 배포되지 않아 그대로 사용합니다.`)
+      return
+    }
     const refs = runGit(['for-each-ref', '--format=%(refname)', 'refs/heads'], { cwd: repoRoot })
-    const files = [
-      ...getWorkingTreeChanges(repoRoot).map((entry) => entry.path),
-      ...['HEAD', ...refs.stdout.split('\n').filter(Boolean)].flatMap(
-        (ref) => getDiffFilesSince(repoRoot, record.commit, ref) || []
-      ),
-    ]
-    if (!files.some(isAndroidAppFile)) {
-      console.log(`마지막 앱 배포 이후 변경이 없어 버전 ${label} 을 유지합니다.`)
+    const dirtyFiles = getWorkingTreeChanges(repoRoot).map((entry) => entry.path)
+    const releases = released.map((record) => {
+      if (!isValidCommit(repoRoot, record.commit)) return { ...record, changed: true }
+      const files = ['HEAD', ...refs.stdout.split('\n').filter(Boolean)].flatMap(
+        (ref) => getDiffFilesSince(repoRoot, record.commit, ref, '...') || []
+      )
+      return { ...record, changed: [...dirtyFiles, ...files].some(isAndroidAppFile) }
+    })
+    if (!needsVersionBump(version.code, releases)) {
+      console.log(`버전 ${label} 을 배포한 뒤 앱 변경이 없어 그대로 사용합니다.`)
       return
     }
   }
@@ -541,8 +559,28 @@ function bumpAndroid(repoRoot, deployState, options) {
   }
   const { next } = writeAndroidVersionBump(repoRoot, options.bumpAndroid)
   console.log(
-    color.green(`✔ 앱 버전 ${label} → ${next.name} (${next.code}). 커밋한 뒤 --android 로 배포하세요.`)
+    color.green(`✔ 앱 버전 ${label} → ${next.name} (${next.code}). 커밋한 뒤 --android 또는 --play 로 배포하세요.`)
   )
+}
+
+/**
+ * Play Console 이나 android:bundle 로 직접 올렸을 수 있으므로, 기록이 실제 내부 테스트 트랙과 다르면 맞춥니다.
+ * 앱 테스터에게 전달한 버전과 같으면 그 커밋을 기준으로 삼고, 아니면 기준 커밋을 모르는 것으로 둡니다.
+ */
+async function syncPlayRecord(repoRoot, deployState, keyFile, options) {
+  let versionCode
+  try {
+    const { tracks } = await listPlayTracks({ keyFile, packageName: readAndroidPackageName(repoRoot) })
+    versionCode = getLatestVersionCode(tracks, DEFAULT_PLAY_TRACK)
+  } catch (err) {
+    throw new Error(`Google Play 트랙을 조회하지 못했습니다: ${err.message}`, { cause: err })
+  }
+  if (deployState.play?.versionCode === versionCode) return deployState
+  const { android } = deployState
+  const play = android?.versionCode === versionCode ? { ...android } : { versionCode }
+  const nextState = { ...deployState, play }
+  if (!options.dryRun) saveDeployState(repoRoot, nextState)
+  return nextState
 }
 
 /**
@@ -621,7 +659,7 @@ function formatFirebaseTargets(selected) {
 
 function validatePrerequisites(repoRoot, selected, options) {
   const missing = []
-  if (selected.hosting || selected.android || options.preview) {
+  if (selected.hosting || selected.android || selected.play || options.preview) {
     if (!fs.existsSync(path.join(repoRoot, '.env'))) {
       missing.push('.env 파일이 프로젝트 루트에 없습니다 (VITE_FIREBASE_* / VITE_SCRAPE_PROXY_URL 필요).')
     }
@@ -800,6 +838,9 @@ function printTargetSummary(analysis, selected, options) {
     if (target === 'android' && info.changed && !willDeploy) {
       detail += color.yellow(' → 앱 재빌드 필요 (--android)')
     }
+    if (target === 'play' && info.changed && !willDeploy) {
+      detail += color.yellow(' → Play 미반영 (--play)')
+    }
     console.log(`    ${mark}  ${color.bold(label)} ${detail}`)
   }
 }
@@ -836,10 +877,11 @@ async function main() {
     }
     const serverKeys = options.hasExplicitTarget
       ? SERVER_TARGETS.filter((k) => options.explicit[k])
-      : options.android
+      : options.android || options.play
         ? []
         : SERVER_TARGETS
-    const targetKeys = options.android ? [...serverKeys, 'android'] : serverKeys
+    const appKeys = APP_TARGETS.filter((k) => options[k])
+    const targetKeys = [...serverKeys, ...appKeys]
 
     if (options.dryRun) {
       console.log(
@@ -854,8 +896,8 @@ async function main() {
     }
 
     deployState = recordTargetState(repoRoot, deployState, serverKeys, branchInfo.fullHead)
-    if (options.android) {
-      recordTargetState(repoRoot, deployState, ['android'], branchInfo.fullHead, {
+    if (appKeys.length > 0) {
+      recordTargetState(repoRoot, deployState, appKeys, branchInfo.fullHead, {
         versionCode: readAndroidVersion(repoRoot).code,
       })
     }
@@ -869,6 +911,10 @@ async function main() {
     return
   }
 
+  const playKeyFile = options.play ? resolvePlayServiceAccount() : null
+  if (playKeyFile) {
+    deployState = await syncPlayRecord(repoRoot, deployState, playKeyFile, options)
+  }
   const { dirtyEntries, analysis } = analyzeTargetChanges(repoRoot, deployState)
 
   const selected = options.preview
@@ -884,8 +930,9 @@ async function main() {
 
   // 앱은 변경이 있을 때만 배포하며, 이미 배포한 버전 번호는 다시 쓰지 않습니다.
   selected.android = options.android && analysis.android.changed
-  const androidVersion = selected.android ? readAndroidVersion(repoRoot) : null
-  const releasedCode = deployState.android?.versionCode || 0
+  selected.play = options.play && analysis.play.changed
+  const deploysApp = selected.android || selected.play
+  const androidVersion = deploysApp ? readAndroidVersion(repoRoot) : null
 
   const anySelected = ALL_TARGETS.some((k) => selected[k])
 
@@ -918,11 +965,16 @@ async function main() {
     printTargetSummary(analysis, selected, options)
     if (
       analysis.android.changed &&
-      !selected.android &&
+      !deploysApp &&
       (selected.workers || selected.firestoreRules)
     ) {
       console.log(
         color.yellow('  ! 서버/규칙 변경이 이미 설치된 앱에서도 동작하는지 확인하세요 (앱은 재빌드 전까지 이전 화면).')
+      )
+    }
+    if (selected.play && !selected.android && analysis.android.changed) {
+      console.log(
+        color.yellow('  ! 앱 테스터에게 전달하지 않은 앱 변경이 Google Play에 올라갑니다. 먼저 확인하려면 --android 로 배포하세요.')
       )
     }
     console.log('')
@@ -945,21 +997,18 @@ async function main() {
   }
 
   let androidSetup = null
-  // Play 번들은 업로드 키가 있을 때만 만들고, 서비스 계정 키까지 있으면 내부 테스트에 올립니다.
-  const playPlan = { bundle: false, keyFile: null }
-  if (selected.android) {
-    androidSetup = resolveAndroidSetup(repoRoot)
-    playPlan.bundle = fs.existsSync(UPLOAD_KEY_PROPERTIES)
-    playPlan.keyFile = playPlan.bundle ? resolvePlayServiceAccount() : null
-    if (!playPlan.bundle) {
-      console.log(color.yellow(`  ! 업로드 키(${UPLOAD_KEY_PROPERTIES})가 없어 Google Play 번들은 건너뜁니다.`))
-    } else if (!playPlan.keyFile) {
-      console.log(
-        color.yellow('  ! Play 서비스 계정 키가 없어 번들만 만듭니다 (~/.config/oh-my-scrap/play-service-account.json).')
-      )
-    }
+  let playBundle = null
+  if (deploysApp) {
+    androidSetup = resolveAndroidSetup(repoRoot, { testers: selected.android, play: selected.play })
     const problems = [...androidSetup.problems]
-    if (androidVersion.code <= releasedCode) {
+    if (selected.play && !playKeyFile) {
+      problems.push('Play 서비스 계정 키가 없습니다 (~/.config/oh-my-scrap/play-service-account.json 또는 PLAY_SERVICE_ACCOUNT).')
+    }
+    const releases = APP_TARGETS.map((key) => ({
+      versionCode: deployState[key]?.versionCode || 0,
+      changed: analysis[key].changed,
+    }))
+    if (needsVersionBump(androidVersion.code, releases)) {
       problems.unshift(
         `앱 버전 코드 ${androidVersion.code} 는 이미 배포했습니다. 'node scripts/deploy.mjs --bump-android' 실행 후 커밋하세요.`
       )
@@ -1046,7 +1095,7 @@ async function main() {
   console.log(color.bold('1. 사전 검증'))
   ensureDeployDependencies(repoRoot, workerDir, selected, options)
   runDeployTests(repoRoot, workerDir, selected, options)
-  if (selected.hosting || selected.android || options.preview) {
+  if (selected.hosting || selected.android || selected.play || options.preview) {
     const lintRes = runShellCommand('npm run lint', {
       cwd: repoRoot,
       label: '프론트엔드 Lint 검사',
@@ -1083,47 +1132,40 @@ async function main() {
     }
   }
 
-  if (selected.android) {
+  if (deploysApp) {
     const { env, buildCommand, stopCommand } = androidSetup
     const androidDir = path.join(repoRoot, 'android')
-    const syncRes = runShellCommand('npm run android:sync', {
+    const versionLabel = `${androidVersion.name}, ${androidVersion.code}`
+    const builds = [
+      selected.android && { command: buildCommand, label: `Android APK 빌드 (${versionLabel})` },
+      selected.play && {
+        command: getBundleBuildCommand(androidSetup),
+        label: `Google Play 앱 번들 빌드 (${versionLabel})`,
+      },
+    ].filter(Boolean)
+    let buildRes = runShellCommand('npm run android:sync', {
       cwd: repoRoot,
       env,
       label: 'Android 앱에 웹 빌드 복사',
       dryRun: options.dryRun,
     })
-    const apkRes = syncRes.ok
-      ? runShellCommand(buildCommand, {
-          cwd: androidDir,
-          env,
-          label: `Android APK 빌드 (${androidVersion.name}, ${androidVersion.code})`,
-          dryRun: options.dryRun,
-        })
-      : syncRes
+    for (const { command, label } of builds) {
+      if (!buildRes.ok) break
+      buildRes = runShellCommand(command, { cwd: androidDir, env, label, dryRun: options.dryRun })
+    }
     if (!options.dryRun) {
       spawnSync(stopCommand, { cwd: androidDir, env, stdio: 'ignore', shell: true })
-      if (!apkRes.ok) {
+      if (!buildRes.ok) {
         console.error(color.red('✖ Android 빌드에 실패해 배포를 중단합니다.'))
-        process.exit(apkRes.status || 1)
+        process.exit(buildRes.status || 1)
       }
-      verifyAndroidApk(repoRoot, androidSetup, androidVersion)
-      console.log(color.green('  ✔ APK 버전과 서명 확인 완료'))
-    }
-    if (playPlan.bundle) {
-      const bundleRes = runShellCommand(getBundleBuildCommand(androidSetup), {
-        cwd: androidDir,
-        env,
-        label: `Google Play 앱 번들 빌드 (${androidVersion.name}, ${androidVersion.code})`,
-        dryRun: options.dryRun,
-      })
-      if (!options.dryRun) {
-        spawnSync(stopCommand, { cwd: androidDir, env, stdio: 'ignore', shell: true })
-        if (!bundleRes.ok) {
-          console.error(color.red('✖ 앱 번들 빌드에 실패해 배포를 중단합니다.'))
-          process.exit(bundleRes.status || 1)
-        }
-        playPlan.built = verifyAndroidBundle(repoRoot, androidSetup)
-        console.log(color.green(`  ✔ 앱 번들 서명 확인 완료 (업로드 키 SHA-1 ${playPlan.built.sha1})`))
+      if (selected.android) {
+        verifyAndroidApk(repoRoot, androidSetup, androidVersion)
+        console.log(color.green('  ✔ APK 버전과 서명 확인 완료'))
+      }
+      if (selected.play) {
+        playBundle = verifyAndroidBundle(repoRoot, androidSetup)
+        console.log(color.green(`  ✔ 앱 번들 서명 확인 완료 (업로드 키 SHA-1 ${playBundle.sha1})`))
       }
     }
   }
@@ -1156,9 +1198,11 @@ async function main() {
     plannedSteps.push(
       `Android 앱 ${androidVersion.name} (${androidVersion.code}) 테스터 전달 (Firebase App Distribution)`
     )
-    if (playPlan.keyFile) {
-      plannedSteps.push(`Google Play ${DEFAULT_PLAY_TRACK} 트랙에 앱 번들 업로드`)
-    }
+  }
+  if (selected.play) {
+    plannedSteps.push(
+      `Google Play ${DEFAULT_PLAY_TRACK} 트랙에 앱 번들 ${androidVersion.name} (${androidVersion.code}) 업로드`
+    )
   }
 
   if (options.dryRun) {
@@ -1312,33 +1356,34 @@ async function main() {
       })
     }
     deployedSummary.push(`Android 앱 ${androidVersion.name} (${androidVersion.code})`)
+  }
 
-    if (playPlan.built && playPlan.keyFile) {
-      console.log(color.bold(`▸ Google Play ${DEFAULT_PLAY_TRACK} 트랙에 앱 번들 업로드`))
-      try {
-        const result = await uploadBundleToPlay({
-          keyFile: playPlan.keyFile,
-          packageName: readAndroidPackageName(repoRoot),
-          bundlePath: playPlan.built.bundlePath,
-          mappingPath: playPlan.built.mappingPath,
-          versionCode: androidVersion.code,
-          versionName: androidVersion.name,
-          releaseNotes: getAndroidReleaseNotes(repoRoot, androidVersion, analysis.android.lastCommit),
-        })
-        const draft = result.status === 'draft'
-        console.log(
-          color.green(`  ✔ Google Play ${result.track} 트랙에 올림${draft ? ' (초안: Play Console에서 출시 필요)' : ''}`)
-        )
-        deployedSummary.push(`Google Play ${result.track}${draft ? ' 초안' : ''}`)
-      } catch (err) {
-        console.error(color.red(`✖ Google Play 업로드 실패: ${err.message}`))
-        console.error(
-          color.dim('  앞선 배포와 App Distribution 전달은 완료됐습니다. 다시 올리려면 `npm run android:bundle -- --upload`')
-        )
-        process.exit(1)
-      }
-    } else if (playPlan.built) {
-      console.log(color.yellow(`  ! Play Console에 직접 올리세요: ${playPlan.built.bundlePath}`))
+  if (selected.play) {
+    console.log(color.bold(`▸ Google Play ${DEFAULT_PLAY_TRACK} 트랙에 앱 번들 업로드`))
+    try {
+      const result = await uploadBundleToPlay({
+        keyFile: playKeyFile,
+        packageName: readAndroidPackageName(repoRoot),
+        bundlePath: playBundle.bundlePath,
+        mappingPath: playBundle.mappingPath,
+        versionCode: androidVersion.code,
+        versionName: androidVersion.name,
+        releaseNotes: getAndroidReleaseNotes(repoRoot, androidVersion, analysis.play.lastCommit),
+      })
+      const draft = result.status === 'draft'
+      console.log(
+        color.green(`  ✔ Google Play ${result.track} 트랙에 올림${draft ? ' (초안: Play Console에서 출시 필요)' : ''}`)
+      )
+      deployedSummary.push(`Google Play ${result.track} ${androidVersion.name}${draft ? ' 초안' : ''}`)
+    } catch (err) {
+      console.error(color.red(`✖ Google Play 업로드 실패: ${err.message}`))
+      console.error(color.dim('  앞선 배포는 완료됐습니다. 다시 올리려면 `node scripts/deploy.mjs --play`'))
+      process.exit(1)
+    }
+    if (analysis.play.dirtyFiles.length === 0 && branchInfo.fullHead) {
+      deployState = recordTargetState(repoRoot, deployState, ['play'], branchInfo.fullHead, {
+        versionCode: androidVersion.code,
+      })
     }
   }
 

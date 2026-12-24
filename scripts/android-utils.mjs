@@ -1,5 +1,5 @@
 /**
- * Android 앱 테스트 배포(deploy.mjs --android / --bump-android)용 유틸리티.
+ * Android 앱 배포(deploy.mjs --android / --play / --bump-android)용 유틸리티.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -56,6 +56,14 @@ export function bumpAndroidVersion(gradleText, kind = 'patch') {
   return { text, current, next }
 }
 
+/**
+ * 이미 내보낸 버전 번호로 다른 내용을 배포하게 되는지 확인합니다.
+ * releases 는 배포처별 { versionCode, changed } 이며, changed 는 그 배포 뒤 앱 내용이 바뀌었는지입니다.
+ * 한쪽에 배포한 버전은 내용이 그대로면 다른 쪽에 같은 번호로 올릴 수 있습니다.
+ */
+export const needsVersionBump = (code, releases) =>
+  releases.some((release) => release.versionCode >= code && release.changed)
+
 export function readAndroidVersion(repoRoot) {
   return parseAndroidVersion(fs.readFileSync(path.join(repoRoot, GRADLE_FILE), 'utf8'))
 }
@@ -84,8 +92,9 @@ function resolveToolDir(localName, envKeys) {
 
 /**
  * 빌드 도구와 설정을 점검합니다. 부족한 항목은 problems 로 모두 모아 반환합니다.
+ * 테스터 목록은 App Distribution(testers), 업로드 키는 Google Play(play)에 배포할 때만 확인합니다.
  */
-export function resolveAndroidSetup(repoRoot) {
+export function resolveAndroidSetup(repoRoot, { testers: needsTesters = false, play = false } = {}) {
   const problems = []
   const javaHome = resolveToolDir('jdk-21', ['JAVA_HOME'])
   const sdkRoot = resolveToolDir('android-sdk', ['ANDROID_HOME', 'ANDROID_SDK_ROOT'])
@@ -121,8 +130,11 @@ export function resolveAndroidSetup(repoRoot) {
   if (!/^[\w:]+$/.test(appId)) problems.push(`${GOOGLE_SERVICES_FILE} 이 없거나 앱 ID 가 없습니다.`)
 
   const testers = readEnvValue(repoRoot, 'ANDROID_TESTERS')
-  if (!/^[^\s,;"'`$&|<>]+@[^\s,;"'`$&|<>]+(,[^\s,;"'`$&|<>]+@[^\s,;"'`$&|<>]+)*$/.test(testers)) {
+  if (needsTesters && !/^[^\s,;"'`$&|<>]+@[^\s,;"'`$&|<>]+(,[^\s,;"'`$&|<>]+@[^\s,;"'`$&|<>]+)*$/.test(testers)) {
     problems.push('.env 에 ANDROID_TESTERS=이메일[,이메일] 이 필요합니다.')
+  }
+  if (play && !fs.existsSync(UPLOAD_KEY_PROPERTIES)) {
+    problems.push(`업로드 키가 없습니다 (${UPLOAD_KEY_PROPERTIES}). android/README.md를 참고하세요.`)
   }
 
   const env = { ...process.env }
