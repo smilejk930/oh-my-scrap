@@ -1,7 +1,12 @@
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
+import { AppUpdate, AppUpdateAvailability } from "@capawesome/capacitor-app-update";
 import { fetchWithTimeout, getProxyBaseUrl } from "../services/scraper";
 import { sanitizeHttpUrl } from "../utils/externalLink";
+import { hasOpenOverlay } from "./backButton";
+
+const UPDATE_PROMPTED_KEY = "oms_update_prompted_at";
+const UPDATE_PROMPT_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000;
 
 /** 서버가 정한 최소 버전보다 낮으면 업데이트 주소를, 아니면 빈 문자열을 반환합니다. */
 export const getRequiredUpdateUrl = (build, policy) => {
@@ -21,15 +26,13 @@ const checkRequiredUpdate = async () => {
   return getRequiredUpdateUrl(build, app?.[Capacitor.getPlatform()]);
 };
 
-/**
- * 앱을 열 때와 다시 돌아올 때 확인합니다. 확인에 실패하면 이전 상태를 유지해 오프라인 사용을 막지 않습니다.
- */
-export const subscribeRequiredUpdate = (onChange) => {
+/** 앱을 열 때와 다시 돌아올 때 확인합니다. 확인에 실패하면 이전 상태를 유지해 오프라인 사용을 막지 않습니다. */
+const subscribeOnResume = (checkVersion, onResult) => {
   let active = true;
   const check = async () => {
     try {
-      const url = await checkRequiredUpdate();
-      if (active) onChange(url);
+      const result = await checkVersion();
+      if (active) onResult(result);
     } catch (error) {
       console.warn("Failed to check the app version:", error);
     }
@@ -41,6 +44,48 @@ export const subscribeRequiredUpdate = (onChange) => {
     void listener.then((handle) => handle.remove());
   };
 };
+
+export const subscribeRequiredUpdate = (onChange) => subscribeOnResume(checkRequiredUpdate, onChange);
+
+const wasPromptedRecently = () => {
+  try {
+    const elapsed = Date.now() - Number(window.localStorage.getItem(UPDATE_PROMPTED_KEY));
+    return elapsed >= 0 && elapsed < UPDATE_PROMPT_INTERVAL_MS;
+  } catch {
+    return false;
+  }
+};
+
+/** 안내에 답하면 3일 동안 다시 묻지 않습니다. */
+export const markUpdatePrompted = () => {
+  try {
+    window.localStorage.setItem(UPDATE_PROMPTED_KEY, String(Date.now()));
+  } catch {
+    // ignore storage failures
+  }
+};
+
+/**
+ * Google Play에서 이 사용자가 지금 받을 수 있는 새 버전이 있으면 알립니다.
+ * Play에서 설치하지 않은 앱(App Distribution)은 확인에 실패하므로 알리지 않습니다.
+ */
+export const subscribeAvailableUpdate = (onAvailable) =>
+  subscribeOnResume(
+    async () => {
+      const { updateAvailability } = await AppUpdate.getAppUpdateInfo();
+      return updateAvailability === AppUpdateAvailability.UPDATE_AVAILABLE && !wasPromptedRecently();
+    },
+    (available) => {
+      if (available) onAvailable();
+    }
+  );
+
+/** 다른 창이 열려 있거나 글을 쓰는 중이면 안내로 방해하지 않습니다. */
+export const canShowUpdatePrompt = () =>
+  !hasOpenOverlay() && !document.activeElement?.matches("input, textarea, [contenteditable]");
+
+/** 이 앱의 Play 스토어 페이지를 엽니다. */
+export const openAppStore = () => AppUpdate.openAppStore();
 
 /** 앱 밖 주소로 이동하면 Capacitor가 Android에 넘기므로, 앱 내 브라우저가 아닌 Play 스토어 앱이 열립니다. */
 export const openUpdatePage = (url) => {

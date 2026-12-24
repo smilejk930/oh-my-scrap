@@ -38,6 +38,7 @@
     "@capacitor/browser": "^9.0.2",
     "@capacitor/clipboard": "^9.0.2",
     "@capacitor/core": "^9.2.0",
+    "@capawesome/capacitor-app-update": "^9.0.0",
     "@fontsource-variable/noto-serif-kr": "^5.3.2",
     "@fontsource/inter": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",

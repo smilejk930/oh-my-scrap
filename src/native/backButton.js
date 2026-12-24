@@ -25,9 +25,12 @@ export const pushBackHandler = (handler) => {
   };
 };
 
+/** 뒤로가기로 닫아야 하는 창이 열려 있는지 확인합니다. */
+export const hasOpenOverlay = () => Boolean(document.querySelector(ESCAPABLE_SELECTOR));
+
 /** 무엇이든 처리했으면 true, 닫을 것이 없으면 false를 반환합니다. */
 export const handleBack = () => {
-  if (document.querySelector(ESCAPABLE_SELECTOR)) {
+  if (hasOpenOverlay()) {
     document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
     );

@@ -146,7 +146,7 @@
   - Tailwind 등 유틸리티 프레임워크 없이 `src/index.css`와 CSS 변수로 스타일링합니다.
   - 글자 크기는 px 대신 `--fs-*` 토큰을, 글자가 들어가는 고정 높이는 `calc(Npx * var(--control-scale))`를 사용합니다(모바일에서만 커짐). 관리자 화면(`.admin-*`)은 예외입니다.
   - 데스크톱(`>= 769px`) 독립 스크롤 2단 분할(`ScrapList` + `ScrapDetailPane`, `localStorage` 키 `oms_desktop_list_width`)과 모바일 확장 카드·하단 내비게이션 동작을 모두 고려하세요.
-  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_ai_paused_dismissed`, `oms_privacy_update_dismissed`, `oms_first_ask_dismissed`, `oms_review_login`, `oms_app_tutorial_seen`, `oms_pending_share_url`, `oms_chat_delete_pending:<uid>`)의 하위 호환성을 유지하세요.
+  - `localStorage` / `sessionStorage` 키(`oms_language`, `oms_desktop_list_width`, `oms_rediscover_dismissed`, `oms_ai_paused_dismissed`, `oms_privacy_update_dismissed`, `oms_first_ask_dismissed`, `oms_review_login`, `oms_update_prompted_at`, `oms_app_tutorial_seen`, `oms_pending_share_url`, `oms_chat_delete_pending:<uid>`)의 하위 호환성을 유지하세요.
 
 ---
 

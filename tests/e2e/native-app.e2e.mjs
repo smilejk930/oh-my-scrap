@@ -62,6 +62,8 @@ const installFakeBridge = () => {
       return share ? { received: true, ...share } : { received: false };
     },
     "App.getInfo": () => ({ name: "OhMyScrap", id: "app.ohmyscrap", build: "7", version: "1.0.6" }),
+    // 2 = UPDATE_AVAILABLE, 1 = UPDATE_NOT_AVAILABLE
+    "AppUpdate.getAppUpdateInfo": () => ({ updateAvailability: window.__e2eUpdateAvailability || 1 }),
     "App.minimizeApp": () => {
       state.minimized += 1;
     },
@@ -74,6 +76,7 @@ const installFakeBridge = () => {
     isNativePlatform: () => true,
     PluginHeaders: [
       { name: "App", methods: [...events, ...promise("minimizeApp", "getInfo")] },
+      { name: "AppUpdate", methods: promise("getAppUpdateInfo", "openAppStore") },
       { name: "Browser", methods: [...events, ...promise("open")] },
       { name: "ShareIntent", methods: [...events, ...promise("consumePending")] },
       { name: "FirebaseAuthentication", methods: [...events, ...promise("signInWithGoogle", "signOut")] },
@@ -83,13 +86,13 @@ const installFakeBridge = () => {
       return responses[`${plugin}.${method}`]?.() ?? {};
     },
     nativeCallback: (plugin, method, options, callback) => {
-      if (method === "addListener") listeners[`${plugin}.${options.eventName}`] = callback;
+      if (method === "addListener") (listeners[`${plugin}.${options.eventName}`] ??= []).push(callback);
       return Promise.resolve("callback-id");
     },
   };
   window.__native = {
     state,
-    emit: (event, data = {}) => listeners[event]?.(data),
+    emit: (event, data = {}) => listeners[event]?.forEach((listener) => listener(data)),
     ready: (event) => Boolean(listeners[event]),
   };
 };
@@ -428,4 +431,105 @@ test("앱: 지원이 끝난 버전에는 업데이트 안내만 표시", { timeo
   await login.waitFor();
   await page.waitForTimeout(500);
   assert.equal(await gate.count(), 0);
+});
+
+test("앱: 새 버전이 나오면 Play 스토어로 안내", { timeout: 90_000 }, async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "ko-KR",
+  });
+  t.after(() => context.close());
+  context.setDefaultTimeout(20_000);
+  await context.route(`${WORKER_URL}/**`, (route) =>
+    route.fulfill({ status: 503, json: { error: "e2e" } })
+  );
+  await context.addInitScript(installFakeBridge);
+  await context.addInitScript(() => {
+    window.__e2eAccount = "native-update";
+    window.__e2eUpdateAvailability = 2;
+  });
+  const page = await context.newPage();
+  const prompt = page.getByRole("alertdialog", { name: "새 버전이 나왔습니다" });
+  const checks = () =>
+    page.evaluate(
+      () => window.__native.state.calls.filter((call) => call.name === "AppUpdate.getAppUpdateInfo").length
+    );
+  const storeOpened = () =>
+    page.evaluate(() => window.__native.state.calls.some((call) => call.name === "AppUpdate.openAppStore"));
+  const resume = async () => {
+    const before = await checks();
+    await page.evaluate(() => window.__native.emit("App.resume"));
+    await page.waitForFunction(
+      (count) =>
+        window.__native.state.calls.filter((call) => call.name === "AppUpdate.getAppUpdateInfo").length > count,
+      before
+    );
+  };
+  const assertNoPrompt = async (message) => {
+    await page.waitForTimeout(1200);
+    assert.equal(await prompt.count(), 0, message);
+  };
+  const answeredDaysAgo = (days) =>
+    page.evaluate(
+      (ms) => localStorage.setItem("oms_update_prompted_at", String(Date.now() - ms)),
+      days * 24 * 60 * 60 * 1000
+    );
+
+  try {
+    // 로그인·동의·튜토리얼 중에는 나오지 않고, 끝나면 나옵니다.
+    await page.goto(APP_URL);
+    await page.locator(".login-google-btn").waitFor();
+    await assertNoPrompt("로그인 화면에 안내가 나옴");
+    await page.locator(".login-google-btn").click();
+    const gate = page.locator(".consent-card");
+    await gate.waitFor();
+    for (const box of await gate.locator('input[type="checkbox"]').all()) await box.check();
+    await gate.locator(".consent-submit").click();
+    const tour = page.locator(".app-tour");
+    await tour.waitFor();
+    await assertNoPrompt("튜토리얼 위에 안내가 나옴");
+    await tour.getByRole("button", { name: "건너뛰기" }).click();
+    await prompt.waitFor();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOT_DIR}/native-5-update-prompt.png` });
+
+    // 뒤로가기는 "나중에"와 같고, 바로 다시 묻지 않습니다.
+    await page.evaluate(() => window.__native.emit("App.backButton"));
+    await prompt.waitFor({ state: "detached" });
+    assert.equal(await storeOpened(), false);
+    await resume();
+    await assertNoPrompt("답한 직후 다시 물음");
+    await answeredDaysAgo(2);
+    await resume();
+    await assertNoPrompt("3일이 되기 전에 다시 물음");
+
+    // 다른 창이 열려 있으면 기다렸다가 닫힌 뒤에 묻습니다.
+    await answeredDaysAgo(4);
+    await page.locator(".mobile-profile-btn").click();
+    await page.locator(".dialog-overlay").waitFor();
+    await resume();
+    await assertNoPrompt("다른 창 위에 안내가 나옴");
+    await page.evaluate(() => window.__native.emit("App.backButton"));
+    await prompt.waitFor();
+    await prompt.getByRole("button", { name: "업데이트" }).click();
+    await prompt.waitFor({ state: "detached" });
+    await page.waitForFunction(() =>
+      window.__native.state.calls.some((call) => call.name === "AppUpdate.openAppStore")
+    );
+    await resume();
+    await assertNoPrompt("Play 스토어에서 돌아오자 다시 물음");
+
+    // 받을 수 있는 새 버전이 없으면 나오지 않습니다.
+    await answeredDaysAgo(4);
+    await page.evaluate(() => {
+      window.__e2eUpdateAvailability = 1;
+    });
+    await resume();
+    await assertNoPrompt("새 버전이 없는데 안내가 나옴");
+  } catch (error) {
+    await page.screenshot({ path: `${SHOT_DIR}/native-update-failure.png` }).catch(() => {});
+    throw error;
+  }
 });

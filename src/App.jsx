@@ -157,7 +157,7 @@ const getInitialPendingShare = () => {
 
 const MainApp = () => {
   const { user, profile, login, consentStatus, isNewAccount, refreshAiQuota } = useAuth();
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const { language, setLanguage, t } = useTranslation();
   const [viewMode, setViewMode] = useState("list");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -177,6 +177,7 @@ const MainApp = () => {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const mainContentRef = useRef(null);
   const [requiredUpdateUrl, setRequiredUpdateUrl] = useState("");
+  const [updateOffer, setUpdateOffer] = useState(null);
 
   const [shareInit] = useState(() => getInitialPendingShare());
   const [pendingShareUrl, setPendingShareUrl] = useState(shareInit.url);
@@ -419,14 +420,21 @@ const MainApp = () => {
     };
   }, []);
 
-  // 앱: 서버가 지원을 끝낸 버전이면 업데이트 안내를 표시합니다.
+  // 앱: 서버가 지원을 끝낸 버전인지, Google Play에 새 버전이 있는지 확인합니다.
   useEffect(() => {
     if (!isNativePlatform()) return undefined;
     let cancelled = false;
     let unsubscribe = () => {};
     import("./native/appUpdate")
-      .then(({ subscribeRequiredUpdate }) => {
-        if (!cancelled) unsubscribe = subscribeRequiredUpdate(setRequiredUpdateUrl);
+      .then(({ subscribeRequiredUpdate, subscribeAvailableUpdate }) => {
+        if (cancelled) return;
+        const unsubscribeRequired = subscribeRequiredUpdate(setRequiredUpdateUrl);
+        // 매번 새 객체를 넣어, 다른 창 때문에 보여주지 못한 안내를 앱에 돌아올 때 다시 시도합니다.
+        const unsubscribeAvailable = subscribeAvailableUpdate(() => setUpdateOffer({}));
+        unsubscribe = () => {
+          unsubscribeRequired();
+          unsubscribeAvailable();
+        };
       })
       .catch((error) => console.error("Failed to initialize the version check:", error));
     return () => {
@@ -483,6 +491,46 @@ const MainApp = () => {
       // ignore storage failures
     }
   }, []);
+
+  // 앱: 새 버전 안내는 보관함 화면에서만, 하던 작업(공유 저장·튜토리얼 등)이 끝난 뒤에 보여줍니다.
+  const canOfferUpdate =
+    Boolean(user) &&
+    consentStatus === "accepted" &&
+    !requiredUpdateUrl &&
+    !legalRoute &&
+    !publicShareId &&
+    !isAdminRoute &&
+    !effectiveDialogOpen &&
+    !isTourActive &&
+    !pendingCloneShareId &&
+    !isToolsOpen &&
+    !isProfileOpen &&
+    !legalModalDoc;
+  const offerUpdate = useEffectEvent(async () => {
+    const { canShowUpdatePrompt, markUpdatePrompted, openAppStore } = await import("./native/appUpdate");
+    if (!canShowUpdatePrompt()) return;
+    const accepted = await confirm({
+      title: t("update.availableTitle"),
+      message: t("update.availableMessage"),
+      confirmLabel: t("update.action"),
+      cancelLabel: t("update.later"),
+    });
+    markUpdatePrompted();
+    setUpdateOffer(null);
+    if (!accepted) return;
+    try {
+      await openAppStore();
+    } catch (error) {
+      console.error("Failed to open the app store:", error);
+      toast.error(t("update.openError"));
+    }
+  });
+  useEffect(() => {
+    if (!updateOffer || !canOfferUpdate) return undefined;
+    // 방금 닫은 창이 사라지는 동작이 끝난 뒤에 확인합니다.
+    const timer = setTimeout(() => void offerUpdate(), 600);
+    return () => clearTimeout(timer);
+  }, [updateOffer, canOfferUpdate]);
 
   // 페이지가 바뀌면 이전 페이지의 스크롤 위치를 물려받지 않게 합니다.
   useScrollTopOnChange(
