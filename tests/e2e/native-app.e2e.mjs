@@ -94,6 +94,43 @@ const installFakeBridge = () => {
   };
 };
 
+test("앱: 심사용 로그인", { timeout: 60_000 }, async (t) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "ko-KR",
+  });
+  t.after(() => context.close());
+  context.setDefaultTimeout(20_000);
+  await context.route(`${WORKER_URL}/**`, (route) => {
+    if (!route.request().url().endsWith("/review-login")) {
+      return route.fulfill({ status: 503, json: { error: "e2e" } });
+    }
+    return route.request().postDataJSON().password === "right"
+      ? route.fulfill({
+          json: {
+            idToken: JSON.stringify({ sub: "review-1", email: "review@example.com", email_verified: true }),
+          },
+        })
+      : route.fulfill({ status: 401, json: { code: "INVALID_CREDENTIALS" } });
+  });
+  await context.addInitScript(installFakeBridge);
+  const page = await context.newPage();
+  await page.goto(APP_URL);
+  await page.locator(".review-login-toggle").click();
+  const form = page.locator(".review-login-form");
+  await form.locator('input[type="text"]').fill("play-reviewer");
+  await form.locator('input[type="password"]').fill("wrong");
+  await form.locator('button[type="submit"]').click();
+  await form.getByRole("alert").waitFor();
+  await page.screenshot({ path: `${SHOT_DIR}/native-review-login.png` });
+  await form.locator('input[type="password"]').fill("right");
+  await form.locator('button[type="submit"]').click();
+  await page.locator(".consent-card").waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("oms_review_login")), "1");
+});
+
 test("앱: 로그인, 공유 수신, 뒤로가기", { timeout: 90_000 }, async (t) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },

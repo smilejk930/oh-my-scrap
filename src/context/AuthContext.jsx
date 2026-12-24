@@ -9,6 +9,7 @@ import {
   reauthenticateWithCredential,
   reauthenticateWithPopup,
   deleteUser,
+  GoogleAuthProvider,
   updateProfile as updateAuthProfile,
 } from "firebase/auth";
 import {
@@ -27,6 +28,12 @@ import {
   getAccountTenureBucket,
   runAccountDeletion,
 } from "../services/accountDeletion";
+import {
+  isRecentSignIn,
+  isReviewSession,
+  requestReviewIdToken,
+  setReviewSession,
+} from "../services/reviewLogin";
 import { getConsentStatus, TERMS_VERSION } from "../services/consent";
 import { decideUserSettingsAction } from "../services/userSettings";
 import {
@@ -70,6 +77,13 @@ const signInWithGoogle = async () => {
 };
 
 const reauthenticateWithGoogle = async (currentUser, signal) => {
+  // 심사자는 Google 계정 창을 통과할 수 없으므로, 방금 로그인했는지로 대신 확인합니다.
+  if (isReviewSession()) {
+    if (isRecentSignIn(currentUser.metadata?.lastSignInTime)) return null;
+    const error = new Error("Sign in again before deleting the account");
+    error.code = "auth/requires-recent-login";
+    throw error;
+  }
   if (!isNativePlatform()) return reauthenticateWithPopup(currentUser, googleProvider);
   const { getNativeGoogleCredential } = await import("../native/nativeAuth");
   const credential = await getNativeGoogleCredential();
@@ -395,6 +409,18 @@ export const AuthProvider = ({ children }) => {
       return;
     }
     await signInWithGoogle();
+    setReviewSession(false);
+  };
+
+  /** 스토어 심사 전용 로그인입니다. Worker가 확인한 심사용 Google 계정 하나로만 로그인합니다. */
+  const loginForReview = async (credentials) => {
+    if (isLeavingSession()) {
+      window.location.reload();
+      return;
+    }
+    const idToken = await requestReviewIdToken(credentials);
+    await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    setReviewSession(true);
   };
 
   /**
@@ -679,6 +705,7 @@ export const AuthProvider = ({ children }) => {
     profile,
     isAdmin: Boolean(aiQuota?.isAdmin),
     login,
+    loginForReview,
     logout,
     updateLanguage,
     updateUseAi,

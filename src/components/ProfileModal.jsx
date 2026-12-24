@@ -298,6 +298,8 @@ const ProfileModal = ({ onClose, onOpenLegal, onOpenAdmin, initialShowDelete = f
         setDeleteErrorMsg(t("account.deleteErrorCancelled"));
       } else if (code === "auth/user-mismatch") {
         setDeleteErrorMsg(t("account.deleteErrorMismatch"));
+      } else if (code === "auth/requires-recent-login") {
+        setDeleteErrorMsg(t("account.deleteErrorSignInAgain"));
       } else if (code === "ACCOUNT_CLEANUP_INCOMPLETE") {
         setDeleteErrorMsg(t("account.deleteErrorCleanup"));
       } else {

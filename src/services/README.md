@@ -23,6 +23,7 @@
 - `[telemetry.js]` / `[telemetryCore.js]` — 순수 상태 머신 `createTelemetryClient` (`sessionEpoch` 격리, 만료 60초 초과 메모리 토큰 캐시 기반 동기 `pagehide` `keepalive`, 5xx/429/네트워크 1회 재시도 + `MAX_QUEUE_LENGTH = 40` 최신 보존, `_retried` 제거 직렬화 `serializeEvents`, 4xx 폐기, `clearTelemetryQueue`)를 래핑해 19종 클라이언트 이벤트(`app_opened`, `client_error`, `signup_completed`, `scrap_added_manual`, `archive_searched` 포함, `POST /telemetry/events`, 15초 디바운스·10건 배치) 및 비인증 공개 페이지 전용 `trackPublicShareView`(`POST /telemetry/public`)를 제공합니다.
 - `[aiReports.js:sendAiReport]` — 신고한 AI 결과(최대 4,000자), 사유(`AI_REPORT_REASONS`), 메모(최대 500자)를 `POST /ai-reports`로 보냅니다. 관리자 조회·처리는 `[admin.js:fetchAdminAiReports]` / `[admin.js:resolveAdminAiReport]`가 맡습니다.
 - `[aiReports.js:sendShareReport]` — 공유 공간을 사유(`SHARE_REPORT_REASONS`)와 메모로 신고합니다(`POST /share-reports`). 로그인하지 않은 사람도 쓰므로 인증 헤더를 보내지 않습니다.
+- `[reviewLogin.js]` — 스토어 심사 전용 로그인의 토큰 요청(`POST /review-login`)과 심사용 로그인 표시(`oms_review_login`)를 제공합니다. 아이디·비밀번호는 저장하지 않습니다.
 - `[pendingWrite.js:confirmOrQueue]` — Firestore 쓰기의 서버 확인을 제한 시간까지만 기다립니다. 확인되면 `true`, 대기열에 남으면 `false`, 거절되면 오류입니다.
 - `[errorReport.js]` / `[errorReportCore.js]` — 화면 오류를 `client_error` 이벤트로 보냅니다. 오류 문구에는 저장한 내용이 섞일 수 있으므로 종류와 코드 위치(`r-typeerror-index-1-2345`)만 보내며, 페이지마다 5건까지입니다. 로그인 전 오류, 연결 실패, 확장 프로그램 오류, 관리자 계정의 오류는 집계하지 않습니다. 원본 위치는 배포한 커밋에서 `npx vite build --sourcemap --outDir <임시 폴더>`로 빌드하면 같은 줄·열의 소스맵으로 찾을 수 있습니다(소스맵은 배포하지 않음).
 - `[gemini.js:formatRequestErrorMessage]` — 저장·AI 요청 오류를 번역된 문구로 바꿉니다. 화면에 `error.message`를 직접 쓰지 않습니다(서버와 브라우저의 원문은 영어).
