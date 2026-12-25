@@ -134,13 +134,14 @@ import {
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://ohmyscrap.app",
   "https://app.ohmyscrap.app",
+  "capacitor://app.ohmyscrap.app",
   "http://localhost:5173",
   "http://localhost:4173",
   "http://127.0.0.1:5173",
 ];
 
-/** Android 앱(WebView)의 Origin. capacitor.config.json의 server.hostname과 같아야 합니다. */
-const NATIVE_APP_ORIGIN = "https://app.ohmyscrap.app";
+/** 앱(WebView)의 Origin. Android는 https, iOS는 capacitor이며 호스트는 capacitor.config.json의 server.hostname과 같아야 합니다. */
+const NATIVE_APP_ORIGINS = new Set(["https://app.ohmyscrap.app", "capacitor://app.ohmyscrap.app"]);
 
 const YT_ID_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 const YT_VIDEO_ID_ONLY_REGEX = /^[a-zA-Z0-9_-]{11}$/;
@@ -7286,7 +7287,7 @@ const checkAppCheck = async (request, env, ctx, { authResult, pathname, allowedO
   const mode = getAppCheckMode(env);
   if (mode === "off") return null;
   const { uid } = authResult;
-  const client = allowedOrigin === NATIVE_APP_ORIGIN ? "app" : "web";
+  const client = NATIVE_APP_ORIGINS.has(allowedOrigin) ? "app" : "web";
   // 관리자는 localhost와 테스트 앱에서도 써야 하므로 기록만 합니다.
   const recordOnly =
     mode === "monitor" || APP_CHECK_RECORD_ONLY_PATHS.has(pathname) || isAdminUser(authResult, env);

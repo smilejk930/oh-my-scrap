@@ -64,6 +64,13 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/derived" \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Check Google sign-in URL scheme
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          APP="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app"
+          EXPECTED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" "$APP/GoogleService-Info.plist")
+          ACTUAL=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$APP/Info.plist")
+          test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL"
       - name: Launch and take screenshot
         if: steps.config.outputs.ready == 'true'
         run: |

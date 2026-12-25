@@ -93,7 +93,7 @@
 - 허용되지 않은 HTTP 메서드는 `405 Method Not Allowed`를 반환합니다.
 
 ## 환경 변수 및 시크릿 (`[wrangler.toml:vars]`)
-- `ALLOWED_ORIGINS`: 쉼표(`,`)로 구분된 허용 Origin 화이트리스트
+- `ALLOWED_ORIGINS`: 쉼표(`,`)로 구분된 허용 Origin 화이트리스트(Android 앱 `https://app.ohmyscrap.app`, iOS 앱 `capacitor://app.ohmyscrap.app` 포함)
 - `FIREBASE_PROJECT_ID`: Firebase Auth ID 토큰의 `aud`/`iss` 검증에 사용하는 프로젝트 ID (기본 `"oh-my-scrap"`)
 - `FIREBASE_PROJECT_NUMBER`: App Check 토큰의 `aud`/`iss` 검증에 사용하는 프로젝트 번호
 - `APP_CHECK_MODE`: `off` | `monitor`(집계만, 현재 값) | `enforce`(거절). 변수가 없으면 `off`, 알 수 없는 값은 `monitor`로 동작합니다. 로컬 서버(`npm run dev`, 루트의 `npm run dev:all`)는 항상 `off`로 실행합니다. `enforce`에서도 관리자(`ADMIN_EMAILS`)는 기록만 하고 거절하지 않습니다.

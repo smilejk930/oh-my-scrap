@@ -16,7 +16,7 @@ Capacitor 앱에서만 쓰는 연결 코드입니다. `backButton.js`를 제외�
 - `[appUpdate.js:subscribeAvailableUpdate]` — 같은 시점에 Google Play In-App Update API(`@capawesome/capacitor-app-update`)로 이 사용자가 받을 수 있는 새 버전이 있는지 확인해 알립니다. 안내에 답한 지 3일(`oms_update_prompted_at`)이 지나지 않았으면 알리지 않습니다.
 - `[appUpdate.js:canShowUpdatePrompt]` / `[appUpdate.js:markUpdatePrompted]` / `[appUpdate.js:openAppStore]` — 안내를 보여줘도 되는지 확인, 답한 시각 기록, 이 앱의 Play 스토어 페이지 열기입니다.
 - `[appUpdate.js:openUpdatePage]` — 업데이트 주소를 Android에 넘겨 Play 스토어 등에서 엽니다.
-- `[shareIntent.js:subscribeNativeShare]` — Android 공유 시트로 받은 제목·텍스트·이미지를 전달합니다.
+- `[shareIntent.js:subscribeNativeShare]` — Android 공유 시트로 받은 제목·텍스트·이미지를 전달합니다. 플러그인이 없는 iOS에서는 아무것도 하지 않습니다.
 
 ## Invariants
 - `[backButton.js:handleBack]` — 순서는 오버레이(`Escape` 전달) → 등록된 처리기 → 홈이 아닌 경로 → 앱 최소화입니다. 새 오버레이를 추가하면 `Escape`로 닫히게 하고 `ESCAPABLE_SELECTOR`에 포함되는지 확인합니다. 여러 겹이 열릴 수 있으면 위쪽 화면이 `Escape`를 캡처 단계에서 처리하고 `stopPropagation()`을 호출해야 하나만 닫힙니다.

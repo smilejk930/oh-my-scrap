@@ -88,7 +88,7 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
-				0A5C4A9E2F0D4B7100C0DE01 /* Copy GoogleService-Info.plist */,
+				0A5C4A9E2F0D4B7100C0DE01 /* Add Firebase config */,
 			);
 			buildRules = (
 			);
@@ -155,7 +155,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		0A5C4A9E2F0D4B7100C0DE01 /* Copy GoogleService-Info.plist */ = {
+		0A5C4A9E2F0D4B7100C0DE01 /* Add Firebase config */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -163,14 +163,15 @@
 			);
 			inputPaths = (
 				"$(SRCROOT)/App/GoogleService-Info.plist",
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 			);
-			name = "Copy GoogleService-Info.plist";
+			name = "Add Firebase config";
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ -f \"$SCRIPT_INPUT_FILE_0\" ]; then\n  cp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\nelse\n  echo \"warning: GoogleService-Info.plist is missing. The app will not start.\"\nfi\n";
+			shellScript = "set -e\nif [ ! -f \"$SCRIPT_INPUT_FILE_0\" ]; then\n  echo \"warning: GoogleService-Info.plist is missing. The app will not start.\"\n  exit 0\nfi\ncp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n# Google sign-in returns to the app through this URL scheme.\nSCHEME=$(/usr/libexec/PlistBuddy -c \"Print :REVERSED_CLIENT_ID\" \"$SCRIPT_INPUT_FILE_0\")\nINFO=\"$SCRIPT_INPUT_FILE_1\"\n/usr/libexec/PlistBuddy -c \"Delete :CFBundleURLTypes\" \"$INFO\" 2>/dev/null || true\n/usr/libexec/PlistBuddy -c \"Add :CFBundleURLTypes array\" -c \"Add :CFBundleURLTypes:0 dict\" -c \"Add :CFBundleURLTypes:0:CFBundleURLSchemes array\" -c \"Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $SCHEME\" \"$INFO\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

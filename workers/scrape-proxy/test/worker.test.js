@@ -1,5 +1,6 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   createHarness,
   createVirtualClock,
@@ -1709,6 +1710,7 @@ workerTest(
 // ---------- App Check
 
 const APP_ORIGIN = "https://app.ohmyscrap.app";
+const IOS_APP_ORIGIN = "capacitor://app.ohmyscrap.app";
 const withAppCheck = (token) => ({ "X-Firebase-AppCheck": token });
 const askQuota = (h, headers) => h.request("u1", "GET", "/quota", undefined, headers);
 const analyzeWith = (h, headers, uid = "u1") =>
@@ -1737,6 +1739,26 @@ workerTest(
       app: { valid: 0, missing: 1, invalid: 0, unavailable: 0 },
     });
     assert.equal(body.overview.activeUsers, 0);
+  }
+);
+
+workerTest(
+  "origin: the Android and iOS apps are allowed and counted as the app, other hosts are not",
+  { APP_CHECK_MODE: "monitor", ADMIN_EMAILS: "boss@example.com", ALLOWED_ORIGINS: undefined },
+  async (h) => {
+    for (const Origin of [APP_ORIGIN, IOS_APP_ORIGIN]) {
+      assert.equal((await askQuota(h, { Origin })).status, 200);
+    }
+    for (const Origin of ["capacitor://localhost", "capacitor://app.ohmyscrap.app.evil.com", "http://app.ohmyscrap.app"]) {
+      assert.equal((await askQuota(h, { Origin })).status, 403);
+    }
+    const { body } = await h.request("boss", "GET", "/admin/metrics?days=7", undefined, { Origin: "https://ohmyscrap.app" });
+    assert.equal(body.appCheck.app.missing, 2);
+
+    // 운영 설정(wrangler.toml)에도 두 앱의 주소가 있어야 합니다.
+    const toml = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+    const origins = toml.match(/^ALLOWED_ORIGINS = "([^"]+)"/m)[1].split(",");
+    assert.ok(origins.includes(APP_ORIGIN) && origins.includes(IOS_APP_ORIGIN));
   }
 );
 

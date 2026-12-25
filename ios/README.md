@@ -23,15 +23,17 @@ gh run download -n ios-launch                     # 시뮬레이터 화면 받�
 - 워크플로는 외부인이 실행할 수 없도록 `workflow_dispatch`만 쓰고(`pull_request` 추가 금지), 외부 액션은 커밋 해시로 고정합니다.
 
 ## 남은 작업
-- 로그인 — Google 로그인용 URL 스킴 등록이 필요하고, App Store 심사 지침 4.8에 맞는 다른 로그인 방법(Apple 로그인 등)을 검토해야 합니다.
+- 로그인 — Google 로그인은 연결했지만 실제 계정으로는 확인하지 않았습니다. App Store 심사 지침 4.8에 맞는 다른 로그인 방법(Apple 로그인 등)도 검토해야 합니다.
 - 공유 받기 — `ShareIntent`는 Android 전용입니다. iOS는 Share Extension을 따로 만들어야 합니다.
-- 서버 연결 — 실제 WebView Origin을 확인해 Worker `ALLOWED_ORIGINS`에 넣고, App Check에 iOS 앱을 등록합니다.
+- App Check — Firebase 콘솔에 App Attest를 등록하고 앱에 App Attest 권한을 추가해야 합니다(Apple 팀 ID 필요). 그 전에는 확인되지 않은 요청으로 집계되므로 Worker `APP_CHECK_MODE`를 `enforce`로 바꾸면 iOS 앱이 막힙니다.
 - 업데이트 안내 — `src/native/appUpdate.js`는 Google Play 기준이라 iOS용 처리가 필요합니다.
 - 아이콘과 시작 화면 — 지금은 Capacitor 기본 이미지입니다.
 - 배포 — Apple Developer Program 가입, 서명, TestFlight 업로드가 필요합니다.
 
 ## 구성과 불변식
 - 번들 ID는 `app.ohmyscrap`이고 최소 버전은 iOS 16입니다.
+- WebView 주소는 `capacitor://app.ohmyscrap.app`입니다(iOS는 `https`를 쓸 수 없음). Worker의 `ALLOWED_ORIGINS`와 `NATIVE_APP_ORIGINS`에 같은 값이 있어야 하며, 출시 후 바꾸면 사용자의 로그인과 로컬 데이터가 초기화됩니다.
+- Google 로그인이 앱으로 돌아오는 URL 스킴은 저장소에 적지 않습니다. Xcode의 `Add Firebase config` 단계가 `GoogleService-Info.plist`의 `REVERSED_CLIENT_ID`를 읽어 앱에 넣습니다. 스킴이 없으면 로그인 버튼을 누를 때 앱이 종료됩니다.
 - 네이티브 의존성은 Swift Package Manager로 관리합니다. `CapApp-SPM/Package.swift`는 `cap sync`가 만드는 파일이므로 직접 고치지 않습니다.
 - Google 로그인 SDK는 `capacitor.config.json`의 `experimental.ios.spm.packageTraits`로 포함됩니다. 이 설정에는 `swiftToolsVersion` 6.1 이상이 필요합니다.
 - `@capacitor-firebase/app-check`는 폴더 이름이 Google 로그인 SDK가 쓰는 `google/app-check`와 겹쳐 패키지를 불러오지 못하므로, `packageOptions`의 `symlink`로 다른 이름을 씁니다. 링크는 절대 경로라 Git에서 제외하며, 새로 내려받은 뒤에는 `ios:sync`를 먼저 실행해야 합니다.
