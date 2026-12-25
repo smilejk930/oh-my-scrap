@@ -618,6 +618,7 @@ const AI_ENDPOINTS = {
   classify: {
     path: "/spaces/classify",
     body: { spaces: [{ id: "sp", name: "Space" }], scraps: [{ id: "a", title: "A", fullSummary: "S" }] },
+    reply: { assignments: [{ scrapId: "a", spaceId: "sp", confidence: 0.9 }] },
     clientTimeoutMs: 75000,
   },
   synthesize: {
@@ -642,6 +643,8 @@ const callAi = (h, uid, name) => {
 for (const name of Object.keys(AI_ENDPOINTS)) {
   workerTest(`gemini: ${name} succeeds with one call and one charge`, {}, async (h) => {
     h.youtube = () => youtubeItem("PT10M");
+    const { reply } = AI_ENDPOINTS[name];
+    if (reply) h.gemini = () => geminiJson(reply);
     const res = await callAi(h, "u1", name);
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(h.geminiModels.length, 1);
@@ -1056,6 +1059,35 @@ clockTest("deadline: background ingest has no deadline but keeps the call limit"
   assert.equal(h.geminiModels.length, 2);
   assert.equal(h.docs.get("s1").status, "failed");
   assert.equal(dailyRow(h, "u1").credits_used, 0);
+});
+
+// ---------- 공간 자동 정리
+
+workerTest("classify: an empty result is refunded until the daily refund limit", HIGH_LIMITS, async (h) => {
+  h.gemini = () => geminiJson({ assignments: [], newSpaceSuggestions: [] });
+  for (let i = 0; i < 10; i += 1) {
+    const { status, body } = await callAi(h, "u1", "classify");
+    assert.deepEqual([status, body.refunded, body.quota.usage.credits], [200, true, 0]);
+  }
+  const { body } = await callAi(h, "u1", "classify");
+  assert.deepEqual([body.refunded, body.quota.usage.credits], [false, 1]);
+  assert.equal(dailyRow(h, "u1").credits_used, 1);
+});
+
+workerTest("classify: a new space may hold a single scrap and keeps the charge", {}, async (h) => {
+  h.gemini = () =>
+    geminiJson({
+      newSpaceSuggestions: [
+        { name: "Shopping", scrapIds: ["a"] },
+        { name: "Empty", scrapIds: ["unknown"] },
+      ],
+    });
+  const { body } = await callAi(h, "u1", "classify");
+  assert.deepEqual(
+    body.newSpaceSuggestions.map(({ name, scrapIds }) => [name, scrapIds]),
+    [["Shopping", ["a"]]]
+  );
+  assert.deepEqual([body.refunded, body.quota.usage.credits], [false, 1]);
 });
 
 // ---------- 7. Gemini 장애로 인한 실패는 환불 한도에서 제외

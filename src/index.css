@@ -10509,6 +10509,22 @@ a.tool-action-btn {
   white-space: nowrap;
 }
 
+.space-organize-manual-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.space-organize-manual-row .space-organize-scrap-title {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.space-organize-manual-row .dialog-space-select {
+  flex: 0 1 46%;
+}
+
 .space-organize-arrow {
   color: var(--text-subtle);
   flex-shrink: 0;

@@ -1452,3 +1452,131 @@ for (const { name, options } of viewports) {
     assert.ok(!JSON.stringify(events).includes("저장한 내용"));
   });
 }
+
+for (const { name, options } of viewports) {
+  test(`${name}: AI가 분류하지 못하면 크레딧 환불을 알리고 직접 공간을 고를 수 있다`, { timeout: 90_000 }, async (t) => {
+    const context = await browser.newContext({ ...options, locale: "ko-KR", serviceWorkers: "block" });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    const quota = {
+      serviceMode: "free_open",
+      plan: "free",
+      resetAt: "2030-01-01T00:00:00.000Z",
+      creditsResetAt: "2030-01-01T00:00:00.000Z",
+      limits: { credits: 40, monthlyCredits: 100, videoMultimodal: 5, rpm: 10 },
+      usage: { credits: 10, monthlyCredits: 10, videoMultimodal: 0 },
+      remaining: { credits: 30, monthlyCredits: 90, videoMultimodal: 5 },
+      creditCosts: { summary: 1, ask: 1, organize: 1, insight: 3, videoShort: 5, videoLong: 10 },
+      proNotify: false,
+    };
+    const ids = [1, 2, 3].map((n) => `e2e-organize-${name}-${n}`);
+    let result = { assignments: [], newSpaceSuggestions: [], refunded: true };
+    await context.route(`${WORKER_URL}/**`, async (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": APP_URL,
+        "Access-Control-Allow-Headers": "*, Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+      const { pathname } = new URL(request.url());
+      if (pathname === "/quota") return route.fulfill({ headers, json: quota });
+      if (pathname === "/spaces/classify") {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return route.fulfill({ headers, json: { ...result, quota } });
+      }
+      return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
+    });
+    const page = await context.newPage();
+    const shot = (step) => page.screenshot({ path: `${SHOT_DIR}/${name}-organize-${step}.png` });
+    const dialog = page.locator(".space-organize-modal-box");
+    const isOneLine = (locator) =>
+      locator.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size === 1;
+      });
+
+    try {
+      if (name === "mobile") await page.setViewportSize({ width: 360, height: 780 });
+      await page.goto(APP_URL);
+      const email = `organize-${name}@example.com`;
+      await signIn(page, email);
+      await acceptTerms(page);
+      const uid = await findUid(email);
+      const now = { timestampValue: new Date().toISOString() };
+      await admin(`${DOCS_URL}/spaces?documentId=e2e-space-${name}`, {
+        method: "POST",
+        body: JSON.stringify({
+          fields: {
+            userId: { stringValue: uid },
+            name: { stringValue: "AI 및 소프트웨어 개발" },
+            description: { stringValue: "" },
+            icon: { stringValue: "code" },
+            color: { stringValue: "indigo" },
+            autoClassify: { booleanValue: true },
+            sortOrder: { integerValue: "1" },
+            createdAt: now,
+            updatedAt: now,
+          },
+        }),
+      });
+      for (const [index, title] of ["조리원 퇴소 전날 아빠가 할 일 일곱 가지", "입체 카드 만들기", "고향사랑기부제"].entries()) {
+        await createScrap(ids[index], uid, {
+          title: { stringValue: title },
+          url: { stringValue: `https://example.com/organize-${index}` },
+        });
+      }
+      const openOrganize = async () => {
+        if (name === "mobile") {
+          await page.locator(".mobile-drawer-trigger-btn").first().click();
+          await page.locator(".mobile-space-drawer.is-open").getByRole("button", { name: "AI 정리" }).click();
+        } else {
+          await page.getByRole("button", { name: /AI 정리|AI 자동 정리/ }).filter({ visible: true }).first().click();
+        }
+        await dialog.getByRole("button", { name: "AI 분류 분석 시작" }).click();
+      };
+
+      await page.getByText("입체 카드 만들기").first().waitFor();
+      await openOrganize();
+      const loading = dialog.locator(".space-organize-loading p");
+      await loading.waitFor();
+      await page.waitForTimeout(500);
+      assert.ok(await isOneLine(dialog.locator("h2")), "제목은 한 줄이어야 함");
+      assert.ok(await isOneLine(loading), "분석 중 문구는 한 줄이어야 함");
+      await shot("1-analyzing");
+
+      await dialog.getByText("사용한 크레딧은 돌려드렸습니다").waitFor();
+      await dialog.getByText("AI가 분류하지 못한 스크랩 3건").waitFor();
+      await shot("2-empty");
+      await dialog.getByLabel("입체 카드 만들기").selectOption(`e2e-space-${name}`);
+      await dialog.getByRole("button", { name: "선택 1건 적용" }).click();
+      await dialog.waitFor({ state: "detached" });
+      const moved = await admin(`${DOCS_URL}/scraps/${ids[1]}`);
+      assert.equal(moved.fields.spaceId.stringValue, `e2e-space-${name}`);
+
+      // 1건짜리 새 공간은 제안하되 미리 선택하지 않습니다.
+      result = {
+        assignments: [],
+        newSpaceSuggestions: [
+          { tempId: "new-1", name: "육아", description: "아기 돌봄", icon: "heart", color: "rose", scrapIds: [ids[0]] },
+        ],
+        refunded: false,
+      };
+      await openOrganize();
+      const card = dialog.locator(".space-organize-card");
+      await card.waitFor();
+      assert.equal(await card.getByRole("checkbox").isChecked(), false);
+      await dialog.getByText("AI가 분류하지 못한 스크랩 1건").waitFor();
+      await card.getByRole("checkbox").check();
+      await shot("3-single");
+      await dialog.getByRole("button", { name: "선택 1건 적용" }).click();
+      await dialog.waitFor({ state: "detached" });
+      const placed = await admin(`${DOCS_URL}/scraps/${ids[0]}`);
+      assert.ok(placed.fields.spaceId.stringValue);
+    } catch (error) {
+      await shot("failure").catch(() => {});
+      throw error;
+    }
+  });
+}

@@ -549,6 +549,7 @@ export const classifyUnassignedScraps = async ({
   return {
     assignments: Array.isArray(data?.assignments) ? data.assignments : [],
     newSpaceSuggestions: Array.isArray(data?.newSpaceSuggestions) ? data.newSpaceSuggestions : [],
+    refunded: data?.refunded === true,
     quota: data?.quota || null,
   };
 };
