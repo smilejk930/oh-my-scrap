@@ -43,6 +43,8 @@
 
 > **Windows PowerShell 규칙**: 이 워크스페이스는 Windows PowerShell 환경이므로 여러 명령어를 한 줄로 연결할 때 `&&` 대신 반드시 세미콜론(`;`)을 사용합니다.
 
+> **Node.js 버전**: 웹·Worker·앱 빌드 모두 Node 24(24.12 이상)를 사용합니다. 기준은 `.nvmrc`와 두 `package.json`의 `engines`이며, 버전을 올릴 때 함께 바꿉니다.
+
 ### 프론트엔드 (프로젝트 루트)
 - 개발 서버: `npm run dev` (`scripts/dev.mjs` 실행 — 워크트리 `.env`·`node_modules` 자동 점검/복구 후 Vite 실행; 순수 Vite 직접 실행은 `npm run dev:vite`)
 - 프론트 + 로컬 Worker 동시 실행: `npm run dev:all` (`node scripts/dev.mjs --with-worker`, 자세한 옵션은 [scripts/README.md](./scripts/README.md) 참고)
