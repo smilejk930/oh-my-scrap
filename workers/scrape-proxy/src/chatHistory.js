@@ -43,12 +43,17 @@ export class ChatHistory extends DurableObject {
         note_snippet TEXT NOT NULL DEFAULT '',
         follow_ups TEXT NOT NULL DEFAULT '[]',
         basis TEXT NOT NULL DEFAULT '',
-        basis_reason TEXT NOT NULL DEFAULT ''
+        basis_reason TEXT NOT NULL DEFAULT '',
+        general_knowledge INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_chat_turns_scrap ON chat_turns (scrap_id, seq);
       CREATE TABLE IF NOT EXISTS deleted_scraps (scrap_id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS chat_meta (key TEXT PRIMARY KEY, value_int INTEGER NOT NULL);
     `);
+    const columns = this.sql.exec("PRAGMA table_info(chat_turns)").toArray();
+    if (!columns.some((column) => column.name === "general_knowledge")) {
+      this.sql.exec("ALTER TABLE chat_turns ADD COLUMN general_knowledge INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   /** 스크랩 삭제나 탈퇴 뒤에 끝난 답변은 저장하지 않습니다. */
@@ -68,8 +73,8 @@ export class ChatHistory extends DurableObject {
     if (this.isSaveBlocked(turn.scrapId, now)) return jsonReply({ saved: false });
     this.sql.exec(
       `INSERT INTO chat_turns
-         (id, scrap_id, created_at, question, answer, note_snippet, follow_ups, basis, basis_reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (id, scrap_id, created_at, question, answer, note_snippet, follow_ups, basis, basis_reason, general_knowledge)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO NOTHING`,
       turn.id,
       turn.scrapId,
@@ -79,7 +84,8 @@ export class ChatHistory extends DurableObject {
       turn.noteSnippet === turn.answer ? "" : turn.noteSnippet || "",
       JSON.stringify(turn.followUpSuggestions || []),
       turn.basis || "",
-      turn.basisReason || ""
+      turn.basisReason || "",
+      turn.usedGeneralKnowledge ? 1 : 0
     );
     return jsonReply({ saved: true });
   }
@@ -104,6 +110,7 @@ export class ChatHistory extends DurableObject {
         followUpSuggestions: parseFollowUps(row.follow_ups),
         basis: row.basis || null,
         basisReason: row.basis_reason || null,
+        usedGeneralKnowledge: row.general_knowledge === 1,
       })),
       nextBefore: rows.length > PAGE_SIZE ? Number(page[0].seq) : null,
     });

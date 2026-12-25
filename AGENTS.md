@@ -128,7 +128,7 @@
   - 요약을 만들지 못한 이유(수집 거부·크레딧 부족 등)는 `fullSummary`가 아니라 `status: "ready"` + `errorMessage`에 저장합니다. 요약으로 저장하면 AI 질문이 안내 문구를 근거로 답하고 크레딧을 차감합니다.
   - 원문 HTML은 요약 생성 후 서버 메모리에서 즉시 폐기하며 공용 Edge Cache에 저장하지 않습니다(`/?url=`, `/youtube-transcript` 공개 반환 엔드포인트와 `/youtube-duration`은 `410 Gone`으로 차단).
 - AI 입력 제한: `/analyze` 본문 최대 12,000자, `/ask` 질문 최대 500자·스크랩 최대 120건·컨텍스트 최대 38,000자, `/scrap-chat` 원문 최대 30,000자.
-- `/scrap-chat`은 질문할 때마다 수집과 같은 안전 경로로 원문을 다시 읽어 원문만 근거로 답하고 저장하지 않습니다. YouTube는 `resolveYoutubeAnalysisPlan`이 영상 분석을 허용하거나(20분 이하) 길이가 50분 이하이면(`CHAT_LONG_VIDEO_MAX_SECONDS`, 0.1fps 저해상도) 영상을 직접 보고 답하며 영상 크레딧을 차감합니다. 볼 수 없거나 영상 크레딧이 부족하거나 스크린샷이면 요약으로 답하고 응답의 `basis`로 알립니다. 개인 메모는 보내지 않습니다.
+- `/scrap-chat`은 질문할 때마다 수집과 같은 안전 경로로 원문을 다시 읽어 원문을 우선 근거로 답하고, 원문은 저장하지 않습니다. 대체 재료·용어 설명처럼 일반 지식으로 도울 수 있는 질문은 원문에 없다고 밝힌 뒤 답하고 `usedGeneralKnowledge`로 화면에 표시합니다. 원문의 가격·일정·사양·글쓴이 의견은 추측하지 않습니다. YouTube는 `resolveYoutubeAnalysisPlan`이 영상 분석을 허용하거나(20분 이하) 길이가 50분 이하이면(`CHAT_LONG_VIDEO_MAX_SECONDS`, 0.1fps 저해상도) 영상을 직접 보고 답하며 영상 크레딧을 차감합니다. 볼 수 없거나 영상 크레딧이 부족하거나 스크린샷이면 요약으로 답하고 응답의 `basis`로 알립니다. 개인 메모는 보내지 않습니다.
 - 스크랩 대화 기록은 사용자별 `ChatHistory` Durable Object(`chat:{uid}`)에 Worker만 저장합니다(`GET`·`DELETE /scrap-chat/history`). 사용자가 지울 때까지 보관하고, 스크랩·계정 삭제 시 함께 지우며, 공개 공유나 `/ask` 컨텍스트에 포함하지 않습니다.
 - AI 모델 폴백 체인(`workers/scrape-proxy/src/index.js`): `gemini-helium`(`thinkingLevel: "low"`) → `gemini-3.5-flash-lite`. 사용자의 월 AI 비용이 상한(`monthlyCostCents`)의 절반을 넘으면 `gemini-3.5-flash-lite`만 사용하고, 상한에 닿으면 다음 달까지 AI를 멈춥니다(`src/credits.js`). Free 사용자 전체의 월 AI 비용이 `freeTotalMonthlyCostCents`에 닿으면 Free의 AI를 멈추고(Pro는 비용 합산·중단에서 제외) 앱에 이유를 공지합니다. 링크 저장은 계속되어야 합니다.
 

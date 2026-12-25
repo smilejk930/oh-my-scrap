@@ -253,6 +253,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
           text: res.answer,
           basis: res.basis,
           basisReason: res.basisReason,
+          usedGeneralKnowledge: res.usedGeneralKnowledge,
           followUps: Array.isArray(res.followUpSuggestions) ? res.followUpSuggestions : [],
         });
 
@@ -525,6 +526,7 @@ const ScrapChatPanel = ({ scrap, compact = false, onRequestEditNote, reveal = fa
                                     CHAT_BASIS_REASON_KEYS[msg.basisReason] ||
                                       CHAT_BASIS_KEYS[msg.basis]
                                   ),
+                                msg.usedGeneralKnowledge && t("chat.generalKnowledge"),
                                 new Date(msg.createdAt).toLocaleDateString(language),
                                 !msg.saved && t("chat.notSaved"),
                               ]

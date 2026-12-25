@@ -395,6 +395,7 @@ export const chatWithScrap = async ({
       ? data.followUpSuggestions
       : [],
     basis: ["source", "video", "summary"].includes(data.basis) ? data.basis : null,
+    usedGeneralKnowledge: data.usedGeneralKnowledge === true,
     saved: data.saved === true,
     basisReason: typeof data.basisReason === "string" ? data.basisReason : null,
     quota: data.quota || null,

@@ -719,6 +719,24 @@ workerTest("scrap chat: the note value is the whole answer, not a shortened one"
   assert.equal((await history(h, "u1")).turns[0].noteSnippet, answer);
 });
 
+workerTest("scrap chat: general knowledge is flagged in the answer and the history", {}, async (h) => {
+  for (const [n, flag, expected] of [[1, true, true], [2, false, false], [3, undefined, false], [4, "false", false]]) {
+    h.gemini = () => geminiJson({ answer: "Use vinegar.", usedGeneralKnowledge: flag });
+    const { body } = await chat(h, {}, { turnId: turnId(n) });
+    assert.equal(body.usedGeneralKnowledge, expected);
+    assert.equal((await history(h, "u1")).turns.at(-1).usedGeneralKnowledge, expected);
+  }
+});
+
+workerTest("chat history: turns saved before the general knowledge column still load", {}, async (h) => {
+  await chat(h, {}, { turnId: turnId(1) });
+  h.env.CHAT_HISTORY.record("chat:u1").db.exec("ALTER TABLE chat_turns DROP COLUMN general_knowledge");
+  h.env.CHAT_HISTORY.restart("chat:u1");
+  h.gemini = () => geminiJson({ answer: "Use vinegar.", usedGeneralKnowledge: true });
+  assert.equal((await chat(h, {}, { turnId: turnId(2) })).body.saved, true);
+  assert.deepEqual((await history(h, "u1")).turns.map((turn) => turn.usedGeneralKnowledge), [false, true]);
+});
+
 workerTest("scrap chat: robots.txt rules for * do not block a user-requested page", {}, async (h) => {
   h.page = pageWith(() => htmlPage("Body text. ".repeat(90)), "User-agent: Googlebot\nAllow: /\n\nUser-agent: *\nDisallow: /");
   const res = await chat(h, { url: "https://f.example.com/x" });
