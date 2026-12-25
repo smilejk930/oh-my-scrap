@@ -835,10 +835,11 @@ for (const { name, options } of viewports) {
           question: body.message,
           answer: dropResponse ? "끊긴 사이 저장된 답변" : "영상 답변",
           basis: "video",
+          usedGeneralKnowledge: true,
         });
         if (dropResponse) return route.abort();
         const used = { ...quota, remaining: { ...quota.remaining, videoMultimodal: 0 } };
-        return route.fulfill({ headers, json: { answer: "영상 답변", basis: "video", saved: true, quota: used } });
+        return route.fulfill({ headers, json: { answer: "영상 답변", basis: "video", usedGeneralKnowledge: true, saved: true, quota: used } });
       }
       return route.fulfill({ status: 503, headers, json: { error: "e2e" } });
     });
@@ -876,7 +877,7 @@ for (const { name, options } of viewports) {
       assert.ok(await chat.isVisible(), "안내를 닫아도 상세 화면은 남아야 함");
 
       await chat.locator(".scrap-chat-chip").first().click();
-      await chat.getByText("영상을 보고 답했어요").waitFor();
+      await chat.getByText("영상을 보고 답했어요 · 원문에 없는 일반 지식도 담았어요").waitFor();
       await chat.getByText("횟수가 부족해 요약을 보고 답합니다").waitFor();
       assert.equal(asked[0].watchVideo, true);
       assert.ok(!JSON.stringify(asked[0]).includes("비밀 메모"), "메모를 보내지 않아야 함");
@@ -890,6 +891,7 @@ for (const { name, options } of viewports) {
       const anyChat = page.locator(".scrap-chat-panel").filter({ visible: true }).first();
       await openChat();
       await anyChat.getByText("영상 답변", { exact: true }).waitFor();
+      await anyChat.getByText("원문에 없는 일반 지식도 담았어요").waitFor();
       assert.equal(await anyChat.getByText("예전 답변 1번", { exact: true }).count(), 0);
       await anyChat.scrollIntoViewIfNeeded();
       const title = await anyChat.locator(".scrap-chat-title").filter({ visible: true }).boundingBox();
