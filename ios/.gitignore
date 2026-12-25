@@ -11,3 +11,6 @@ capacitor-cordova-ios-plugins
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml
+
+# cap sync가 절대 경로로 만드는 링크 (커밋하면 다른 환경에서 깨짐)
+App/CapApp-SPM/symlinks/CapacitorFirebaseAppCheck

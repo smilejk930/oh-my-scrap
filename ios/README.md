@@ -32,4 +32,5 @@ gh run watch                                      # 진행 상황 보기
 - 번들 ID는 `app.ohmyscrap`이고 최소 버전은 iOS 16입니다.
 - 네이티브 의존성은 Swift Package Manager로 관리합니다. `CapApp-SPM/Package.swift`는 `cap sync`가 만드는 파일이므로 직접 고치지 않습니다.
 - Google 로그인 SDK는 `capacitor.config.json`의 `experimental.ios.spm.packageTraits`로 포함됩니다. 이 설정에는 `swiftToolsVersion` 6.1 이상이 필요합니다.
+- `@capacitor-firebase/app-check`는 폴더 이름이 Google 로그인 SDK가 쓰는 `google/app-check`와 겹쳐 패키지를 불러오지 못하므로, `packageOptions`의 `symlink`로 다른 이름을 씁니다. 링크는 절대 경로라 Git에서 제외하며, 새로 내려받은 뒤에는 `ios:sync`를 먼저 실행해야 합니다.
 - 서명 파일(`*.p8`, `*.p12`, `*.mobileprovision`)은 Git에 올리지 않습니다.
