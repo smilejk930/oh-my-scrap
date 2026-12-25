@@ -275,7 +275,8 @@ export const createVirtualClock = () => {
       settled.catch(() => {});
       while (!done) {
         await new Promise((resolve) => setImmediate(resolve));
-        if (done || waiting === 0) continue;
+        // 남은 타이머가 없으면 실제로 진행 중인 작업이 끝나기를 기다립니다.
+        if (done || waiting === 0 || timers.length === 0) continue;
         timers.sort((a, b) => a.at - b.at);
         const next = timers.shift();
         if (next.at > Date.now()) mock.timers.setTime(next.at);
