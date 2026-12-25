@@ -28,6 +28,10 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
   const [newSpaceSuggestions, setNewSpaceSuggestions] = useState([]);
   const [selectedAssignIds, setSelectedAssignIds] = useState(() => new Set());
   const [selectedNewTempIds, setSelectedNewTempIds] = useState(() => new Set());
+  // AI가 자리를 찾지 못해 사용자가 직접 고르는 스크랩
+  const [leftoverIds, setLeftoverIds] = useState([]);
+  const [manualSpaceIds, setManualSpaceIds] = useState(() => new Map());
+  const [isRefunded, setIsRefunded] = useState(false);
   const createdTempSpacesRef = useRef(new Map());
   const analyzeAbortRef = useRef(null);
   const isConfirmingCancelRef = useRef(false);
@@ -123,6 +127,8 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
 
       if (res.quota) {
         updateAiQuota(res.quota);
+      } else if (res.refunded) {
+        void refreshAiQuota();
       }
 
       const validAssignments = res.assignments.filter(
@@ -133,7 +139,17 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
       setAssignments(validAssignments);
       setNewSpaceSuggestions(validSuggestions);
       setSelectedAssignIds(new Set(validAssignments.map((a) => a.scrapId)));
-      setSelectedNewTempIds(new Set(validSuggestions.map((s) => s.tempId)));
+      // 1건짜리 공간은 목록이 늘어나기 쉬우므로 사용자가 직접 고르게 합니다.
+      setSelectedNewTempIds(
+        new Set(validSuggestions.filter((s) => s.scrapIds.length > 1).map((s) => s.tempId))
+      );
+      const placedIds = new Set([
+        ...validAssignments.map((a) => a.scrapId),
+        ...validSuggestions.flatMap((s) => s.scrapIds),
+      ]);
+      setLeftoverIds(unassignedScraps.map((s) => s.id).filter((id) => !placedIds.has(id)));
+      setManualSpaceIds(new Map());
+      setIsRefunded(res.refunded);
       setPhase("preview");
     } catch (error) {
       if (controller.signal.aborted) {
@@ -175,15 +191,26 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
     });
   };
 
+  const setManualSpace = (scrapId, spaceId) => {
+    setManualSpaceIds((prev) => {
+      const next = new Map(prev);
+      if (spaceId) next.set(scrapId, spaceId);
+      else next.delete(scrapId);
+      return next;
+    });
+  };
+
+  const hasSuggestions = assignments.length > 0 || newSpaceSuggestions.length > 0;
+
   const selectedCount = useMemo(() => {
-    let count = selectedAssignIds.size;
+    let count = selectedAssignIds.size + manualSpaceIds.size;
     for (const sug of newSpaceSuggestions) {
       if (selectedNewTempIds.has(sug.tempId)) {
         count += sug.scrapIds.filter((id) => scrapMap.has(id)).length;
       }
     }
     return count;
-  }, [selectedAssignIds, selectedNewTempIds, newSpaceSuggestions, scrapMap]);
+  }, [selectedAssignIds, selectedNewTempIds, manualSpaceIds, newSpaceSuggestions, scrapMap]);
 
   const handleApply = async () => {
     if (selectedCount === 0 || phase === "applying") return;
@@ -201,6 +228,11 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
             confidence: assign.confidence,
           });
         }
+      }
+
+      // 직접 고른 배정에는 AI 신뢰도를 남기지 않습니다.
+      for (const [scrapId, spaceId] of manualSpaceIds) {
+        if (scrapMap.has(scrapId) && spaceMap.has(spaceId)) batchList.push({ scrapId, spaceId });
       }
 
       let nextSortOrder =
@@ -335,162 +367,200 @@ const SpaceAutoOrganizeModal = ({ onClose }) => {
 
         {(phase === "preview" || phase === "applying") && (
           <div className="space-organize-preview">
-            {assignments.length === 0 && newSpaceSuggestions.length === 0 ? (
-              <div className="space-organize-intro">
-                <p className="space-organize-empty">{t("space.organizeNoMatches")}</p>
-                <div className="space-organize-footer">
-                  <button type="button" className="btn btn-secondary" onClick={onClose}>
-                    {t("common.close")}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="space-organize-scroll">
-                  {newSpaceSuggestions.length > 0 && (
-                    <div className="space-organize-group">
-                      <h3 className="space-organize-group-title">
-                        <FolderPlus size={13} aria-hidden="true" />
-                        <span>{t("space.organizeNewSpacesHeading")}</span>
-                      </h3>
-                      <div className="space-organize-cards">
-                        {newSpaceSuggestions.map((sug) => {
-                          const checked = selectedNewTempIds.has(sug.tempId);
-                          const theme = getSpaceColorTheme(sug.color);
-                          return (
-                            <label
-                              key={sug.tempId}
-                              className={`space-organize-card ${checked ? "is-checked" : ""}`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleNewSpaceTempId(sug.tempId)}
-                                disabled={phase === "applying"}
-                              />
-                              <div className="space-organize-card-body">
-                                <div className="space-organize-card-head">
-                                  <span
-                                    className="space-badge"
-                                    style={{
-                                      background: theme.bg,
-                                      color: theme.fg,
-                                      borderColor: theme.border,
-                                    }}
-                                  >
-                                    <SpaceIcon iconKey={sug.icon} size={12} />
-                                    <span>{sug.name}</span>
-                                  </span>
-                                  <span className="space-organize-count-pill">
-                                    {t("space.itemCount", { count: sug.scrapIds.length })}
-                                  </span>
-                                </div>
-                                {sug.description && (
-                                  <p className="space-organize-card-desc">{sug.description}</p>
-                                )}
-                                <ul className="space-organize-scrap-list">
-                                  {sug.scrapIds.map((sid) => {
-                                    const sc = scrapMap.get(sid);
-                                    if (!sc) return null;
-                                    return (
-                                      <li key={sid}>{sc.title || t("common.unanalyzedScrap")}</li>
-                                    );
-                                  })}
-                                </ul>
-                              </div>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {assignments.length > 0 && (
-                    <div className="space-organize-group">
-                      <h3 className="space-organize-group-title">
-                        <span>{t("space.organizeAssignHeading")}</span>
-                      </h3>
-                      <div className="space-organize-cards">
-                        {assignments.map((item) => {
-                          const checked = selectedAssignIds.has(item.scrapId);
-                          const sc = scrapMap.get(item.scrapId);
-                          const sp = spaceMap.get(item.spaceId);
-                          if (!sc || !sp) return null;
-                          const theme = getSpaceColorTheme(sp.color);
-                          return (
-                            <label
-                              key={item.scrapId}
-                              className={`space-organize-card ${checked ? "is-checked" : ""}`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleAssignId(item.scrapId)}
-                                disabled={phase === "applying"}
-                              />
-                              <div className="space-organize-card-body">
-                                <div className="space-organize-assign-row">
-                                  <span className="space-organize-scrap-title">
-                                    {sc.title || t("common.unanalyzedScrap")}
-                                  </span>
-                                  <ArrowRight size={12} className="space-organize-arrow" />
-                                  <span
-                                    className="space-badge"
-                                    style={{
-                                      background: theme.bg,
-                                      color: theme.fg,
-                                      borderColor: theme.border,
-                                    }}
-                                  >
-                                    <SpaceIcon iconKey={sp.icon} size={11} />
-                                    <span>{sp.name}</span>
-                                  </span>
-                                  <span className="space-organize-conf">
-                                    {Math.round((item.confidence || 0) * 100)}%
-                                  </span>
-                                </div>
-                                {item.reason && (
-                                  <p className="space-organize-card-desc">{item.reason}</p>
-                                )}
-                              </div>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-organize-footer">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={onClose}
-                    disabled={phase === "applying"}
-                  >
-                    {t("common.cancel")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => void handleApply()}
-                    disabled={selectedCount === 0 || phase === "applying"}
-                  >
-                    {phase === "applying" ? (
-                      <>
-                        <Loader2 size={14} className="animate-spin" />
-                        <span>{t("common.saving")}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check size={14} />
-                        <span>{t("space.organizeApplyBtn", { count: selectedCount })}</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </>
+            {!hasSuggestions && (
+              <p className="space-organize-empty" role="status">
+                {t("space.organizeNoMatches")}
+                {isRefunded && ` ${t("space.organizeRefunded")}`}
+              </p>
             )}
+            <div className="space-organize-scroll">
+              {newSpaceSuggestions.length > 0 && (
+                <div className="space-organize-group">
+                  <h3 className="space-organize-group-title">
+                    <FolderPlus size={13} aria-hidden="true" />
+                    <span>{t("space.organizeNewSpacesHeading")}</span>
+                  </h3>
+                  <div className="space-organize-cards">
+                    {newSpaceSuggestions.map((sug) => {
+                      const checked = selectedNewTempIds.has(sug.tempId);
+                      const theme = getSpaceColorTheme(sug.color);
+                      return (
+                        <label
+                          key={sug.tempId}
+                          className={`space-organize-card ${checked ? "is-checked" : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleNewSpaceTempId(sug.tempId)}
+                            disabled={phase === "applying"}
+                          />
+                          <div className="space-organize-card-body">
+                            <div className="space-organize-card-head">
+                              <span
+                                className="space-badge"
+                                style={{
+                                  background: theme.bg,
+                                  color: theme.fg,
+                                  borderColor: theme.border,
+                                }}
+                              >
+                                <SpaceIcon iconKey={sug.icon} size={12} />
+                                <span>{sug.name}</span>
+                              </span>
+                              <span className="space-organize-count-pill">
+                                {t("space.itemCount", { count: sug.scrapIds.length })}
+                              </span>
+                            </div>
+                            {sug.description && (
+                              <p className="space-organize-card-desc">{sug.description}</p>
+                            )}
+                            <ul className="space-organize-scrap-list">
+                              {sug.scrapIds.map((sid) => {
+                                const sc = scrapMap.get(sid);
+                                if (!sc) return null;
+                                return (
+                                  <li key={sid}>{sc.title || t("common.unanalyzedScrap")}</li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {assignments.length > 0 && (
+                <div className="space-organize-group">
+                  <h3 className="space-organize-group-title">
+                    <span>{t("space.organizeAssignHeading")}</span>
+                  </h3>
+                  <div className="space-organize-cards">
+                    {assignments.map((item) => {
+                      const checked = selectedAssignIds.has(item.scrapId);
+                      const sc = scrapMap.get(item.scrapId);
+                      const sp = spaceMap.get(item.spaceId);
+                      if (!sc || !sp) return null;
+                      const theme = getSpaceColorTheme(sp.color);
+                      return (
+                        <label
+                          key={item.scrapId}
+                          className={`space-organize-card ${checked ? "is-checked" : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAssignId(item.scrapId)}
+                            disabled={phase === "applying"}
+                          />
+                          <div className="space-organize-card-body">
+                            <div className="space-organize-assign-row">
+                              <span className="space-organize-scrap-title">
+                                {sc.title || t("common.unanalyzedScrap")}
+                              </span>
+                              <ArrowRight size={12} className="space-organize-arrow" />
+                              <span
+                                className="space-badge"
+                                style={{
+                                  background: theme.bg,
+                                  color: theme.fg,
+                                  borderColor: theme.border,
+                                }}
+                              >
+                                <SpaceIcon iconKey={sp.icon} size={11} />
+                                <span>{sp.name}</span>
+                              </span>
+                              <span className="space-organize-conf">
+                                {Math.round((item.confidence || 0) * 100)}%
+                              </span>
+                            </div>
+                            {item.reason && (
+                              <p className="space-organize-card-desc">{item.reason}</p>
+                            )}
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {leftoverIds.length > 0 && (
+                <div className="space-organize-group">
+                  <h3 className="space-organize-group-title">
+                    <span>{t("space.organizeManualHeading", { count: leftoverIds.length })}</span>
+                  </h3>
+                  <p className="space-organize-card-desc">
+                    {t(
+                      spaces.length > 0
+                        ? "space.organizeManualHint"
+                        : "space.organizeManualNoSpaces"
+                    )}
+                  </p>
+                  <div className="space-organize-cards">
+                    {leftoverIds.map((id) => {
+                      const sc = scrapMap.get(id);
+                      if (!sc) return null;
+                      const title = sc.title || t("common.unanalyzedScrap");
+                      return (
+                        <div key={id} className="space-organize-manual-row">
+                          <span className="space-organize-scrap-title">{title}</span>
+                          {spaces.length > 0 && (
+                            <select
+                              className="dialog-space-select"
+                              aria-label={title}
+                              value={manualSpaceIds.get(id) || ""}
+                              onChange={(e) => setManualSpace(id, e.target.value)}
+                              disabled={phase === "applying"}
+                            >
+                              <option value="">{t("space.organizeManualKeep")}</option>
+                              {spaces.map((sp) => (
+                                <option key={sp.id} value={sp.id}>
+                                  {sp.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="space-organize-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onClose}
+                disabled={phase === "applying"}
+              >
+                {t(hasSuggestions ? "common.cancel" : "common.close")}
+              </button>
+              {(hasSuggestions || spaces.length > 0) && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void handleApply()}
+                  disabled={selectedCount === 0 || phase === "applying"}
+                >
+                  {phase === "applying" ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>{t("common.saving")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check size={14} />
+                      <span>{t("space.organizeApplyBtn", { count: selectedCount })}</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </motion.div>

@@ -55,6 +55,7 @@ export const turnsToMessages = (turns) =>
       followUps: turn.followUpSuggestions || [],
       basis: turn.basis,
       basisReason: turn.basisReason,
+      usedGeneralKnowledge: turn.usedGeneralKnowledge === true,
       createdAt: turn.createdAt,
       saved: true,
     },
