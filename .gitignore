@@ -40,6 +40,12 @@ android/app/google-services.json
 *.keystore
 android/keystore.properties
 
+# iOS (Firebase 콘솔에서 받는 설정과 서명 파일)
+ios/App/App/GoogleService-Info.plist
+*.p8
+*.p12
+*.mobileprovision
+
 # Playwright
 .playwright/
 

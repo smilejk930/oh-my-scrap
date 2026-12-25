@@ -14,7 +14,7 @@
 - **Frontend**: React 19, Vite, Framer Motion, `date-fns`
 - **Backend/DB**: Firebase (Auth, Firestore), Cloudflare Workers (`workers/scrape-proxy`)
 - **AI Service**: Google Gemini AI (Multimodal support)
-- **Mobile App**: Capacitor 9 (Android, `android/`)
+- **Mobile App**: Capacitor 9 (Android, `android/`; iOS, `ios/`는 컴파일 확인 단계)
 - **Icons**: Lucide-react
 
 ---
@@ -50,6 +50,7 @@ Oh My Scrap은 Firebase Authentication(Google OAuth), Cloud Firestore(`asia-nort
   - `src/services`: [../src/services/README.md](../src/services/README.md) — URL 정규화·임시 `pending` 문서 생성·공유 페이로드 파싱(`scraper.js`), Worker 비동기 접수(`ingestScrap`)·AI 분석·보관함 Q&A·스크랩 챗·공간 일괄 분류·공간 종합 가공 클라이언트(`gemini.js`), 저장 아티팩트·공개 스냅샷 조회·게시·이전·삭제(`spaceArtifacts.js`, `sharedSpaces.js`, `sharedSpaceStore.js`), 탈퇴 단계(`accountDeletion.js`), 초기 사용자 설정 생성(`userSettings.js`), 프라이버시 안전 행동 텔레메트리 비콘 및 `sessionEpoch`/동기 `keepalive` 토큰 캐시(`telemetry.js`, `telemetryCore.js`), 관리자 API·6기간 활성화 지표 클라이언트(`admin.js`)를 제공합니다.
   - `src/utils`: [../src/utils/README.md](../src/utils/README.md) — 프로필/스크린샷 이미지 압축(`profileImage.js`, `scrapImage.js`), 다국어 검색(`scrapSearch.js`), Stage 3A 하이브리드 어휘 RAG 검색(`ragRetriever.js`), 도메인 액션 칩 및 세션 LRU 캐시(`scrapChatPrompts.js`, `scrapChatSession.js`), 공간 메타/프리셋/스냅샷 정제(`spaceMeta.js`, `spaceSynthesizePresets.js`, `sharedSpaceSnapshot.js`), 순수 마크다운/GFM 표 파서(`markdown.js`), 관리자 지표 RFC 4180 CSV/JSON 내보내기(`metricsExport.js`), 외부 링크 오픈 추상화(`externalLink.js`), 비동기 상태 판별(`scrapStatus.js`) 유틸리티를 제공합니다.
 - `android`: [../android/README.md](../android/README.md) — 웹 빌드를 담는 Capacitor Android 프로젝트와 공유 수신 플러그인입니다. 앱 전용 JS는 [../src/native/README.md](../src/native/README.md)에 있으며, WebView Origin `https://app.ohmyscrap.app`은 Worker `ALLOWED_ORIGINS`와 일치해야 합니다.
+- `ios`: [../ios/README.md](../ios/README.md) — 웹 빌드를 담는 Capacitor iOS 프로젝트입니다. 아직 배포하지 않으며, `.github/workflows/ios-build.yml`로 컴파일만 확인합니다.
 - `workers/scrape-proxy`: [../workers/scrape-proxy/README.md](../workers/scrape-proxy/README.md) — Origin/Firebase Auth JWT 검증, `ADMIN_EMAILS` 기반 관리자 정책·도메인 차단·사용자 플랜·활성화 지표(`/admin/*`, `GET /admin/metrics?days=7|14|30|90|365|all`), SSRF 방어, `OhMyScrapBot/1.0` 공식 식별 및 `robots.txt`·AI 거부 신호 준수, 원문 HTML 미캐싱 및 봇 차단 네거티브 캐시, 공식 YouTube Data API v3 메타데이터 조회, 순수 지표·코호트·PII 마스킹 로깅(`src/metrics.js`), 일일 AI 쿼터·Rate Limit 및 `metrics:global` 지표 집계(`QuotaGuard`; 작업별 AI 토큰 사용량(`src/aiUsage.js`)·일별 합계·주별/월별 2축 `any`/`core` 코호트 리텐션 무기한, `uid_hash` 사용자별 일별 행 90일·코호트 추적 행 비활동 400일 보관, 전 경로 `ADMIN_EMAILS` 제외 및 `policy:global` 기반 1회 백필), 비동기 스크랩 수집·공간 자동 매칭(`ScrapIngest`), 도메인별 분석(`/analyze`), Stage 3A 어댑티브 RAG 질의응답(`/ask`), 상세 챗(`/scrap-chat`), 공간 일괄 분류(`/spaces/classify`), 공간 2차 종합(`/spaces/synthesize`), 행동/공개 열람 텔레메트리(`/telemetry/events`, `/telemetry/public`), 미국 리전 릴레이(`GeminiRelay`), `[observability]` 활성화 및 `GEMINI_API_KEY`/`YOUTUBE_API_KEY`/`METRICS_HASH_SALT` 시크릿 격리를 수행하는 Cloudflare Workers 프록시 서버입니다.
 
 ## Global Invariants

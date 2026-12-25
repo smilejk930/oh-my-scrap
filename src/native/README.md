@@ -3,6 +3,8 @@
 ## Overview
 Capacitor 앱에서만 쓰는 연결 코드입니다. `backButton.js`를 제외한 모듈은 `isNativePlatform()`일 때만 동적 `import()`로 불러오므로 웹 첫 화면 번들에 포함되지 않습니다.
 
+현재 Android 기준으로 동작합니다. iOS에서 남은 작업은 [../../ios/README.md](../../ios/README.md)를 참고하세요.
+
 ## Interface
 - `[index.js:initNativeApp]` — 외부 링크를 앱 내 브라우저로 열도록 등록하고 Android 뒤로가기 이벤트를 연결합니다.
 - `[backButton.js:handleBack]` — 열린 화면 하나를 닫거나 홈으로 이동하고 `true`를, 닫을 것이 없으면 `false`를 반환합니다.
