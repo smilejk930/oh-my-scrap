@@ -28,7 +28,7 @@
   - [src/services/README.md](./src/services/README.md) — 클라이언트 스크래퍼(`scraper.js`) 및 Worker AI 호출(`gemini.js`)
   - [src/native/README.md](./src/native/README.md) — 앱 전용 네이티브 로그인·공유 수신·뒤로가기 연결
 - [android/README.md](./android/README.md) — Capacitor 9 Android 프로젝트 준비물·실행·불변식
-- [ios/README.md](./ios/README.md) — Capacitor 9 iOS 프로젝트(컴파일 확인 단계), GitHub Actions 빌드, 남은 작업
+- [ios/README.md](./ios/README.md) — Capacitor 9 iOS 프로젝트(시뮬레이터 확인 단계), GitHub Actions 빌드, 남은 작업
 - [workers/scrape-proxy/README.md](./workers/scrape-proxy/README.md) — Cloudflare Workers 엔드포인트, 보안·SSRF·인코딩·AI 모델 폴백 정책
 - `.agents/skills/deploy/SKILL.md` — 통합 운영 배포(`npm run deploy` / `scripts/deploy.mjs`) 사전 검증 및 승인 절차
 - `.agents/skills/ship-deploy/SKILL.md` — 커밋(`git-commit`) → 브랜치 동기화(`sync-branches`) → 운영 배포(`deploy`) 3단계 원샷 파이프라인 절차(`-f` 자동 실행, `-p` push, `-a` 앱 테스터 전달, `-g` Google Play 내부 테스트 업로드와 비공개 테스트 교체, `-t` 할 일 문서 현행화·전파, `-fpat`처럼 묶어 쓰기 지원)
@@ -63,7 +63,7 @@
 
 ### iOS 앱
 - `npm run ios:sync`: 웹 빌드 후 `ios/`로 복사 (macOS 없이도 가능)
-- `gh workflow run ios-build.yml --ref <브랜치>`: GitHub Actions macOS 러너에서 서명 없이 컴파일 확인 ([ios/README.md](./ios/README.md) 참고)
+- `gh workflow run ios-build.yml --ref <브랜치>`: GitHub Actions macOS 러너에서 서명 없이 빌드하고 시뮬레이터 실행 확인 ([ios/README.md](./ios/README.md) 참고)
 
 ### 통합 운영 배포 스크립트 (권장)
 - `.agents/skills/deploy/SKILL.md` 절차를 따릅니다.

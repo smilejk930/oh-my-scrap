@@ -1,4 +1,5 @@
-# iOS 앱이 컴파일되는지 확인합니다. 서명하지 않으므로 기기에 설치할 수 있는 앱은 나오지 않습니다.
+# 공개 저장소이므로 pull_request로 실행하지 않고, 외부 액션은 커밋 해시로 고정합니다.
+# iOS 앱을 서명 없이 빌드하고 시뮬레이터에서 켜지는지 확인합니다. 기기에 설치할 수 있는 앱은 나오지 않습니다.
 name: iOS build
 
 on:
@@ -11,28 +12,75 @@ concurrency:
   group: ios-build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  BUNDLE_ID: app.ohmyscrap
+
 jobs:
   simulator:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # 의존성 설치 스크립트가 읽을 수 없도록 npm ci 다음에 만듭니다.
+      - name: Write app config
+        id: config
+        env:
+          WEB_ENV: ${{ secrets.IOS_WEB_ENV }}
+          GOOGLE_PLIST_BASE64: ${{ secrets.IOS_GOOGLE_SERVICE_INFO_BASE64 }}
+        run: |
+          if [ -z "$WEB_ENV" ] || [ -z "$GOOGLE_PLIST_BASE64" ]; then
+            echo "::warning::App config secrets are missing. Only the build is checked."
+            exit 0
+          fi
+          printf '%s\n' "$WEB_ENV" > .env
+          printf '%s' "$GOOGLE_PLIST_BASE64" | base64 -d > ios/App/App/GoogleService-Info.plist
+          plutil -lint ios/App/App/GoogleService-Info.plist
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - run: npm run ios:sync
-      - name: Build for simulator without signing
+      - name: Start simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | contains("iOS")) | .value[]
+             | select(.name | startswith("iPhone"))] | last | .udid // empty')
+          test -n "$UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Build without signing
         run: |
           xcodebuild -version
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Launch and take screenshot
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/result"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app"
+          PID=$(xcrun simctl launch "$UDID" "$BUNDLE_ID" | awk '{print $NF}')
+          sleep 40
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/result/launch.png"
+          if ! kill -0 "$PID"; then
+            echo "::error::The app exited after launch."
+            find ~/Library/Logs/DiagnosticReports -name 'App*.ips' -exec cp {} "$RUNNER_TEMP/result/" \;
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.config.outputs.ready == 'true'
+        with:
+          name: ios-launch
+          path: ${{ runner.temp }}/result
+          retention-days: 7
+          if-no-files-found: ignore
