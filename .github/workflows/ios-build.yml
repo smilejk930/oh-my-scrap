@@ -46,9 +46,10 @@ jobs:
       - run: npm run ios:sync
       - name: Start simulator
         run: |
+          # 화면이 2개인 접이식 기종은 캡처가 실패하므로 "iPhone 숫자" 기종만 씁니다.
           UDID=$(xcrun simctl list devices available -j | jq -r '
             [.devices | to_entries[] | select(.key | contains("iOS")) | .value[]
-             | select(.name | startswith("iPhone"))] | last | .udid // empty')
+             | select(.name | test("^iPhone [0-9]+$"))] | last | .udid // empty')
           test -n "$UDID"
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
@@ -71,6 +72,8 @@ jobs:
           xcrun simctl install "$UDID" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app"
           PID=$(xcrun simctl launch "$UDID" "$BUNDLE_ID" | awk '{print $NF}')
           sleep 40
+          xcrun simctl spawn "$UDID" log show --last 2m --style compact \
+            --predicate 'process == "App" AND messageType >= error' > "$RUNNER_TEMP/result/errors.log" || true
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/result/launch.png"
           if ! kill -0 "$PID"; then
             echo "::error::The app exited after launch."
