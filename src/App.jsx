@@ -420,7 +420,7 @@ const MainApp = () => {
     };
   }, []);
 
-  // 앱: 서버가 지원을 끝낸 버전인지, Google Play에 새 버전이 있는지 확인합니다.
+  // 앱: 서버가 지원을 끝낸 버전인지, 스토어에 새 버전이 있는지 확인합니다.
   useEffect(() => {
     if (!isNativePlatform()) return undefined;
     let cancelled = false;
@@ -507,11 +507,14 @@ const MainApp = () => {
     !isProfileOpen &&
     !legalModalDoc;
   const offerUpdate = useEffectEvent(async () => {
-    const { canShowUpdatePrompt, markUpdatePrompted, openAppStore } = await import("./native/appUpdate");
+    const { canShowUpdatePrompt, getUpdateTextKeys, markUpdatePrompted, openAppStore } = await import(
+      "./native/appUpdate"
+    );
     if (!canShowUpdatePrompt()) return;
+    const textKeys = getUpdateTextKeys();
     const accepted = await confirm({
       title: t("update.availableTitle"),
-      message: t("update.availableMessage"),
+      message: t(textKeys.message),
       confirmLabel: t("update.action"),
       cancelLabel: t("update.later"),
     });
@@ -522,7 +525,7 @@ const MainApp = () => {
       await openAppStore();
     } catch (error) {
       console.error("Failed to open the app store:", error);
-      toast.error(t("update.openError"));
+      toast.error(t(textKeys.openError));
     }
   });
   useEffect(() => {

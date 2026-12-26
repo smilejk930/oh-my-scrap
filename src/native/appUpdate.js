@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { AppUpdate, AppUpdateAvailability } from "@capawesome/capacitor-app-update";
 import { fetchWithTimeout, getProxyBaseUrl } from "../services/scraper";
 import { sanitizeHttpUrl } from "../utils/externalLink";
+import { IOS_APP_STORE_ID } from "./appStore";
 import { hasOpenOverlay } from "./backButton";
 
 const UPDATE_PROMPTED_KEY = "oms_update_prompted_at";
@@ -65,12 +66,16 @@ export const markUpdatePrompted = () => {
   }
 };
 
+const isIos = () => Capacitor.getPlatform() === "ios";
+
 /**
- * Google Play에서 이 사용자가 지금 받을 수 있는 새 버전이 있으면 알립니다.
+ * 스토어(Google Play, App Store)에 이 사용자가 받을 수 있는 새 버전이 있으면 알립니다.
  * Play에서 설치하지 않은 앱(App Distribution)은 확인에 실패하므로 알리지 않습니다.
  */
-export const subscribeAvailableUpdate = (onAvailable) =>
-  subscribeOnResume(
+export const subscribeAvailableUpdate = (onAvailable) => {
+  // App Store에 출시하기 전에는 확인할 버전도, 열 페이지도 없습니다.
+  if (isIos() && !IOS_APP_STORE_ID) return () => {};
+  return subscribeOnResume(
     async () => {
       const { updateAvailability } = await AppUpdate.getAppUpdateInfo();
       return updateAvailability === AppUpdateAvailability.UPDATE_AVAILABLE && !wasPromptedRecently();
@@ -79,15 +84,22 @@ export const subscribeAvailableUpdate = (onAvailable) =>
       if (available) onAvailable();
     }
   );
+};
+
+/** 안내에 쓰는 문구의 번역 키입니다. 플랫폼마다 스토어 이름이 다릅니다. */
+export const getUpdateTextKeys = () =>
+  isIos()
+    ? { message: "update.availableMessageIos", openError: "update.openErrorIos" }
+    : { message: "update.availableMessage", openError: "update.openError" };
 
 /** 다른 창이 열려 있거나 글을 쓰는 중이면 안내로 방해하지 않습니다. */
 export const canShowUpdatePrompt = () =>
   !hasOpenOverlay() && !document.activeElement?.matches("input, textarea, [contenteditable]");
 
-/** 이 앱의 Play 스토어 페이지를 엽니다. */
-export const openAppStore = () => AppUpdate.openAppStore();
+/** 이 앱의 Play 스토어 또는 App Store 페이지를 엽니다. */
+export const openAppStore = () => AppUpdate.openAppStore(isIos() ? { appId: IOS_APP_STORE_ID } : undefined);
 
-/** 앱 밖 주소로 이동하면 Capacitor가 Android에 넘기므로, 앱 내 브라우저가 아닌 Play 스토어 앱이 열립니다. */
+/** 앱 밖 주소로 이동하면 Capacitor가 운영체제에 넘기므로, 앱 내 브라우저가 아닌 스토어 앱이 열립니다. */
 export const openUpdatePage = (url) => {
   const safeUrl = sanitizeHttpUrl(url);
   if (safeUrl) window.location.assign(safeUrl);
