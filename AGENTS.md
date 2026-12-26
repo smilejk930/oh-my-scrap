@@ -63,7 +63,7 @@
 
 ### iOS 앱
 - `npm run ios:sync`: 웹 빌드 후 `ios/`로 복사 (macOS 없이도 가능)
-- `gh workflow run ios-build.yml --ref <브랜치>`: GitHub Actions macOS 러너에서 서명 없이 빌드하고 시뮬레이터 실행 확인 ([ios/README.md](./ios/README.md) 참고)
+- `gh workflow run ios-build.yml --ref <브랜치>`: GitHub Actions macOS 러너에서 시뮬레이터용으로 빌드하고 실행과 공유 수신 확인 ([ios/README.md](./ios/README.md) 참고)
 
 ### 통합 운영 배포 스크립트 (권장)
 - `.agents/skills/deploy/SKILL.md` 절차를 따릅니다.

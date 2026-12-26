@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
-// android/app/src/main/java/app/ohmyscrap/ShareIntentPlugin.java
+// android/app/src/main/java/app/ohmyscrap/ShareIntentPlugin.java, ios/App/App/ShareIntentPlugin.swift
 const ShareIntent = registerPlugin("ShareIntent");
 
 const readImage = async (image) => {
@@ -24,7 +24,7 @@ const readImage = async (image) => {
  * @returns {() => void} 해제 함수
  */
 export const subscribeNativeShare = (callback) => {
-  // iOS에는 아직 이 플러그인이 없습니다.
+  // 이 플러그인이 없는 이전 앱에서는 아무것도 하지 않습니다.
   if (!Capacitor.isPluginAvailable("ShareIntent")) return () => {};
   let active = true;
   // 구독 전에 도착한 공유도 네이티브에 보관되므로, 알림을 받으면 항상 꺼내 옵니다.

@@ -1,5 +1,5 @@
-// Android 앱 전용 분기(네이티브 로그인, 공유 수신, 뒤로가기)를 가짜 Capacitor 브리지로 점검합니다.
-// Java 코드와 실제 Google 로그인은 실기기에서 확인해야 합니다. 실행: npm run e2e
+// 앱 전용 분기(네이티브 로그인, 공유 수신, 뒤로가기, 업데이트 안내)를 가짜 Capacitor 브리지로 점검합니다.
+// Java·Swift 코드와 실제 Google 로그인은 실기기에서 확인해야 합니다. 실행: npm run e2e
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -70,7 +70,9 @@ const installFakeBridge = () => {
   };
   const promise = (...names) => names.map((name) => ({ name, rtype: "promise" }));
   const events = [{ name: "addListener", rtype: "callback" }, ...promise("removeListener")];
-  window.androidBridge = { postMessage() {} };
+  // Capacitor는 이 객체로 플랫폼을 구분합니다.
+  if (window.__e2eIos) window.webkit = { messageHandlers: { bridge: { postMessage() {} } } };
+  else window.androidBridge = { postMessage() {} };
   window.Capacitor = {
     // 실제 native-bridge.js도 페이지 스크립트보다 먼저 이 함수를 넣어 줍니다.
     isNativePlatform: () => true,
@@ -530,6 +532,83 @@ test("앱: 새 버전이 나오면 Play 스토어로 안내", { timeout: 90_000 
     await assertNoPrompt("새 버전이 없는데 안내가 나옴");
   } catch (error) {
     await page.screenshot({ path: `${SHOT_DIR}/native-update-failure.png` }).catch(() => {});
+    throw error;
+  }
+});
+
+test("iOS 앱: 공유 수신, App Store 업데이트 안내", { timeout: 90_000 }, async (t) => {
+  const openApp = async (storeId) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      locale: "ko-KR",
+    });
+    t.after(() => context.close());
+    context.setDefaultTimeout(20_000);
+    await context.route(`${WORKER_URL}/**`, (route) =>
+      route.fulfill({ status: 503, json: { error: "e2e" } })
+    );
+    await context.route("**/src/native/appStore.js*", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `export const IOS_APP_STORE_ID = "${storeId}";`,
+      })
+    );
+    await context.addInitScript(() => {
+      window.__e2eIos = true;
+      window.__e2eAccount = "native-ios";
+      window.__e2eUpdateAvailability = 2;
+    });
+    await context.addInitScript(installFakeBridge);
+    const page = await context.newPage();
+    await page.goto(APP_URL);
+    await page.waitForFunction(() => window.__native.ready("ShareIntent.shareReceived"));
+    return page;
+  };
+  const callsTo = (page, name) =>
+    page.evaluate((target) => window.__native.state.calls.filter((call) => call.name === target), name);
+
+  // 출시 전(스토어 ID 없음)에는 새 버전을 확인하지 않습니다.
+  const unreleased = await openApp("");
+  await unreleased.locator(".login-google-btn").waitFor();
+  await unreleased.waitForFunction(() =>
+    window.__native.state.calls.some((call) => call.name === "App.getInfo")
+  );
+  assert.equal((await callsTo(unreleased, "AppUpdate.getAppUpdateInfo")).length, 0);
+
+  const page = await openApp("1234567890");
+  try {
+    await page.evaluate(() => {
+      window.__native.state.share = { title: "", text: "https://example.com/ios\n공유한 글" };
+      window.__native.emit("ShareIntent.shareReceived");
+    });
+    await page.locator(".login-share-notice").waitFor();
+    await page.locator(".login-google-btn").click();
+    const gate = page.locator(".consent-card");
+    await gate.waitFor();
+    for (const box of await gate.locator('input[type="checkbox"]').all()) await box.check();
+    await gate.locator(".consent-submit").click();
+    const dialog = page.locator(".dialog-overlay");
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('input[type="url"], input[type="text"]').first().inputValue(), "https://example.com/ios");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    const skipTour = page.locator(".app-tour").getByRole("button", { name: "건너뛰기" });
+    const prompt = page.getByRole("alertdialog", { name: "새 버전이 나왔습니다" });
+    await skipTour.or(prompt).first().waitFor();
+    if (await skipTour.isVisible()) await skipTour.click();
+
+    await prompt.waitFor();
+    assert.match(await prompt.innerText(), /App Store에서 업데이트/);
+    await prompt.getByRole("button", { name: "업데이트" }).click();
+    await page.waitForFunction(() =>
+      window.__native.state.calls.some((call) => call.name === "AppUpdate.openAppStore")
+    );
+    const [opened] = await callsTo(page, "AppUpdate.openAppStore");
+    assert.deepEqual(opened.options, { appId: "1234567890" });
+  } catch (error) {
+    await page.screenshot({ path: `${SHOT_DIR}/native-ios-failure.png` }).catch(() => {});
     throw error;
   }
 });
