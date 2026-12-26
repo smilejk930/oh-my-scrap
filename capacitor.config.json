@@ -5,6 +5,9 @@
   "server": {
     "hostname": "app.ohmyscrap.app"
   },
+  "ios": {
+    "backgroundColor": "#FBFBFB"
+  },
   "plugins": {
     "FirebaseAuthentication": {
       "skipNativeAuth": true,
